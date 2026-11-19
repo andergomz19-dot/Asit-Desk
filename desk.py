@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import maildesk
+import portal_chat
 import mimetypes
 import os
 import re
@@ -85,6 +86,7 @@ def initialize():
             filename TEXT NOT NULL, content {binary} NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS issue_files_issue ON issue_files(issue)")
         maildesk.install(db, ident)
+        portal_chat.install(db, ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -201,7 +203,8 @@ def portal(db, env, append_header):
     if method == "POST":
         length = int(env.get("CONTENT_LENGTH") or 0)
         if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
-            if not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path):
+            public_upload = path == "/reportar" and session is not None
+            if not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length)
         else:
@@ -213,6 +216,29 @@ def portal(db, env, append_header):
     elif method != "GET":
         raise Notice("Método no disponible.", 405)
     ctx = dict(user=user, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
+    if path in ("/reportar", "/consultar", "/seguimiento"):
+        if method == "GET" and not session:
+            ctx["csrf"] = new_session(None)
+        if path == "/reportar":
+            if method == "GET":
+                return page("publico.html", **ctx)
+            portal_chat.limit(db,"recepcion-publica",80,3600,Notice)
+            portal_chat.limit(db,"recepcion:"+key,5,3600,Notice)
+            iid, code = portal_chat.create(db,value(form,"name",100),value(form,"title"),value(form,"impact",4000),key,now)
+            save_files(db, iid, files)
+            return page("publico.html", **ctx, iid=iid, code=code)
+        if path == "/consultar":
+            if method == "GET":
+                return page("publico.html", **ctx)
+            report = db.one("SELECT issue FROM public_reports WHERE access_hash=?",digest(value(form,"code",100)))
+            if not report:
+                raise Notice("Revisa tu código privado de seguimiento.",404)
+            portal_chat.grant(db,key,report["issue"])
+            return redirect("/seguimiento")
+        report = db.one("SELECT issue FROM public_access WHERE session_token=?",key)
+        if not report:
+            return redirect("/consultar")
+        return portal_chat.conversation(db,report["issue"],"Solicitante",path,ctx,form,method,page,redirect,Notice)
     if path == "/login":
         if user:
             return redirect("/")
@@ -299,6 +325,14 @@ def portal(db, env, append_header):
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
+    chat = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/chat",path)
+    if chat:
+        iid = int(chat[1])
+        issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
+        if not issue or issue["project"] not in allowed or (user["role"] not in ROLES[:3] and issue["reporter"] != uid):
+            raise Notice("Conversación no disponible.",404)
+        speaker = ("Equipo · " if user["role"] in ROLES[:3] else "Solicitante · ") + user["name"]
+        return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
     if download and method == "GET":
         iid, fid = map(int, download.groups())
@@ -357,7 +391,12 @@ def portal(db, env, append_header):
             return redirect(path)
         history=db.rows("SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.author WHERE issue=? ORDER BY e.id DESC",iid)
         attached = db.rows("SELECT id,filename FROM issue_files WHERE issue=? ORDER BY id",iid)
-        return page("detalle.html", attached=attached, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        suggested = None
+        if manage and not item["assignee"]:
+            suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
+                JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
+                WHERE m.project=? AND u.role='Agente' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
+        return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
