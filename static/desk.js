@@ -20,3 +20,25 @@ if (intro && !sessionStorage.getItem('welcome') && !matchMedia('(prefers-reduced
   video.play().catch(close);
   setTimeout(close, 4000);
 }
+
+const conversation = document.querySelector('[data-chat-stream]');
+if (conversation) {
+  let pending = false;
+  async function refreshConversation() {
+    if (document.hidden || pending) return;
+    pending = true;
+    try {
+      const response = await fetch(location.href, {cache: 'no-store'});
+      if (!response.ok) return;
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const stream = html.querySelector('[data-chat-stream]');
+      if (stream && stream.innerHTML !== conversation.innerHTML) {
+        const atBottom = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 24;
+        conversation.replaceChildren(...stream.childNodes);
+        if (atBottom) conversation.scrollTop = conversation.scrollHeight;
+      }
+    } catch { /* Retry on the next refresh. */ }
+    finally { pending = false; }
+  }
+  setInterval(refreshConversation, 5000);
+}
