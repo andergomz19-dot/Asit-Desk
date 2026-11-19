@@ -13,7 +13,9 @@ from datetime import datetime
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
+
+from python_multipart import parse_form
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -77,6 +79,11 @@ def initialize():
     try:
         for table in schema:
             db.run("CREATE TABLE IF NOT EXISTS " + table)
+        binary = "BYTEA" if PG else "BLOB"
+        db.run(f"""CREATE TABLE IF NOT EXISTS issue_files(
+            id {ident}, issue INTEGER NOT NULL REFERENCES issues,
+            filename TEXT NOT NULL, content {binary} NOT NULL)""")
+        db.run("CREATE INDEX IF NOT EXISTS issue_files_issue ON issue_files(issue)")
         maildesk.install(db, ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
@@ -123,6 +130,52 @@ def redirect(path):
     return 303, [("Location", path)], b""
 
 
+def upload_form(env, length):
+    limit = 5 * 1024 * 1024
+    if length <= 0 or length > limit + 65536:
+        raise Notice("Puedes adjuntar hasta 5 MB en total por envío.", 413)
+    form, files = {}, []
+    opened = []
+    field_bytes = 0
+    file_bytes = 0
+
+    def field(part):
+        nonlocal field_bytes
+        raw = part.value or b""
+        field_bytes += len(raw)
+        if field_bytes > 32000 or len(form) >= 24:
+            raise Notice("Formulario demasiado grande.", 413)
+        form[part.field_name.decode()] = raw.decode()
+
+    def upload(part):
+        nonlocal file_bytes
+        opened.append(part)
+        if not part.file_name:
+            return
+        file_bytes += part.size
+        if part.field_name != b"files" or len(files) >= 5 or file_bytes > limit:
+            raise Notice("Adjunta hasta 5 archivos y 5 MB en total por envío.", 413)
+        name = part.file_name.decode("utf-8", "replace").replace(chr(92), "/").split("/")[-1]
+        name = "".join(c for c in name if c.isprintable()).strip()[:180] or "archivo"
+        part.file_object.seek(0)
+        files.append((name, part.file_object.read()))
+
+    try:
+        parse_form({"Content-Type": env["CONTENT_TYPE"].encode(), "Content-Length": str(length).encode()},
+                   env["wsgi.input"], field, upload)
+    except (ValueError, UnicodeError, AttributeError):
+        raise Notice("No se pudo leer el formulario de archivos.", 400)
+    finally:
+        for part in opened:
+            part.close()
+    return form, files
+
+
+def save_files(db, iid, files):
+    for name, data in files:
+        db.run("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?)", iid, name, data)
+
+
 def portal(db, env, append_header):
     path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
     now = int(time.time())
@@ -144,12 +197,17 @@ def portal(db, env, append_header):
         return csrf
 
     user = db.one("SELECT * FROM users WHERE id=?", session["uid"]) if session and session["uid"] else None
-    form = {}
+    form, files = {}, []
     if method == "POST":
         length = int(env.get("CONTENT_LENGTH") or 0)
-        if length <= 0 or length > 32000:
-            raise Notice("Formulario no válido.", 400)
-        form = {k:v[-1] for k,v in parse_qs(env["wsgi.input"].read(length).decode()).items()}
+        if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
+            if not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path):
+                raise Notice("Solicitud no disponible.", 403)
+            form, files = upload_form(env, length)
+        else:
+            if length <= 0 or length > 32000:
+                raise Notice("Formulario no válido.", 400)
+            form = {k:v[-1] for k,v in parse_qs(env["wsgi.input"].read(length).decode()).items()}
         if not session or not hmac.compare_digest(session["csrf"].encode(), form.get("csrf","").encode()):
             raise Notice("La sesión del formulario venció. Vuelve a abrir la página.", 403)
     elif method != "GET":
@@ -239,7 +297,20 @@ def portal(db, env, append_header):
             raise Notice("Acceso restringido al proyecto.",403)
         row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,now)
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
+        save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
+    download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
+    if download and method == "GET":
+        iid, fid = map(int, download.groups())
+        issue = db.one("SELECT project FROM issues WHERE id=?", iid)
+        if not issue or issue["project"] not in allowed:
+            raise Notice("Archivo no disponible.", 404)
+        file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=?", iid, fid)
+        if not file:
+            raise Notice("Archivo no disponible.", 404)
+        filename = quote(file["filename"], safe="")
+        return 200, [("Content-Type", "application/octet-stream"),
+                     ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
     issue_query = """SELECT i.*,p.name AS project_name,u.name AS assigned,r.name AS reported
                     FROM issues i JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
@@ -277,12 +348,16 @@ def portal(db, env, append_header):
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
             else:
                 db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+            if files:
+                save_files(db, iid, files)
+                changes.append("Archivos adjuntos: " + ", ".join(name for name, _ in files))
             if not changes and not body:
                 raise Notice("Escribe un comentario o modifica la atención.")
             db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"\n".join(changes+[body]).strip(),now)
             return redirect(path)
         history=db.rows("SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.author WHERE issue=? ORDER BY e.id DESC",iid)
-        return page("detalle.html", **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        attached = db.rows("SELECT id,filename FROM issue_files WHERE issue=? ORDER BY id",iid)
+        return page("detalle.html", attached=attached, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
@@ -311,7 +386,9 @@ def application(env, start_response):
             code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()
     finally:
         db.conn.close()
-    start_response(f"{code} {HTTPStatus(code).phrase}",headers+extra+[("Content-Type","text/html; charset=utf-8"),("Cache-Control","no-store")])
+    if not any(k == "Content-Type" for k, _ in extra):
+        extra.append(("Content-Type","text/html; charset=utf-8"))
+    start_response(f"{code} {HTTPStatus(code).phrase}",headers+extra+[("Cache-Control","no-store")])
     return [body]
 
 
