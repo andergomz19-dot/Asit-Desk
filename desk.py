@@ -1,6 +1,7 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
+import maildesk
 import mimetypes
 import os
 import re
@@ -76,6 +77,7 @@ def initialize():
     try:
         for table in schema:
             db.run("CREATE TABLE IF NOT EXISTS " + table)
+        maildesk.install(db, ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -249,9 +251,15 @@ def portal(db, env, append_header):
             raise Notice("Incidencia no disponible.",404)
         team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? ORDER BY u.name", item["project"])
         manage = user["role"] in ROLES[:3]
+        mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         if method == "POST":
             body = value(form,"body",4000,False)
             changes = []
+            if form.get("email_reply"):
+                if not manage or not mail or not body:
+                    raise Notice("Escribe una respuesta para el solicitante.")
+                db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, body)
+                body = "Respuesta por correo (en cola): " + body
             if manage:
                 state = choice(form,"state",STATES)
                 priority = choice(form,"priority",PRIORITIES)
@@ -274,7 +282,7 @@ def portal(db, env, append_header):
             db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"\n".join(changes+[body]).strip(),now)
             return redirect(path)
         history=db.rows("SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.author WHERE issue=? ORDER BY e.id DESC",iid)
-        return page("detalle.html", **ctx, item=item, team=team, manage=manage, history=history)
+        return page("detalle.html", **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
