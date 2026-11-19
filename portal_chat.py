@@ -1,11 +1,12 @@
 """Recepción pública y conversación compartida por incidencia."""
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 def install(db, ident):
@@ -75,6 +76,16 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             history=db.rows("SELECT speaker,message FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 6",iid)
             try:
                 reply=assistant(message,ticket["title"],reversed(history))
+            except HTTPError as exc:
+                try:
+                    error = json.loads(exc.read(16384)).get("error", {})
+                    reason = str(error.get("code") or error.get("type") or "unknown")
+                except (ValueError, AttributeError):
+                    reason = "unknown"
+                if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", reason):
+                    reason = "unknown"
+                logging.warning("OpenAI HTTP %d code=%s", exc.code, reason)
+                reply = None
             except (URLError,ValueError,TimeoutError,OSError):
                 reply=None
             if not reply:
