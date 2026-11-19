@@ -1,0 +1,314 @@
+"""ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
+import hashlib
+import hmac
+import mimetypes
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import time
+from datetime import datetime
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from pathlib import Path
+from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+ROOT = Path(__file__).resolve().parent
+views = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape())
+views.filters["fecha"] = lambda ts: datetime.fromtimestamp(ts, ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
+STATES = ("Nueva", "En atención", "En espera", "Escalada", "Resuelta", "Cerrada")
+PRIORITIES = ("Baja", "Media", "Alta", "Crítica")
+ROLES = ("Administrador", "Supervisor", "Agente", "Usuario")
+RFC = re.compile(r"[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}")
+PG = bool(os.getenv("DATABASE_URL"))
+
+
+class DB:
+    def __init__(self):
+        if PG:
+            import psycopg2
+            from psycopg2.extras import RealDictCursor
+            self.conn = psycopg2.connect(os.environ["DATABASE_URL"], cursor_factory=RealDictCursor, connect_timeout=5)
+        else:
+            if os.getenv("RAILWAY_ENVIRONMENT_ID"):
+                raise RuntimeError("Se requiere DATABASE_URL en Railway")
+            self.conn = sqlite3.connect(os.getenv("SQLITE_PATH", "desk.sqlite"))
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA foreign_keys=ON")
+
+    def run(self, sql, *args):
+        cursor = self.conn.cursor()
+        cursor.execute(sql.replace("?", "%s") if PG else sql, args)
+        return cursor
+
+    def one(self, sql, *args):
+        return self.run(sql, *args).fetchone()
+
+    def rows(self, sql, *args):
+        return self.run(sql, *args).fetchall()
+
+
+def password_hash(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    key = hashlib.scrypt(password.encode(), salt=salt.encode(), n=2**15, r=8, p=1, maxmem=64*1024**2)
+    return salt + ":" + key.hex()
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def initialize():
+    db = DB()
+    ident = "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY"
+    schema = [
+        f"users(id {ident}, rfc TEXT UNIQUE NOT NULL, name TEXT NOT NULL, department TEXT NOT NULL, role TEXT NOT NULL, password TEXT NOT NULL, first_login INTEGER NOT NULL, failures INTEGER DEFAULT 0, locked_until BIGINT DEFAULT 0)",
+        "sessions(token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, csrf TEXT NOT NULL, expires BIGINT NOT NULL)",
+        f"projects(id {ident}, name TEXT UNIQUE NOT NULL, description TEXT NOT NULL, owner INTEGER NOT NULL REFERENCES users)",
+        "members(project INTEGER REFERENCES projects, uid INTEGER REFERENCES users, PRIMARY KEY(project,uid))",
+        f"issues(id {ident}, project INTEGER NOT NULL REFERENCES projects, title TEXT NOT NULL, impact TEXT NOT NULL, priority TEXT NOT NULL, state TEXT NOT NULL, reporter INTEGER NOT NULL REFERENCES users, assignee INTEGER REFERENCES users, updated BIGINT NOT NULL)",
+        f"events(id {ident}, issue INTEGER NOT NULL REFERENCES issues, author INTEGER NOT NULL REFERENCES users, body TEXT NOT NULL, stamp BIGINT NOT NULL)",
+    ]
+    try:
+        for table in schema:
+            db.run("CREATE TABLE IF NOT EXISTS " + table)
+        if not db.one("SELECT id FROM users LIMIT 1"):
+            rfc = os.environ["ADMIN_RFC"].strip().upper()
+            pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
+            if not RFC.fullmatch(rfc) or len(pwd) < 12:
+                raise ValueError("Configura ADMIN_RFC y una contraseña temporal de al menos 12 caracteres")
+            db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
+        db.conn.commit()
+    finally:
+        db.conn.close()
+
+
+class Notice(Exception):
+    def __init__(self, message, status=400):
+        self.message, self.status = message, status
+
+
+def value(form, key, limit=200, required=True):
+    s = form.get(key, "").strip()
+    if (required and not s) or len(s) > limit:
+        raise Notice("Revisa los campos y su longitud.")
+    return s
+
+
+def choice(form, key, options):
+    result = form.get(key)
+    if result not in options:
+        raise Notice("Selecciona una opción válida.")
+    return result
+
+
+def number(form, key):
+    val = form.get(key, "")
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", val):
+        raise Notice("Selecciona un registro válido.")
+    return int(val)
+
+
+def page(template, **data):
+    return 200, [], views.get_template(template).render(**data).encode()
+
+
+def redirect(path):
+    return 303, [("Location", path)], b""
+
+
+def portal(db, env, append_header):
+    path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
+    now = int(time.time())
+    if path == "/health":
+        db.one("SELECT id FROM users LIMIT 1")
+        return 200, [], b"ok"
+    cookie = SimpleCookie()
+    cookie.load(env.get("HTTP_COOKIE", ""))
+    token = cookie["desk"].value if "desk" in cookie else ""
+    key = digest(token)
+    session = db.one("SELECT * FROM sessions WHERE token=? AND expires>?", key, now)
+    def new_session(uid):
+        raw = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(32)
+        db.run("DELETE FROM sessions WHERE expires<=? OR token=?", now, key)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)", digest(raw), uid, csrf, now + 8*3600)
+        secure = "; Secure" if PG or env.get("wsgi.url_scheme") == "https" else ""
+        append_header(("Set-Cookie", f"desk={raw}; HttpOnly; SameSite=Lax; Path=/{secure}"))
+        return csrf
+
+    user = db.one("SELECT * FROM users WHERE id=?", session["uid"]) if session and session["uid"] else None
+    form = {}
+    if method == "POST":
+        length = int(env.get("CONTENT_LENGTH") or 0)
+        if length <= 0 or length > 32000:
+            raise Notice("Formulario no válido.", 400)
+        form = {k:v[-1] for k,v in parse_qs(env["wsgi.input"].read(length).decode()).items()}
+        if not session or not hmac.compare_digest(session["csrf"].encode(), form.get("csrf","").encode()):
+            raise Notice("La sesión del formulario venció. Vuelve a abrir la página.", 403)
+    elif method != "GET":
+        raise Notice("Método no disponible.", 405)
+    ctx = dict(user=user, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
+    if path == "/login":
+        if user:
+            return redirect("/")
+        if method == "GET":
+            if not session:
+                ctx["csrf"] = new_session(None)
+            return page("login.html", **ctx)
+        rfc = form.get("rfc","").strip().upper()
+        row = db.one("SELECT * FROM users WHERE rfc=?" + (" FOR UPDATE" if PG else ""), rfc)
+        candidate = password_hash(form.get("password",""), row["password"].split(":")[0] if row else None)
+        if not row or row["locked_until"] > now or not hmac.compare_digest(row["password"], candidate):
+            if row and row["locked_until"] <= now:
+                failures = row["failures"] + 1
+                db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?", failures % 6, now+600 if failures>=6 else 0, row["id"])
+            return page("login.html", **ctx, error="Acceso no disponible. Revisa tus datos o inténtalo más tarde.")
+        db.run("UPDATE users SET failures=0,locked_until=0 WHERE id=?", row["id"])
+        new_session(row["id"])
+        return redirect("/clave" if row["first_login"] else "/")
+    if not user:
+        return redirect("/login")
+    uid, admin = user["id"], user["role"] == ROLES[0]
+    if path == "/salir" and method == "POST":
+        db.run("DELETE FROM sessions WHERE token=?", key)
+        return redirect("/login")
+    if path == "/clave":
+        if method == "GET":
+            return page("clave.html", **ctx)
+        new = form.get("password","")
+        old = form.get("current","")
+        if not hmac.compare_digest(password_hash(old, user["password"].split(":")[0]), user["password"]):
+            raise Notice("La contraseña actual es incorrecta.")
+        if len(new)<12 or len(new)>256 or new != form.get("confirm") or new == old:
+            raise Notice("Escribe la misma contraseña nueva en ambos campos. Usa entre 12 y 256 caracteres.")
+        db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", password_hash(new), uid)
+        db.run("DELETE FROM sessions WHERE uid=?", uid)
+        new_session(uid)
+        return redirect("/")
+    if user["first_login"]:
+        return redirect("/clave")
+    scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
+    args = () if admin else (uid,)
+    projects = db.rows("SELECT p.*,u.name AS responsible FROM projects p JOIN users u ON u.id=p.owner"+scope+" ORDER BY p.name", *args)
+    allowed = {p["id"] for p in projects}
+    ctx.update(projects=projects, admin=admin)
+    staff = db.rows("SELECT id,name,role,department FROM users ORDER BY name") if admin else []
+    if path == "/usuarios" and admin:
+        if method == "GET":
+            return page("usuarios.html", **ctx, staff=staff)
+        rfc = value(form,"rfc").upper()
+        role = choice(form,"role",ROLES)
+        if not RFC.fullmatch(rfc):
+            raise Notice("Revisa el formato del RFC.")
+        temporary = secrets.token_urlsafe(18)
+        result = db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,?,?,1) ON CONFLICT(rfc) DO NOTHING", rfc,value(form,"name"),value(form,"department"),role,password_hash(temporary))
+        if result.rowcount != 1:
+            raise Notice("Ese RFC ya está registrado.")
+        return page("temporal.html", **ctx, temporary=temporary)
+    if path == "/proyectos":
+        if method == "POST":
+            if not admin:
+                raise Notice("Acceso restringido.",403)
+            owner = number(form,"owner")
+            if not any(x["id"]==owner for x in staff):
+                raise Notice("Responsable inválido.")
+            p = db.one("INSERT INTO projects(name,description,owner) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", value(form,"name"),value(form,"description",4000,False),owner)
+            if not p:
+                raise Notice("Ya existe un proyecto con ese nombre.")
+            db.run("INSERT INTO members VALUES(?,?)",p["id"],owner)
+            return redirect("/proyectos")
+        return page("proyectos.html", **ctx, staff=staff)
+    if path == "/miembros" and method=="POST" and admin:
+        project, member = number(form,"project"), number(form,"member")
+        if project not in allowed or not any(x["id"]==member for x in staff):
+            raise Notice("Proyecto o integrante inválido.")
+        db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",project,member)
+        return redirect("/proyectos")
+    if path == "/incidencias/nueva":
+        if method == "GET":
+            return page("nueva.html", **ctx)
+        project = number(form,"project")
+        if project not in allowed:
+            raise Notice("Acceso restringido al proyecto.",403)
+        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,now)
+        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
+        return redirect("/incidencias/"+str(row["id"]))
+    issue_query = """SELECT i.*,p.name AS project_name,u.name AS assigned,r.name AS reported
+                    FROM issues i JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee
+                    JOIN users r ON r.id=i.reporter"""
+    match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
+    if match:
+        iid = int(match[1])
+        item = db.one(issue_query+" WHERE i.id=?",iid)
+        if not item or item["project"] not in allowed:
+            raise Notice("Incidencia no disponible.",404)
+        team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? ORDER BY u.name", item["project"])
+        manage = user["role"] in ROLES[:3]
+        if method == "POST":
+            body = value(form,"body",4000,False)
+            changes = []
+            if manage:
+                state = choice(form,"state",STATES)
+                priority = choice(form,"priority",PRIORITIES)
+                assignee = number(form,"assignee") if form.get("assignee") else None
+                names = {x["id"]:x["name"] for x in team}
+                if assignee is not None and assignee not in names:
+                    raise Notice("Selecciona un integrante del proyecto.")
+                for label,old,new in [("Estado",item["state"],state),("Prioridad",item["priority"],priority),("Responsable",item["assigned"],names.get(assignee))]:
+                    if old != new:
+                        changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
+                # Compare-and-swap prevents concurrent agents from overwriting each other.
+                version = form.get("version","")
+                result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
+                if not result.rowcount:
+                    raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
+            else:
+                db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+            if not changes and not body:
+                raise Notice("Escribe un comentario o modifica la atención.")
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"\n".join(changes+[body]).strip(),now)
+            return redirect(path)
+        history=db.rows("SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.author WHERE issue=? ORDER BY e.id DESC",iid)
+        return page("detalle.html", **ctx, item=item, team=team, manage=manage, history=history)
+    if path in ("/","/incidencias") and method=="GET":
+        query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
+        issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
+        filtered = [i for i in issues if (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+str(i["id"])).casefold()]
+        return page("panel.html", **ctx, issues=filtered, all_issues=issues, query=query)
+    raise Notice("Página no disponible.",404)
+
+
+def application(env, start_response):
+    path = env.get("PATH_INFO","/")
+    headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","DENY"),("Referrer-Policy","same-origin"),
+               ("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")]
+    if path.startswith("/static/"):
+        filename = path.removeprefix("/static/")
+        file = ROOT/"static"/filename
+        if re.fullmatch(r"[a-z0-9_.-]+",filename) and file.is_file():
+            start_response("200 OK",headers+[("Content-Type",mimetypes.guess_type(filename)[0] or "application/octet-stream"),("Content-Length",str(file.stat().st_size))])
+            return env.get("wsgi.file_wrapper", __import__("wsgiref.util",fromlist=["FileWrapper"]).FileWrapper)(file.open("rb"),65536)
+    db = DB()
+    try:
+        try:
+            code, extra, body = portal(db,env,headers.append)
+            db.conn.commit()
+        except Notice as err:
+            db.conn.rollback()
+            code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()
+    finally:
+        db.conn.close()
+    start_response(f"{code} {HTTPStatus(code).phrase}",headers+extra+[("Content-Type","text/html; charset=utf-8"),("Cache-Control","no-store")])
+    return [body]
+
+
+if __name__=="__main__":
+    initialize()
+    if sys.argv[1:] != ["init"]:
+        from wsgiref.simple_server import make_server
+        make_server("127.0.0.1",8000,application).serve_forever()
