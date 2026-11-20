@@ -1,21 +1,23 @@
-{% from "chat_tools.html" import tools %}{% extends "base.html" %}{% from "avatar.html" import avatar %}
-{% block content %}
-<h1>Chat interno</h1>
-<div class="chat-layout" data-floating-content>
-{% if not contact %}<section class="card chat-contacts"><h2>Personas</h2>
-{% for person in people %}<a class="chat-person" href="/chat-interno/{{person.id}}" data-floating-link>{{avatar(person,person.has_photo)}} <span>{{person.name}}</span></a>
-{% else %}<p>No hay otros usuarios con acceso al chat.</p>{% endfor %}</section>
-{% else %}<section class="card chat-conversation">
-<div class="chat-toolbar"><a href="/chat-interno" data-floating-link aria-label="Volver a personas">←</a>{{avatar(contact,contact.has_photo)}}<h2>{{contact.name}}</h2></div>
-<div data-chat-stream aria-live="polite">{% for message in messages %}
-{% set mine=message.sender==user.id %}<article class="chat-message {{'mine' if mine}}">
-{{avatar(user if mine else contact,own_photo if mine else contact.has_photo)}}
-<div><small>{{'Tú' if mine else contact.name}} · {{message.stamp|fecha}}</small><p>{{message.body|chat_emojis}}</p>{% if message.issue %}<a href="/incidencias/{{message.issue}}">Abrir incidencia</a>{% endif %}{% for file in attachments.get(message.id,[]) %}<p><a href="/chat-interno/archivo/{{file.id}}">📎 {{file.filename}}</a></p>{% endfor %}</div></article>
-{% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
-{% if permissions.manage %}<details class="chat-assignment"><summary aria-label="Asignar incidencia">+</summary>
+{% extends "base.html" %}{% from "ui-icon.html" import icon3d %}
+{% macro face(person, photo) %}{% if photo %}<img class="avatar-gif" src="/perfil/foto/{{person.id}}" alt="">{% else %}<span class="chat-avatar-fallback" aria-hidden="true">{{person.name.strip()[:1]|upper}}</span>{% endif %}{% endmacro %}
+{% block content %}<h1>Chat interno</h1><div class="asit-chat-page-container"><div class="asit-chat-body" data-floating-content>
+{% if not contact %}<section class="chat-view-contacts"><div class="chat-contacts-toolbar"><h2 class="chat-section-subtitle">{{icon3d('equipos')}} Personas</h2>
+<label class="chat-search-box">{{icon3d('buscar')}}<input type="search" data-chat-search placeholder="Buscar por nombre" aria-label="Buscar compañero"></label></div>
+<div class="chat-contacts-scroll">{% for person in people %}<a class="chat-person-card" href="/chat-interno/{{person.id}}" data-floating-link data-name="{{person.name}}">
+<span class="chat-person-avatar-wrap">{{face(person,person.has_photo)}}<span class="chat-presence-dot {{'is-offline' if not person.active_session}}" title="{{'Sesión activa' if person.active_session else 'Sin sesión activa'}}"></span></span>
+<span class="chat-person-info"><strong class="chat-person-name">{{person.name}}</strong><small class="chat-person-preview">{{person.role}}</small></span>{% if person.unread %}<span class="chat-unread-pill" aria-label="{{person.unread}} avisos nuevos">{{person.unread}}</span>{% endif %}</a>
+{% else %}<p>No hay compañeros disponibles.</p>{% endfor %}<p data-no-match hidden>Sin coincidencias.</p></div></section>
+{% else %}<section class="chat-view-conversation"><div class="chat-conversation-topbar"><a class="chat-back-btn" href="/chat-interno" data-floating-link>← Personas</a>{{face(contact,contact.has_photo)}}<div class="chat-active-peer"><strong class="chat-active-peer-name">{{contact.name}}</strong><small class="chat-active-peer-status">{{'Sesión activa' if contact.active_session else 'Sin sesión activa'}}</small></div>
+<details class="chat-options"><summary class="chat-icon-btn" aria-label="Más opciones">{{icon3d('mas_opciones')}}</summary><div><a href="/chat-interno/{{contact.id}}">Abrir conversación completa</a>{% if permissions.manage %}<details class="chat-assignment"><summary aria-label="Asignar incidencia">Asignar incidencia</summary>
 <form method="post" action="/chat-interno/{{contact.id}}">{{token()}}
 <h3>Asignar incidencia</h3>{% for issue in assignable %}<button type="submit" name="assignment" value="{{issue.id}}"><strong>{{issue.folio}}</strong> {{issue.title}}</button>
 {% else %}<p>No hay incidencias abiertas que puedas asignar a esta persona.</p>{% endfor %}</form></details>{% endif %}
-<form class="chat-compose" method="post" enctype="multipart/form-data" action="/chat-interno/{{contact.id}}">{{token()}}<textarea aria-label="Mensaje" placeholder="Escribe un mensaje…" name="message" rows="2" maxlength="2000"></textarea>{{tools()}}<button class="primary">Enviar</button></form>
-</section>{% endif %}</div>
-{% endblock %}
+</div></details></div>
+<div class="chat-messages-stream" data-chat-stream aria-live="polite">{% for message in messages %}{% set mine=message.sender==user.id %}
+<article class="chat-msg-row {{'is-outgoing' if mine else 'is-incoming'}}">{{face(user if mine else contact,own_photo if mine else contact.has_photo)}}<div class="chat-msg-bubble"><small class="chat-msg-meta">{{'Tú' if mine else contact.name}} · {{message.stamp|fecha}}</small><p>{{message.body|chat_emojis}}</p>{% if message.issue %}<a href="/incidencias/{{message.issue}}">Abrir incidencia</a>{% endif %}{% for file in attachments.get(message.id,[]) %}<a href="/chat-interno/archivo/{{file.id}}">{{file.filename}}</a>{% endfor %}</div></article>
+{% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
+<form class="chat-composer-bar" method="post" enctype="multipart/form-data" action="/chat-interno/{{contact.id}}">{{token()}}
+<label class="chat-attach-btn" title="Adjuntar archivos">{{icon3d('adjunto')}}<input class="chat-attachments-input" type="file" name="files" multiple aria-label="Adjuntar archivos"></label>
+<div class="chat-composer-input-wrap"><textarea rows="1" name="message" placeholder="Escribe un mensaje…" aria-label="Mensaje" maxlength="2000"></textarea></div>
+<details class="emoji-picker"><summary aria-label="Emojis">☺</summary><div>{% for name, entries in emoji_packs.items() %}<details><summary>{{name}}</summary><div class="emoji-grid">{% for key,label in entries %}<button type="button" data-emoji=":emoji-{{key}}:" aria-label="{{label}}"><img src="/static/emoji-{{key}}.webp" alt="" loading="lazy"></button>{% endfor %}</div></details>{% endfor %}</div></details>
+<button class="primary chat-send-btn" aria-label="Enviar" title="Enviar">{{icon3d('chat')}}</button></form></section>{% endif %}</div></div>{% endblock %}

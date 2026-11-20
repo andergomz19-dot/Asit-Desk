@@ -1,6 +1,7 @@
 let iconPlayback = 0;
-for (const wrap of document.querySelectorAll('.icon-3d-wrap')) {
-  const control = wrap.closest('a,button,summary,article') || wrap;
+function bindIcons(container) {
+for (const wrap of container.querySelectorAll('.icon-3d-wrap')) {
+  const control = wrap.closest('a,button,summary,label,article') || wrap;
   const animated = wrap.querySelector('.icon-anim');
   let playback = 0;
   let timer;
@@ -34,3 +35,7 @@ for (const wrap of document.querySelectorAll('.icon-3d-wrap')) {
     timer = setTimeout(stop, 1500);
   }, {passive:true});
 }
+
+
+}
+bindIcons(document);

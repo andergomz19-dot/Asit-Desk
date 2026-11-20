@@ -22,6 +22,14 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path in ("/chat-interno", "/chat-interno/2"):
+        peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=True, unread=3)
+        templates.filters.update(fecha=str, chat_emojis=str)
+        html = templates.get_template("chat_interno.html").render(
+            path=path, people=[peer], contact=peer if path.endswith("/2") else None,
+            messages=[dict(id=i, sender=2, body="Mensaje de prueba", stamp=i) for i in range(50)],
+            attachments={}, emoji_packs={}, **context)
+        route.fulfill(body=html, content_type="text/html")
     elif path.startswith("/static/") and Path(path[1:]).is_file():
         route.fulfill(path=path[1:])
     else:
@@ -48,4 +56,25 @@ with sync_playwright() as playwright:
                 assert page.locator("html").get_attribute("data-theme") == theme
                 page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(".chat-bubble").tap()
+        widget = page.locator(".asit-chat-widget")
+        search = widget.locator("input[type=search]")
+        search.fill("sin resultado")
+        assert widget.locator("[data-no-match]").is_visible()
+        search.fill("brandon")
+        widget.locator(".chat-person-card").tap()
+        stream = widget.locator(".chat-messages-stream")
+        stream.wait_for()
+        page.wait_for_function("""() => {
+            const s = document.querySelector('.asit-chat-widget .chat-messages-stream');
+            return s && s.scrollHeight > s.clientHeight && s.scrollHeight - s.scrollTop - s.clientHeight < 4;
+        }""")
+        assert widget.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
+        widget.locator("textarea").fill("Hola")
+        widget.locator("textarea").press("Shift+Enter")
+        assert "\n" in widget.locator("textarea").input_value()
+        page.screenshot(path=f"screenshots/{engine}-chat.png")
+        widget.locator("[data-floating-toggle]").tap()
+        assert widget.is_hidden()
         browser.close()
+

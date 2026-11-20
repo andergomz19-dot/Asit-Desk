@@ -184,7 +184,7 @@ if (floatingPanel) {
       const html = new DOMParser().parseFromString(await response.text(), 'text/html');
       const fragment = html.querySelector('[data-floating-content]');
       if (!fragment || !response.ok) throw Error();
-      if (sequence === version) content.replaceChildren(fragment);
+      if (sequence === version) { content.replaceChildren(fragment); initializeChat(fragment); }
     } catch {
       if (sequence === version) content.textContent = 'La conversación no está disponible. Vuelve a abrir el chat.';
     }
@@ -197,7 +197,7 @@ if (floatingPanel) {
     sessionStorage.removeItem('asit-chat-open');
     bubble.focus();
   });
-  document.addEventListener('click', event => {
+  content.addEventListener('click', event => {
     const link = event.target.closest('[data-floating-link]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -233,7 +233,9 @@ if (floatingPanel) {
       const html = new DOMParser().parseFromString(await response.text(), 'text/html');
       const update = html.querySelector('[data-floating-content] [data-chat-stream]');
       if (update && stream.isConnected && stream.innerHTML !== update.innerHTML) {
+        const nearEnd = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 48;
         stream.replaceChildren(...update.childNodes);
+        if (nearEnd) scrollChatToEnd(stream);
       }
     } catch { /* Retry on the next refresh. */ }
   }, 7000);
@@ -258,4 +260,5 @@ document.addEventListener('keydown', event => {
   if (event.repeat || field.form.querySelector('button.primary:disabled')) return;
   if (field.value.trim() || field.form.elements.files?.files.length) field.form.requestSubmit();
 });
+
 

@@ -420,10 +420,14 @@ def portal(db, env, append_header):
     if direct_chat:
         if not permissions["slack"]:
             raise Notice("No tienes acceso al chat interno.",403)
-        people=db.rows("""SELECT u.id,u.name,EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
+        people=db.rows("""SELECT u.id,u.name,u.role,
+            EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) AS active_session,
+            (SELECT COUNT(*) FROM staff_messages sm WHERE sm.sender=u.id AND sm.recipient=?
+             AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
+            EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
             ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled'
             AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
-            ORDER BY u.name,u.id""",uid)
+            ORDER BY u.name,u.id""",now,uid,uid,uid)
         contact=None
         messages=[]
         attachments={}
@@ -896,3 +900,4 @@ if __name__=="__main__":
     if sys.argv[1:] != ["init"]:
         from wsgiref.simple_server import make_server
         make_server("127.0.0.1",8000,application).serve_forever()
+
