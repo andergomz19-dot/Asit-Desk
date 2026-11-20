@@ -12,6 +12,8 @@ from urllib.request import Request, urlopen
 
 def install(db, ident):
     for schema in [
+        "support_presence(uid INTEGER PRIMARY KEY REFERENCES users, stamp BIGINT NOT NULL)",
+        "waiting_public_chats(issue INTEGER PRIMARY KEY REFERENCES issues)",
         "public_reports(issue INTEGER PRIMARY KEY REFERENCES issues, access_hash TEXT UNIQUE NOT NULL, requester TEXT NOT NULL)",
         "public_access(session_token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE, issue INTEGER NOT NULL REFERENCES public_reports)",
         f"issue_chat(id {ident}, issue INTEGER NOT NULL REFERENCES issues, speaker TEXT NOT NULL, message TEXT NOT NULL, stamp BIGINT NOT NULL)",
@@ -19,6 +21,35 @@ def install(db, ident):
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + schema)
     db.run("CREATE INDEX IF NOT EXISTS issue_chat_order ON issue_chat(issue,id)")
+
+def dispatch(db, now, issue=None, agent=None):
+    filters, args = [], [now - 90, now]
+    if issue is not None:
+        filters.append("i.id=?")
+        args.append(issue)
+    if agent is not None:
+        filters.append("u.id=?")
+        args.append(agent)
+    match = db.one("""SELECT i.id, u.id AS uid FROM waiting_public_chats q
+        JOIN issues i ON i.id=q.issue CROSS JOIN support_presence presence
+        JOIN users u ON u.id=presence.uid
+        LEFT JOIN user_permissions perm ON perm.uid=u.id AND perm.permission='manage'
+        WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
+        AND u.first_login=0 AND u.password<>'disabled' AND i.assignee IS NULL
+        AND i.state NOT IN ('Cerrada','Resuelta')
+        AND COALESCE(perm.enabled, CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
+        AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
+        AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id))
+        """ + "".join(" AND "+f for f in filters) + """
+        ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
+            AND work.state NOT IN ('Resuelta','Cerrada')), u.id LIMIT 1""", *args)
+    if match and db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
+                        match["uid"],now,match["id"]).rowcount:
+        db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
+        db.run("""INSERT INTO events(issue,author,body,stamp)
+            SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=?""",now,match["id"])
+        return True
+    return False
 
 def limit(db, key, maximum, seconds, Notice):
     now = int(time.time())
@@ -62,7 +93,7 @@ def assistant(question, title, history):
                      if part.get("type")=="output_text").strip()[:4000]
 
 def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice, files=()):
-    ticket = db.one("SELECT i.id,i.title,i.state,f.folio FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
+    ticket = db.one("SELECT i.id,i.title,i.state,f.folio,u.name AS responsible, EXISTS(SELECT 1 FROM waiting_public_chats w WHERE w.issue=i.id) AS waiting FROM issues i LEFT JOIN users u ON u.id=i.assignee LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
     if method=="POST":
         message=form.get("message","").strip()
         if (not message and not files) or len(message)>2000:
@@ -79,3 +110,4 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
     for f in db.rows("SELECT c.message,f.id,f.filename FROM chat_files c JOIN issue_files f ON f.id=c.file WHERE f.issue=?",iid):
         linked.setdefault(f["message"],[]).append(f)
     return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=False)
+

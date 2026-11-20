@@ -294,11 +294,28 @@ def portal(db, env, append_header):
             portal_chat.limit(db,"recepcion-publica",80,3600,Notice)
             portal_chat.limit(db,"recepcion:"+key,5,3600,Notice)
             matches = [p["id"] for p in db.rows("SELECT p.id,p.name,pc.client FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)") if client in CLIENTS and (p["client"] or project_client(p["name"])) == client]
-            iid, code = portal_chat.create(db,value(form,"name",100),value(form,"title"),value(form,"impact",4000),key,now, matches[0] if len(matches)==1 else None)
+            name = value(form,"name",100)
+            live_chat = form.get("action") == "start_chat"
+            if live_chat:
+                if client not in CLIENTS:
+                    raise Notice("Selecciona un cliente para iniciar el chat.")
+                department = value(form,"department",120)
+                summary = value(form,"summary",1800)
+                title = summary[:200]
+                impact = f"Solicitante: {name}\nDepartamento: {department}\nCliente: {CLIENTS[client]}\n\n{summary}"
+            else:
+                title, impact = value(form,"title"), value(form,"impact",4000)
+            iid, code = portal_chat.create(db,name,title,impact,key,now, matches[0] if len(matches)==1 else None)
             if client in CLIENTS:
                 db.run("INSERT INTO issue_clients VALUES(?,?)", iid, client)
             save_files(db, iid, files)
-            return page("publico.html", **ctx, iid=iid, code=code, folio=assign_folio(db,iid,client))
+            folio = assign_folio(db,iid,client)
+            if live_chat:
+                db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,"Solicitante · "+name,summary,now)
+                db.run("INSERT INTO waiting_public_chats VALUES(?)",iid)
+                portal_chat.dispatch(db,now,issue=iid)
+                return redirect("/seguimiento#chat-"+code)
+            return page("publico.html", **ctx, iid=iid, code=code, folio=folio)
         if path == "/consultar":
             if method == "GET":
                 return page("publico.html", **ctx)
@@ -404,6 +421,10 @@ def portal(db, env, append_header):
             return redirect(path)
         if method!="GET":
             raise Notice("Método no disponible.",405)
+        if path.endswith("/contador") and permissions["manage"]:
+            db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid)
+                DO UPDATE SET stamp=excluded.stamp WHERE support_presence.stamp < excluded.stamp-25""",uid,now)
+            portal_chat.dispatch(db,now,agent=uid)
         alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],seen)
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
@@ -906,5 +927,6 @@ if __name__=="__main__":
     if sys.argv[1:] != ["init"]:
         from wsgiref.simple_server import make_server
         make_server("127.0.0.1",8000,application).serve_forever()
+
 
 
