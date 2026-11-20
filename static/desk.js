@@ -4,9 +4,14 @@ show?.addEventListener('change', () => {
 });
 document.querySelector('[data-back]')?.addEventListener('click', () => history.back());
 const root = document.documentElement;
-root.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
-document.querySelector('[data-theme]')?.addEventListener('click', () => {
-  localStorage.setItem('theme', root.classList.toggle('dark') ? 'dark' : 'light');
+function showTheme(theme) {
+  root.dataset.theme = theme;
+  root.classList.toggle('dark', theme === 'dark');
+}
+showTheme(localStorage.getItem('theme') === 'light' ? 'light' : 'dark');
+document.querySelector('button[data-theme]')?.addEventListener('click', () => {
+  showTheme(root.classList.contains('dark') ? 'light' : 'dark');
+  localStorage.setItem('theme', root.dataset.theme);
 });
 const film = document.querySelector('.login-film');
 if (film) {
@@ -253,3 +258,4 @@ document.addEventListener('keydown', event => {
   if (event.repeat || field.form.querySelector('button.primary:disabled')) return;
   if (field.value.trim() || field.form.elements.files?.files.length) field.form.requestSubmit();
 });
+
