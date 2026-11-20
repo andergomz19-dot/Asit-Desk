@@ -59,3 +59,9 @@ document.querySelector('[data-manual-folder]')?.addEventListener('change', event
   const input = event.target;
   input.form.elements.paths.value = JSON.stringify(Array.from(input.files, file => file.webkitRelativePath));
 });
+
+const privateCode = document.querySelector('form[action="/consultar"] input[name="code"]');
+if (privateCode && /^#[A-Za-z0-9_-]{32,100}$/.test(location.hash)) {
+  privateCode.value = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname + location.search);
+}

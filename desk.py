@@ -103,6 +103,9 @@ def initialize():
             db.run("INSERT INTO intake_projects(channel,project) SELECT ?,id FROM projects WHERE name=? ON CONFLICT(channel) DO NOTHING",channel,name)
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
         operations.install(db,ident)
+        db.run(f"""CREATE TABLE IF NOT EXISTS staff_messages(id {ident},sender INTEGER NOT NULL REFERENCES users,
+            recipient INTEGER NOT NULL REFERENCES users,body TEXT NOT NULL,stamp BIGINT NOT NULL)""")
+        db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
         manual_catalog.install(db,ident)
         db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
         db.run("CREATE TABLE IF NOT EXISTS stats_migration(version INTEGER PRIMARY KEY)")
@@ -342,26 +345,38 @@ def portal(db, env, append_header):
         return redirect("/")
     if user["first_login"]:
         return redirect("/clave")
-    defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":admin}
+    defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":user["role"] in ROLES[:3]}
     permissions={**defaults,**operations.overrides(db,uid)}
     ctx["permissions"]=permissions
-    if path=="/slack":
+    direct_chat=re.fullmatch(r"/chat-interno(?:/([1-9][0-9]{0,8}))?",path)
+    if path=="/slack" and method=="GET":
+        return redirect("/chat-interno")
+    if direct_chat:
         if not permissions["slack"]:
             raise Notice("No tienes acceso al chat interno.",403)
-        connected=operations.slack_configured()
-        if not connected:
-            return page("slack.html",**ctx,problem="Slack está pendiente de configuración.")
-        if method=="POST":
-            message=value(form,"message",2000)
-            result=operations.slack_call("chat.postMessage",{
-                "channel":os.environ["SLACK_CHANNEL_ID"],"text":user["name"]+" (ASIT DESK): "+message,
-                "mrkdwn":"false","unfurl_links":"false","unfurl_media":"false"})
-            if not result:
-                raise Notice("Slack no confirmó el envío. Revisa el canal antes de reenviar.",502)
-            return redirect(path)
-        result=operations.slack_call("conversations.history",{"channel":os.environ["SLACK_CHANNEL_ID"],"limit":15})
-        return page("slack.html",**ctx,connected=True,messages=list(reversed((result or {}).get("messages",[]))),
-                    problem=None if result else "Slack no pudo cargar los mensajes.")
+        people=db.rows("""SELECT u.id,u.name FROM users u LEFT JOIN user_permissions p
+            ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled'
+            AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
+            ORDER BY u.name,u.id""",uid)
+        contact=None
+        messages=[]
+        if direct_chat[1]:
+            contact=next((person for person in people if person["id"]==int(direct_chat[1])),None)
+            if not contact:
+                raise Notice("Conversación no disponible.",404)
+            recipient=contact["id"]
+            if method=="POST":
+                portal_chat.limit(db,f"staff-chat:{uid}",50,600,Notice)
+                db.run("INSERT INTO staff_messages(sender,recipient,body,stamp) VALUES(?,?,?,?)",
+                       uid,recipient,value(form,"message",2000),now)
+                env["desk.action"]="Mensaje interno"
+                return redirect(path)
+            messages=db.rows("""SELECT sender,body,stamp FROM staff_messages
+                WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?) ORDER BY id DESC LIMIT 100""",
+                uid,recipient,recipient,uid)[::-1]
+        elif method!="GET":
+            raise Notice("Selecciona un destinatario.")
+        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages)
     if path in ("/reportes","/reportes/excel") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
@@ -548,8 +563,6 @@ def portal(db, env, append_header):
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
         if not issue or issue["project"] not in allowed or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
-        if db.one("SELECT issue FROM mail_threads WHERE issue=?",iid):
-            return redirect("/incidencias/"+str(iid))
         speaker = ("Equipo · " if permissions["manage"] else "Solicitante · ") + user["name"]
         return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
@@ -605,8 +618,6 @@ def portal(db, env, append_header):
                 raise Notice("Opción de respuesta no disponible.",403)
             if mode=="client" and manage and not body:
                 raise Notice("Escribe una respuesta para el cliente.")
-            if manage and mode=="client" and mail and sum(len(v) for _,v in files)>2800000:
-                raise Notice("Para enviar por Outlook adjunta hasta 2.8 MB por respuesta.")
             if manage:
                 state = choice(form,"state",STATES)
                 priority = choice(form,"priority",PRIORITIES)
@@ -648,17 +659,15 @@ def portal(db, env, append_header):
             if not changes and not body:
                 raise Notice("Escribe un comentario o modifica la atención.")
             if mode=="client" and manage:
-                if mail:
-                    if not db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
-                        raise Notice("Esta incidencia pertenece al buzón anterior y no tiene un hilo en Outlook.")
-                    outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,body)["id"]
-                    for fid in file_ids:
-                        db.run("INSERT INTO outbox_files VALUES(?,?)",outgoing,fid)
-                    changes.append("Respuesta al cliente en cola para Outlook.")
-                else:
-                    msg=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,user["name"],body,now)["id"]
-                    for fid in file_ids:
-                        db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
+                msg=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
+                           iid,user["name"],body,now)["id"]
+                for fid in file_ids:
+                    db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
+                if mail and db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
+                    link=maildesk.ensure_chat_link(db,iid,mail["address"])
+                    if link:
+                        db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)",iid,
+                               "Consulta la respuesta de soporte en el chat de tu folio: "+link)
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if mode=="internal":
                 db.run("INSERT INTO internal_events VALUES(?)",event)
@@ -680,7 +689,7 @@ def portal(db, env, append_header):
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
                 WHERE m.project=? AND u.role='Agente' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
-        return page("detalle.html", attached=attached, suggested=suggested, can_chat=not mail and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)

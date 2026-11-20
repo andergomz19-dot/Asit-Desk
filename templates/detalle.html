@@ -5,7 +5,7 @@
 <label>{{label}}<select name="{{key}}">{% if key in ['kind','area'] %}<option value="">Sin clasificar</option>{% endif %}{% for v in options %}<option {{'selected' if draft.get(key,current)==v}}>{{v}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% if suggested %}<small>Agente sugerido: {{suggested.name}} · {{suggested.workload}} incidencias abiertas</small>{% endif %}
 <label>Responsable<select name="assignee"><option value="">Sin asignar</option>{% for u in team %}<option value="{{u.id}}" {{'selected' if draft.get('assignee',item.assignee)|string==u.id|string}}>{{u.name}}</option>{% endfor %}</select></label>
-<label>Destino de la respuesta<select name="mode"><option value="internal">Nota interna · solo equipo de atención</option><option value="client" {{'selected' if draft.mode=='client'}}>Responder al cliente · {{'Outlook' if mail else 'portal'}}</option></select></label>{% endif %}
+<label>Destino de la respuesta<select name="mode"><option value="internal">Nota interna · solo equipo de atención</option><option value="client" {{'selected' if draft.mode=='client'}}>Responder al cliente · chat del folio</option></select></label>{% endif %}
 <label>Respuesta rápida<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label><a href="/plantillas">Personalizar mis plantillas</a>
 <label>Respuesta<textarea rows="6" name="body" maxlength="4000">{{draft.get('body','')}}</textarea></label>
 <label>Adjuntar archivos<input type="file" name="files" multiple></label><small>Hasta 5 archivos y 5 MB en total. Para correo, hasta 2.8 MB.</small>

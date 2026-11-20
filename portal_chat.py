@@ -68,35 +68,11 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
         if not message or len(message)>2000:
             raise Notice("Escribe un mensaje de hasta 2,000 caracteres.")
         limit(db,f"chat:{iid}",40,600,Notice)
-        reply = None
-        if form.get("action")=="assistant":
-            if not os.getenv("OPENAI_API_KEY"):
-                raise Notice("El asistente todavía no está conectado. Puedes escribir al equipo.",503)
-            limit(db,"assistant",100,3600,Notice)
-            history=db.rows("SELECT speaker,message FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 6",iid)
-            try:
-                reply=assistant(message,ticket["title"],reversed(history))
-            except HTTPError as exc:
-                try:
-                    error = json.loads(exc.read(16384)).get("error", {})
-                    reason = str(error.get("code") or error.get("type") or "unknown")
-                except (ValueError, AttributeError):
-                    reason = "unknown"
-                if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", reason):
-                    reason = "unknown"
-                logging.warning("OpenAI HTTP %d code=%s", exc.code, reason)
-                reply = None
-            except (URLError,ValueError,TimeoutError,OSError):
-                reply=None
-            if not reply:
-                raise Notice("El asistente no pudo responder. Inténtalo de nuevo o envía el mensaje al equipo.",503)
         now=int(time.time())
         db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,speaker,message,now)
-        if reply:
-            db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,"Asistente IA",reply,now)
         return redirect(path)
     messages=db.rows("SELECT id,speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 100",iid)[::-1]
     linked={}
     for f in db.rows("SELECT c.message,f.id,f.filename FROM chat_files c JOIN issue_files f ON f.id=c.file WHERE f.issue=?",iid):
         linked.setdefault(f["message"],[]).append(f)
-    return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=bool(os.getenv("OPENAI_API_KEY")))
+    return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=False)

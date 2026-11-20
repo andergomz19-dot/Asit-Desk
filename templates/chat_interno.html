@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<h1>Chat interno</h1>
+<div class="cols"><section class="card"><h2>Personas</h2>
+{% for person in people %}<p><a href="/chat-interno/{{person.id}}" {% if contact and contact.id==person.id %}aria-current="page"{% endif %}>{{person.name}}</a></p>
+{% else %}<p>No hay otros usuarios con acceso al chat.</p>{% endfor %}</section>
+{% if contact %}<section class="card"><h2>{{contact.name}}</h2>
+<div data-chat-stream aria-live="polite">{% for message in messages %}
+<article class="row"><small>{{'Tú' if message.sender==user.id else contact.name}} · {{message.stamp|fecha}}</small><p class="prose">{{message.body}}</p></article>
+{% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
+<form method="post">{{token()}}<label>Mensaje<textarea name="message" rows="3" maxlength="2000" required></textarea></label><button class="primary">Enviar</button></form></section>{% endif %}</div>
+{% endblock %}

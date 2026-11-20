@@ -11,7 +11,7 @@ PERMISSIONS = {
     "manage": "Gestionar incidencias y notas internas",
     "reports": "Consultar y descargar reportes",
     "audit": "Consultar actividad de todos los usuarios",
-    "slack": "Usar el canal interno de Slack",
+    "slack": "Usar el chat interno",
 }
 
 def install(db, ident):
