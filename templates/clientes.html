@@ -1,0 +1,6 @@
+{% macro selector(path) %}
+<section class="client-directory"><h2>Selecciona tu cliente</h2><div class="client-grid">
+{% for key,name in clients.items() %}<a class="client-tile" href="{{path}}?cliente={{key}}"><span class="logo-pad"><img src="/static/cliente-{{key}}.webp" alt=""></span><span>{{name}}</span><b aria-hidden="true">↗</b></a>{% endfor %}
+</div><p><a href="{{path}}?cliente=general">Continuar con una solicitud general →</a></p></section>
+{% endmacro %}
+{% macro badge(key) %}{% if key in clients %}<span class="client-badge"><img src="/static/cliente-{{key}}.webp" alt="">{{clients[key]}}</span>{% endif %}{% endmacro %}
