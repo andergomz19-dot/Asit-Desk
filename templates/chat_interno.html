@@ -10,8 +10,12 @@
 <div data-chat-stream aria-live="polite">{% for message in messages %}
 {% set mine=message.sender==user.id %}<article class="chat-message {{'mine' if mine}}">
 {{avatar(user if mine else contact,own_photo if mine else contact.has_photo)}}
-<div><small>{{'Tú' if mine else contact.name}} · {{message.stamp|fecha}}</small><p>{{message.body|chat_emojis}}</p>{% for file in attachments.get(message.id,[]) %}<p><a href="/chat-interno/archivo/{{file.id}}">📎 {{file.filename}}</a></p>{% endfor %}</div></article>
+<div><small>{{'Tú' if mine else contact.name}} · {{message.stamp|fecha}}</small><p>{{message.body|chat_emojis}}</p>{% if message.issue %}<a href="/incidencias/{{message.issue}}">Abrir incidencia</a>{% endif %}{% for file in attachments.get(message.id,[]) %}<p><a href="/chat-interno/archivo/{{file.id}}">📎 {{file.filename}}</a></p>{% endfor %}</div></article>
 {% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
+{% if permissions.manage %}<details class="chat-assignment"><summary aria-label="Asignar incidencia">+</summary>
+<form method="post" action="/chat-interno/{{contact.id}}">{{token()}}
+<h3>Asignar incidencia</h3>{% for issue in assignable %}<button type="submit" name="assignment" value="{{issue.id}}"><strong>{{issue.folio}}</strong> {{issue.title}}</button>
+{% else %}<p>No hay incidencias abiertas que puedas asignar a esta persona.</p>{% endfor %}</form></details>{% endif %}
 <form class="chat-compose" method="post" enctype="multipart/form-data" action="/chat-interno/{{contact.id}}">{{token()}}<textarea aria-label="Mensaje" placeholder="Escribe un mensaje…" name="message" rows="2" maxlength="2000"></textarea>{{tools()}}<button class="primary">Enviar</button></form>
 </section>{% endif %}</div>
 {% endblock %}
