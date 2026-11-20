@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}Reportar y consultar{% endblock %}{% from "clientes.html" import selector,badge %}{% block content %}
-<section class="card narrow public-desk"><img class="wordmark" src="/static/marca.png" alt="ASIT DESK">
+<section class="card narrow public-desk"><img class="asit-motion portal-mark" src="/static/asit-mark.webp" alt="ASIT DESK">
 <nav aria-label="Portal público"><a href="/reportar">Reportar incidencia</a> · <a href="/consultar">Consultar folio</a> · <a href="/login">Acceso al portal</a></nav>
 {% if code %}<h1>Solicitud registrada</h1><p>Tu folio es <strong>{{folio}}</strong>.</p>
 <label>Código privado de seguimiento<input readonly value="{{code}}"></label><p>Guarda este código. Quien lo tenga podrá leer y escribir en tu chat.</p><a href="/seguimiento">Abrir mi chat</a>
