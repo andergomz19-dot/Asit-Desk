@@ -5,4 +5,8 @@
 {% for key,label in [('name','Nombre completo'),('rfc','RFC de acceso'),('department','Departamento')] %}
 <label>{{label}}<input name="{{key}}" value="{{profile[key]}}" required maxlength="{{13 if key=='rfc' else 200}}"></label>{% endfor %}
 <label>Rol<select name="role">{% for role in roles %}<option {{'selected' if role==profile.role}}>{{role}}</option>{% endfor %}</select></label>
-{{asignaciones(catalog,selected)}}<button class="primary">Guardar cambios</button> <a href="/usuarios">Cancelar</a></form>{% endblock %}
+{{asignaciones(catalog,selected)}}
+<fieldset><legend>Permisos individuales</legend>
+{% for key,label in choices.items() %}<label>{{label}}<select name="perm_{{key}}">
+<option value="inherit">Heredar del rol</option><option value="1" {{'selected' if overrides.get(key)==1}}>Permitir</option>
+<option value="0" {{'selected' if overrides.get(key)==0}}>Denegar</option></select></label>{% endfor %}</fieldset><button class="primary">Guardar cambios</button> <a href="/usuarios">Cancelar</a></form>{% endblock %}

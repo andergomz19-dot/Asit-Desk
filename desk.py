@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import manual_catalog
 import manuals
+import operations
 import workflow
 import outlook
 from clients import CLIENTS, project_client, assign_folio, install_folios
@@ -101,6 +102,7 @@ def initialize():
         for channel,name in (("public","Mesa de ayuda pública"),("mail",maildesk.PROJECT)):
             db.run("INSERT INTO intake_projects(channel,project) SELECT ?,id FROM projects WHERE name=? ON CONFLICT(channel) DO NOTHING",channel,name)
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
+        operations.install(db,ident)
         manual_catalog.install(db,ident)
         db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
         db.run("CREATE TABLE IF NOT EXISTS stats_migration(version INTEGER PRIMARY KEY)")
@@ -241,6 +243,7 @@ def portal(db, env, append_header):
         return csrf
 
     user = db.one("SELECT * FROM users WHERE id=?", session["uid"]) if session and session["uid"] else None
+    env["desk.actor"] = user["id"] if user else None
     form, files = {}, []
     if method == "POST":
         length = int(env.get("CONTENT_LENGTH") or 0)
@@ -258,7 +261,8 @@ def portal(db, env, append_header):
             raise Notice("La sesión del formulario venció. Vuelve a abrir la página.", 403)
     elif method != "GET":
         raise Notice("Método no disponible.", 405)
-    ctx = dict(user=user, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
+    env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(form.get("action"))
+    ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
     if path in ("/reportar","/incidencias/nueva"):
         if client and client not in CLIENTS and client != "general":
@@ -314,6 +318,7 @@ def portal(db, env, append_header):
                 db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?", failures % 6, now+600 if failures>=6 else 0, row["id"])
             return page("login.html", **ctx, error="Acceso no disponible. Revisa tus datos o inténtalo más tarde.")
         db.run("UPDATE users SET failures=0,locked_until=0 WHERE id=?", row["id"])
+        env["desk.actor"]=row["id"]
         new_session(row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
@@ -337,6 +342,28 @@ def portal(db, env, append_header):
         return redirect("/")
     if user["first_login"]:
         return redirect("/clave")
+    defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":admin}
+    permissions={**defaults,**operations.overrides(db,uid)}
+    ctx["permissions"]=permissions
+    if path=="/slack":
+        if not permissions["slack"]:
+            raise Notice("No tienes acceso al chat interno.",403)
+        connected=operations.slack_configured()
+        if not connected:
+            return page("slack.html",**ctx,problem="Slack está pendiente de configuración.")
+        if method=="POST":
+            message=value(form,"message",2000)
+            result=operations.slack_call("chat.postMessage",{
+                "channel":os.environ["SLACK_CHANNEL_ID"],"text":user["name"]+" (ASIT DESK): "+message,
+                "mrkdwn":"false","unfurl_links":"false","unfurl_media":"false"})
+            if not result:
+                raise Notice("Slack no confirmó el envío. Revisa el canal antes de reenviar.",502)
+            return redirect(path)
+        result=operations.slack_call("conversations.history",{"channel":os.environ["SLACK_CHANNEL_ID"],"limit":15})
+        return page("slack.html",**ctx,connected=True,messages=list(reversed((result or {}).get("messages",[]))),
+                    problem=None if result else "Slack no pudo cargar los mensajes.")
+    if path in ("/reportes","/reportes/excel") and not permissions["reports"]:
+        raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
     args = () if admin else (uid,)
     projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
@@ -433,9 +460,9 @@ def portal(db, env, append_header):
             LEFT JOIN archived_projects a ON a.project=p.id LEFT JOIN members m ON m.project=p.id AND m.uid=?
             WHERE a.project IS NULL OR m.uid IS NOT NULL ORDER BY p.name""",target)
         selected={p["id"] for p in catalog if p["member"] is not None}
-        revision=digest(repr(([profile[k] for k in ("id","name","rfc","role","department")],sorted(selected))))
+        revision=digest(repr(([profile[k] for k in ("id","name","rfc","role","department")],sorted(selected),operations.overrides(db,target))))
         if method=="GET":
-            return page("usuario.html",**ctx,profile=profile,catalog=catalog,selected=selected,revision=revision,
+            return page("usuario.html",**ctx,choices=operations.PERMISSIONS,overrides=operations.overrides(db,target),profile=profile,catalog=catalog,selected=selected,revision=revision,
                         saved=parse_qs(env.get("QUERY_STRING","")).get("guardado")==["1"])
         if form.get("revision")!=revision:
             raise Notice("La ficha cambió. Vuelve a abrirla para editar la versión actual.",409)
@@ -451,6 +478,15 @@ def portal(db, env, append_header):
             db.run("DELETE FROM members WHERE uid=? AND project=?",target,pid)
         for pid in wanted-selected:
             db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",pid,target)
+        for permission in operations.PERMISSIONS:
+            setting=form.get("perm_"+permission,"inherit")
+            if setting=="inherit":
+                db.run("DELETE FROM user_permissions WHERE uid=? AND permission=?",target,permission)
+            elif setting in ("0","1"):
+                db.run("""INSERT INTO user_permissions VALUES(?,?,?) ON CONFLICT(uid,permission)
+                    DO UPDATE SET enabled=excluded.enabled""",target,permission,int(setting))
+            else:
+                raise Notice("Permiso inválido.")
         return redirect(path+"?guardado=1" if role==ROLES[0] or uid!=target else "/")
     if path == "/usuarios" and admin:
         if method == "GET":
@@ -487,6 +523,8 @@ def portal(db, env, append_header):
         db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",project,member)
         return redirect("/proyectos")
     if path == "/incidencias/nueva":
+        if not permissions["create"]:
+            raise Notice("No tienes permiso para crear incidencias internas.",403)
         if method == "GET":
             return page("nueva.html", **ctx)
         project = number(form,"project")
@@ -508,11 +546,11 @@ def portal(db, env, append_header):
     if chat:
         iid = int(chat[1])
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
-        if not issue or issue["project"] not in allowed or (user["role"] not in ROLES[:3] and issue["reporter"] != uid):
+        if not issue or issue["project"] not in allowed or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
         if db.one("SELECT issue FROM mail_threads WHERE issue=?",iid):
             return redirect("/incidencias/"+str(iid))
-        speaker = ("Equipo · " if user["role"] in ROLES[:3] else "Solicitante · ") + user["name"]
+        speaker = ("Equipo · " if permissions["manage"] else "Solicitante · ") + user["name"]
         return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
     if download and method == "GET":
@@ -520,7 +558,7 @@ def portal(db, env, append_header):
         issue = db.one("SELECT project FROM issues WHERE id=?", iid)
         if not issue or issue["project"] not in allowed:
             raise Notice("Archivo no disponible.", 404)
-        file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files))", iid, fid,int(user["role"] in ROLES[:3]))
+        file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files))", iid, fid,int(permissions["manage"]))
         if not file:
             raise Notice("Archivo no disponible.", 404)
         filename = quote(file["filename"], safe="")
@@ -536,7 +574,7 @@ def portal(db, env, append_header):
         if not item or item["project"] not in allowed:
             raise Notice("Incidencia no disponible.",404)
         team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? ORDER BY u.name", item["project"])
-        manage = user["role"] in ROLES[:3]
+        manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
         draft=workflow.draft_data(db,iid,uid)
@@ -643,7 +681,7 @@ def portal(db, env, append_header):
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
                 WHERE m.project=? AND u.role='Agente' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
         return page("detalle.html", attached=attached, suggested=suggested, can_chat=not mail and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
-    if path in ("/","/incidencias") and method=="GET":
+    if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
         filtered = [i for i in issues if (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
@@ -654,7 +692,7 @@ def portal(db, env, append_header):
         for group in teams.values():
             people.update({u["id"]:u["name"] for u in group})
         stats=[]
-        if path=="/":
+        if path in ("/","/reportes","/reportes/excel"):
             from collections import Counter
             customers=Counter({name:0 for name in CLIENTS.values()})
             for issue in issues:
@@ -667,7 +705,35 @@ def portal(db, env, append_header):
             if unknown:
                 counts.append(("Sin resolución atribuida",unknown))
             stats=[("Solicitudes creadas por cliente",customers.most_common()),("Incidencias resueltas por usuario",counts)]
-        return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=user["role"] in ROLES[:3],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
+        if path.startswith("/reportes"):
+            states=[(state,sum(i["state"]==state for i in issues)) for state in STATES]
+            active=[i for i in issues if i["state"] not in ("Resuelta","Cerrada")]
+            series=[("Totales",[("Solicitudes totales",len(issues)),("Abiertas",len(active)),
+                ("Pendientes · en espera",dict(states)["En espera"]),
+                ("Sin asignar",sum(i["assignee"] is None for i in active)),
+                ("Críticas activas",sum(i["priority"]=="Crítica" for i in active)),
+                ("Resueltas",dict(states)["Resuelta"]),("Cerradas",dict(states)["Cerrada"])]),
+                ("Incidencias por estado",states),("Prioridad de las abiertas",
+                    [(priority,sum(i["priority"]==priority for i in active)) for priority in PRIORITIES]),*stats]
+            if path=="/reportes/excel":
+                return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                            ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
+            users=db.rows("SELECT id,name FROM users ORDER BY name") if permissions["audit"] else []
+            selected=query.get("usuario","") if permissions["audit"] else str(uid)
+            if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):
+                raise Notice("Selecciona un usuario válido.")
+            offset=int(query["desde"]) if re.fullmatch(r"[0-9]{1,8}",query.get("desde","")) else 0
+            activity=db.rows("""SELECT u.name,a.stamp,a.route,a.action FROM (
+                SELECT id,uid,stamp,route,action FROM activity
+                UNION ALL
+                SELECT -e.id,e.author,e.stamp,'/incidencias/' || CAST(e.issue AS TEXT),'Seguimiento histórico'
+                FROM events e WHERE e.id<=(SELECT last_event FROM activity_baseline WHERE id=1)
+                ) a JOIN users u ON u.id=a.uid
+                WHERE (?=0 OR a.uid=?) ORDER BY a.stamp DESC, a.id DESC LIMIT 101 OFFSET ?""",
+                int(selected or 0),int(selected or 0),offset)
+            return page("reportes.html",**ctx,series=series,activity=activity[:100],users=users,
+                        selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
+        return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=permissions["manage"],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 
 
@@ -685,6 +751,15 @@ def application(env, start_response):
     try:
         try:
             code, extra, body = portal(db,env,headers.append)
+            actor=env.get("desk.actor")
+            method=env["REQUEST_METHOD"]
+            if actor and ((method=="POST" and code in (200,303) and (path!="/login" or code==303))
+                          or (method=="GET" and code==200 and (path.endswith("/descargar") or path=="/reportes/excel"))):
+                action=env.get("desk.action") or ("Descarga" if method=="GET" else {
+                    "/login":"Inicio de sesión","/salir":"Cierre de sesión",
+                    "/clave":"Cambio de contraseña","/slack":"Mensaje en Slack",
+                    "/incidencias/nueva":"Creación de incidencia"}.get(path,"Actualización"))
+                db.run("INSERT INTO activity(uid,stamp,route,action) VALUES(?,?,?,?)",actor,int(time.time()),path,action)
             db.conn.commit()
         except Notice as err:
             db.conn.rollback()

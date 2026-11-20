@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<h1>Reportes</h1><p><a class="primary" href="/reportes/excel">Descargar Excel</a></p>
+<div class="cols">{% for title, rows in series %}<section class="card"><h2>{{title}}</h2><dl>{% for label,count in rows %}<dt>{{label}}</dt><dd>{{count}}</dd>{% endfor %}</dl></section>{% endfor %}</div>
+<section class="card"><h2>{{'Actividad por usuario' if permissions.audit else 'Mi actividad'}}</h2>
+{% if permissions.audit %}<form method="get"><label>Usuario<select name="usuario"><option value="">Todos</option>{% for person in users %}<option value="{{person.id}}" {{'selected' if person.id|string==selected}}>{{person.name}}</option>{% endfor %}</select></label><button>Filtrar</button></form>{% endif %}
+<div class="table"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Actividad</th><th>Referencia</th></tr></thead><tbody>
+{% for e in activity %}<tr><td>{{e.stamp|fecha}}</td><td>{{e.name}}</td><td>{{e.action}}</td><td>{{e.route}}</td></tr>{% else %}<tr><td colspan="4">Sin actividad registrada.</td></tr>{% endfor %}</tbody></table></div>
+<nav>{% if offset %}<a href="?usuario={{selected|urlencode}}&amp;desde={{[0,offset-100]|max}}">Anterior</a>{% endif %} {% if more %}<a href="?usuario={{selected|urlencode}}&amp;desde={{offset+100}}">Siguiente</a>{% endif %}</nav></section>
+{% endblock %}
