@@ -75,3 +75,28 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 .notice-dropdown p:last-child { margin-bottom:0; }
 .notice-menu [hidden], [data-install-app][hidden] { display:none; }
 @media (max-width:600px) { .notice-dropdown { position:fixed; inset-inline:.75rem; top:4rem; width:auto; } }
+
+.person-avatar { display:inline-grid; place-items:center; flex:0 0 1.85rem; width:1.85rem; height:1.85rem; border-radius:50%; overflow:hidden; background:#d8e8ff; color:#173960; font-size:.78rem; font-weight:700; }
+.person-avatar img { width:100%; height:100%; object-fit:cover; }
+.chat-person { display:flex; align-items:center; gap:.55rem; text-decoration:none; }
+.profile-link { min-width:0; }
+.profile-link > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-layout { max-width:37rem; }
+.chat-contacts a { padding:.45rem; border-radius:.5rem; }
+.chat-contacts a:hover, .chat-contacts a:focus-visible { background:var(--bg); }
+.chat-toolbar { display:flex; align-items:center; gap:.55rem; margin-bottom:.75rem; }
+.chat-toolbar h2 { margin:0; overflow-wrap:anywhere; font-size:1rem; }
+.chat-toolbar a { padding:.35rem; }
+.chat-message { display:flex; align-items:flex-start; gap:.45rem; margin:.5rem 0; }
+.chat-message.mine { flex-direction:row-reverse; }
+.chat-message > div { background:var(--bg); border:1px solid var(--line); border-radius:.75rem; padding:.4rem .65rem; min-width:0; max-width:85%; }
+.chat-message.mine > div { background:color-mix(in srgb,var(--blue) 12%,var(--paper)); }
+.chat-message small { display:block; font-size:.7rem; }
+.chat-message p { margin:0; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+.chat-compose { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:.45rem; margin-top:.65rem; }
+.chat-compose textarea { margin:0; font-size:16px; }
+.floating-chat > section { width:min(22rem,calc(100vw - 2rem)); max-height:68dvh; padding:.65rem; border-radius:.85rem; }
+.floating-chat header { padding:.3rem .4rem; margin-bottom:.45rem; font-size:.9rem; }
+.floating-chat .chat-layout > .card { padding:.4rem; margin:0; border:0; box-shadow:none; }
+.floating-chat .chat-bubble { width:2.75rem; height:2.75rem; padding:0; }
+.floating-chat [data-chat-stream] { max-height:33dvh; padding:.15rem; }
