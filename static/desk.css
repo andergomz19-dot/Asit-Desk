@@ -21,3 +21,5 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 
 .layout nav .callmed img{width:42px;height:38px;object-fit:contain;filter:none}
 .layout nav .callmed{width:fit-content;margin-top:1rem}
+
+.follow-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-top:1rem}.table select{min-width:9rem}

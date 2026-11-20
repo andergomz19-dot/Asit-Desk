@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import manuals
+import workflow
+import outlook
 from clients import CLIENTS, project_client, assign_folio, install_folios
 import maildesk
 import portal_chat
@@ -16,7 +18,7 @@ from datetime import datetime
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from pathlib import Path
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urlencode
 
 from python_multipart import parse_form
 from zoneinfo import ZoneInfo
@@ -100,6 +102,7 @@ def initialize():
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
+        workflow.install(db,binary,ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -261,6 +264,14 @@ def portal(db, env, append_header):
         if not report:
             return redirect("/consultar")
         return portal_chat.conversation(db,report["issue"],"Solicitante",path,ctx,form,method,page,redirect,Notice)
+    public_file=re.fullmatch(r"/seguimiento/archivo/(\d+)",path)
+    if public_file and method=="GET":
+        file=db.one("""SELECT f.filename,f.content FROM public_access p JOIN chat_files c ON 1=1
+            JOIN issue_files f ON f.id=c.file AND f.issue=p.issue
+            WHERE p.session_token=? AND f.id=?""",key,int(public_file[1]))
+        if not file:
+            raise Notice("Archivo no disponible.",404)
+        return 200,[("Content-Type","application/octet-stream"),("Content-Disposition","attachment; filename*=UTF-8''"+quote(file["filename"],safe=""))],bytes(file["content"])
     if path == "/login":
         if user:
             return redirect("/")
@@ -306,6 +317,16 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users ORDER BY name") if admin else []
+    if path in ("/outlook","/outlook/regreso"):
+        if not admin:
+            raise Notice("Solo administración puede conectar el buzón.",403)
+        return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph)
+    if path=="/plantillas":
+        if method=="POST":
+            db.run("""INSERT INTO personal_templates VALUES(?,?,?) ON CONFLICT(uid,name)
+                DO UPDATE SET body=excluded.body""",uid,value(form,"name",80),value(form,"body",4000))
+            return redirect(path)
+        return page("plantillas.html",templates=workflow.templates(db,uid),**ctx)
     route = re.fullmatch(r"/proyectos/([1-9][0-9]*)",path)
     if route:
         pid = int(route[1])
@@ -399,6 +420,8 @@ def portal(db, env, append_header):
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
         if not issue or issue["project"] not in allowed or (user["role"] not in ROLES[:3] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
+        if db.one("SELECT issue FROM mail_threads WHERE issue=?",iid):
+            return redirect("/incidencias/"+str(iid))
         speaker = ("Equipo · " if user["role"] in ROLES[:3] else "Solicitante · ") + user["name"]
         return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
@@ -407,7 +430,7 @@ def portal(db, env, append_header):
         issue = db.one("SELECT project FROM issues WHERE id=?", iid)
         if not issue or issue["project"] not in allowed:
             raise Notice("Archivo no disponible.", 404)
-        file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=?", iid, fid)
+        file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files))", iid, fid,int(user["role"] in ROLES[:3]))
         if not file:
             raise Notice("Archivo no disponible.", 404)
         filename = quote(file["filename"], safe="")
@@ -425,14 +448,37 @@ def portal(db, env, append_header):
         team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? ORDER BY u.name", item["project"])
         manage = user["role"] in ROLES[:3]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
+        classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
+        draft=workflow.draft_data(db,iid,uid)
+        if method=="POST" and form.get("action")=="assign":
+            if not manage:
+                raise Notice("Acceso restringido.",403)
+            assignee=number(form,"assignee") if form.get("assignee") else None
+            names={u["id"]:u["name"] for u in team}
+            if assignee is not None and assignee not in names:
+                raise Notice("Selecciona un integrante del proyecto.")
+            if not db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND updated=?",assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
+                raise Notice("La incidencia cambió. Actualiza la bandeja.",409)
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar"),now)
+            return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
+            if form.get("action")=="draft":
+                workflow.save_draft(db,iid,uid,form,files,Notice)
+                return redirect(path+"?guardado=1")
+            if form.get("use_files")=="yes":
+                saved=db.rows("SELECT name,content FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid)
+                files=[(f["name"],bytes(f["content"])) for f in saved]+files
+            if len(files)>5 or sum(len(v) for _,v in files)>5242880:
+                raise Notice("Hasta 5 archivos y 5 MB por envío.")
             body = value(form,"body",4000,False)
             changes = []
-            if form.get("email_reply"):
-                if not manage or not mail or not body:
-                    raise Notice("Escribe una respuesta para el solicitante.")
-                db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, body)
-                body = "Respuesta por correo (en cola): " + body
+            mode=form.get("mode","internal" if manage else "client")
+            if mode not in ("client","internal") or (mode=="internal" and not manage):
+                raise Notice("Opción de respuesta no disponible.",403)
+            if mode=="client" and manage and not body:
+                raise Notice("Escribe una respuesta para el cliente.")
+            if manage and mode=="client" and mail and sum(len(v) for _,v in files)>2800000:
+                raise Notice("Para enviar por Outlook adjunta hasta 2.8 MB por respuesta.")
             if manage:
                 state = choice(form,"state",STATES)
                 priority = choice(form,"priority",PRIORITIES)
@@ -443,6 +489,14 @@ def portal(db, env, append_header):
                 for label,old,new in [("Estado",item["state"],state),("Prioridad",item["priority"],priority),("Responsable",item["assigned"],names.get(assignee))]:
                     if old != new:
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
+                kind=form.get("kind",classification["kind"])
+                area=form.get("area",classification["area"])
+                if kind not in ("",*workflow.TYPES) or area not in ("",*workflow.AREAS):
+                    raise Notice("Revisa el tipo y área seleccionados.")
+                if (kind,area)!=(classification["kind"],classification["area"]):
+                    db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
+                        DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
+                    changes.append("Clasificación: "+(kind or "Sin tipo")+" · "+(area or "Sin área"))
                 # Compare-and-swap prevents concurrent agents from overwriting each other.
                 version = form.get("version","")
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
@@ -450,26 +504,61 @@ def portal(db, env, append_header):
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
             else:
                 db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+            file_ids=[]
+            for name,data in files:
+                file_id=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,name,data)["id"]
+                file_ids.append(file_id)
+                if mode=="internal":
+                    db.run("INSERT INTO internal_files VALUES(?)",file_id)
             if files:
-                save_files(db, iid, files)
-                changes.append("Archivos adjuntos: " + ", ".join(name for name, _ in files))
+                changes.append("Archivos adjuntos: "+", ".join(n for n,_ in files))
             if not changes and not body:
                 raise Notice("Escribe un comentario o modifica la atención.")
-            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"\n".join(changes+[body]).strip(),now)
+            if mode=="client" and manage:
+                if mail:
+                    if not db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
+                        raise Notice("Esta incidencia pertenece al buzón anterior y no tiene un hilo en Outlook.")
+                    outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,body)["id"]
+                    for fid in file_ids:
+                        db.run("INSERT INTO outbox_files VALUES(?,?)",outgoing,fid)
+                    changes.append("Respuesta al cliente en cola para Outlook.")
+                else:
+                    msg=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,user["name"],body,now)["id"]
+                    for fid in file_ids:
+                        db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
+            if mode=="internal":
+                db.run("INSERT INTO internal_events VALUES(?)",event)
+            workflow.clear_draft(db,iid,uid)
             return redirect(path)
-        history=db.rows("SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.author WHERE issue=? ORDER BY e.id DESC",iid)
-        attached = db.rows("SELECT id,filename FROM issue_files WHERE issue=? ORDER BY id",iid)
+        history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
+            LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
+        attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
+        pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
+            WHERE o.issue=? ORDER BY o.id""",iid) if manage and mail else []
+        ctx["deliveries"]=pending
+        params=parse_qs(env.get("QUERY_STRING",""))
+        loaded=draft if params.get("borrador")==["1"] else {}
+        saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
+        ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
+            templates=workflow.templates(db,uid),classification=classification,kinds=workflow.TYPES,areas=workflow.AREAS)
         suggested = None
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
                 WHERE m.project=? AND u.role='Agente' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
-        return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", attached=attached, suggested=suggested, can_chat=not mail and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
-        filtered = [i for i in issues if (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
-        return page("panel.html", **ctx, issues=filtered, all_issues=issues, query=query)
+        filtered = [i for i in issues if (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
+        teams={}
+        for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
+            teams.setdefault(member["project"],[]).append(member)
+        people={r["assignee"]:r["assigned"] for r in issues if r["assignee"]}
+        for group in teams.values():
+            people.update({u["id"]:u["name"] for u in group})
+        return page("panel.html",teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=user["role"] in ROLES[:3],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 
 

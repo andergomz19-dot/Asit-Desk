@@ -42,3 +42,10 @@ if (conversation) {
   }
   setInterval(refreshConversation, 5000);
 }
+
+document.querySelector('[data-template]')?.addEventListener('change', event => {
+  const field = event.target.form.elements.body;
+  if (event.target.value) field.setRangeText(event.target.value, field.selectionStart, field.selectionEnd, 'end');
+  event.target.selectedIndex = 0;
+  field.focus();
+});
