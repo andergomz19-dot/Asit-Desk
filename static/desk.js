@@ -8,17 +8,22 @@ root.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
 document.querySelector('[data-theme]')?.addEventListener('click', () => {
   localStorage.setItem('theme', root.classList.toggle('dark') ? 'dark' : 'light');
 });
-const intro = document.querySelector('#intro');
-if (intro && !sessionStorage.getItem('welcome') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  sessionStorage.setItem('welcome', '1');
-  const video = intro.querySelector('video');
-  const close = () => { intro.hidden = true; video.pause(); };
-  video.src = video.dataset.src;
-  intro.hidden = false;
-  intro.querySelector('button').addEventListener('click', close);
-  video.addEventListener('ended', close);
-  video.play().catch(close);
-  setTimeout(close, 4000);
+const film = document.querySelector('.login-film');
+if (film) {
+  const control = document.querySelector('[data-motion]');
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const play = () => {
+    if (!film.getAttribute('src')) film.src = film.dataset.src;
+    film.play().catch(() => { control.textContent = 'Reproducir fondo'; });
+  };
+  const syncLabel = () => { control.textContent = film.paused ? 'Reproducir fondo' : 'Pausar fondo'; };
+  control.hidden = false;
+  film.addEventListener('play', syncLabel);
+  film.addEventListener('pause', syncLabel);
+  control.addEventListener('click', () => film.paused ? play() : film.pause());
+  preference.addEventListener('change', () => preference.matches ? film.pause() : play());
+  syncLabel();
+  if (!preference.matches) play();
 }
 
 const conversation = document.querySelector('[data-chat-stream]');
