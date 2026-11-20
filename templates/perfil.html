@@ -5,6 +5,10 @@
 <label>Foto de perfil<input type="file" name="files" accept="image/gif,image/png,image/jpeg,image/webp" required></label>
 <small>GIF, JPG, PNG o WebP, hasta 2 MB.</small><button class="primary">Guardar foto</button>
 </form>
+<h2>Avatares animados</h2><form method="post">{{token()}}
+<fieldset class="avatar-gallery"><legend>Elige tu avatar</legend>{% for n in presets %}<label><input type="radio" name="preset" value="{{n}}" required aria-label="Avatar {{n}}"><img src="/static/avatar-pack-{{n}}.webp" alt="" loading="lazy"><span>{{n}}</span></label>{% endfor %}</fieldset>
+<button class="primary">Usar avatar seleccionado</button></form>
 {% if own_photo %}<form method="post">{{token()}}<button name="action" value="remove">Quitar foto</button></form>{% endif %}
 </section>{% endblock %}
+
 

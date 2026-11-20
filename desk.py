@@ -372,16 +372,22 @@ def portal(db, env, append_header):
         return 200,[("Content-Type","image/webp")],bytes(photo["content"])
     if path=="/perfil":
         if method=="GET":
-            return page("perfil.html",**ctx)
+            return page("perfil.html",**ctx, presets=(*range(1,13),14))
         if form.get("action")=="remove":
             db.run("DELETE FROM profile_photos WHERE uid=?",uid)
         else:
-            if len(files)!=1:
-                raise Notice("Selecciona una foto de perfil.")
-            try:
-                photo=avatars.normalize(files[0][1])
-            except ValueError as exc:
-                raise Notice(str(exc))
+            if "preset" in form:
+                preset = form["preset"]
+                if preset not in {str(i) for i in (*range(1,13),14)}:
+                    raise Notice("Selecciona un avatar de la galería.")
+                photo = (ROOT/"static"/f"avatar-pack-{preset}.webp").read_bytes()
+            else:
+                if len(files)!=1:
+                    raise Notice("Selecciona una foto de perfil.")
+                try:
+                    photo=avatars.normalize(files[0][1])
+                except ValueError as exc:
+                    raise Notice(str(exc))
             db.run("""INSERT INTO profile_photos VALUES(?,?) ON CONFLICT(uid)
                 DO UPDATE SET content=excluded.content""",uid,photo)
         return redirect(path)
@@ -900,4 +906,5 @@ if __name__=="__main__":
     if sys.argv[1:] != ["init"]:
         from wsgiref.simple_server import make_server
         make_server("127.0.0.1",8000,application).serve_forever()
+
 
