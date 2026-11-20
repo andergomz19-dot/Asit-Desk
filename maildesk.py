@@ -1,5 +1,7 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
 from clients import assign_folio, intake_project, project_client
+from outlook import MAILBOX, token as delegated_token
+import base64
 import json
 import os
 import re
@@ -10,8 +12,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-MAILBOX = "egomez@amhi.mx"
-GRAPH = "https://graph.microsoft.com/v1.0/users/" + quote(MAILBOX, safe="")
+GRAPH = "https://graph.microsoft.com/v1.0/me"
 PROJECT = "Mesa de ayuda por correo"
 
 def install(db, ident):
@@ -28,11 +29,12 @@ def receive(db, message):
         return
     address = message.get("from", {}).get("emailAddress", {}).get("address", "").strip().lower()
     headers = {h["name"].lower(): h["value"].lower() for h in message.get("internetMessageHeaders", [])}
-    if (not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+", address) or address == MAILBOX
-            or headers.get("auto-submitted", "no") != "no" or headers.get("return-path","").strip() == "<>"
-            or headers.get("precedence") in ("list", "bulk", "junk") or "list-id" in headers
-            or address.split("@")[0] in ("mailer-daemon","postmaster")):
+    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+", address) or address == MAILBOX:
         return
+    automatic = (headers.get("auto-submitted","no")!="no" or
+                 headers.get("return-path","").strip()=="<>" or "list-id" in headers or
+                 headers.get("precedence") in ("list","bulk","junk") or
+                 address.split("@")[0] in ("mailer-daemon","postmaster"))
     if not db.run("INSERT INTO mail_seen VALUES(?) ON CONFLICT DO NOTHING", message["id"]).rowcount:
         return
     subject = message.get("subject") or "(Sin asunto)"
@@ -43,12 +45,12 @@ def receive(db, message):
     db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,'Usuario',?,1) ON CONFLICT(rfc) DO NOTHING",
            actor, "Correo de soporte", "Mesa de ayuda", "disabled")
     uid = db.one("SELECT id FROM users WHERE rfc=?", actor)["id"]
-    match = re.search(r"\[ASIT-(\d+)-([0-9a-f]{16})\]", subject)
-    thread = None
-    if match and len(match[1]) <= 9:
-        thread = db.one("SELECT issue FROM mail_threads WHERE issue=? AND tag=? AND address=?", int(match[1]), match[2], address)
+    conversation = message.get("conversationId") or message["id"]
+    thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
+        WHERE o.conversation=? AND t.address=?""",conversation,address)
     if thread:
         iid = thread["issue"]
+        db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
@@ -56,11 +58,13 @@ def receive(db, message):
         iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id",
                      pid, subject[:200], body, uid, now)["id"]
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
+        db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
         client = project_client(subject)
         folio = assign_folio(db,iid,client)
         if client:
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
-        db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Responde a este mensaje para agregar información.")
+        if not automatic:
+            db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Responde a este mensaje para agregar información.")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, "De: " + address + "\n" + body, now)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
@@ -72,11 +76,14 @@ def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-c
         return json.loads(data) if data else {}
 
 def sync(db):
-    auth = urlencode({"client_id":os.environ["MS_CLIENT_ID"], "client_secret":os.environ["MS_CLIENT_SECRET"],
-                      "scope":"https://graph.microsoft.com/.default", "grant_type":"client_credentials"}).encode()
-    tenant = quote(os.environ["MS_TENANT_ID"], safe="")
-    with urlopen(f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token", data=auth, timeout=20) as result:
-        token = json.load(result)["access_token"]
+    account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",MAILBOX)
+    if not account:
+        return
+    auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"])
+    token=auth["access_token"]
+    if auth.get("refresh_token"):
+        db.run("UPDATE outlook_auth SET refresh=? WHERE mailbox=? AND refresh=?",auth["refresh_token"],MAILBOX,account["refresh"])
+        db.conn.commit()
     cursor = db.one("SELECT url FROM mail_cursor WHERE mailbox=?", MAILBOX)
     if cursor:
         url = cursor["url"]
@@ -91,7 +98,7 @@ def sync(db):
             if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", row["id"]):
                 continue
             try:
-                message = graph(GRAPH+"/messages/"+quote(row["id"],safe="")+"?$select=id,from,subject,body,internetMessageHeaders",token)
+                message = graph(GRAPH+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders",token)
             except HTTPError as exc:
                 if exc.code == 404:
                     continue
@@ -102,10 +109,29 @@ def sync(db):
         db.conn.commit()
         if "@odata.nextLink" not in page:
             break
-    for item in db.rows("SELECT o.*,t.tag,t.address,i.title FROM mail_out o JOIN mail_threads t ON t.issue=o.issue JOIN issues i ON i.id=o.issue ORDER BY o.id LIMIT 50"):
-        subject = f"[ASIT-{item['issue']}-{item['tag']}] {item['title']}"
-        graph(GRAPH+"/sendMail", token, {"message":{"subject":subject, "body":{"contentType":"Text","content":item["body"]},
-              "toRecipients":[{"emailAddress":{"address":item["address"]}}], "internetMessageHeaders":[{"name":"x-asit-desk","value":"notification"}]}})
+    for item in db.rows("""SELECT o.*,t.address,m.message FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
+            JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
+            WHERE d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?) ORDER BY o.id LIMIT 50""",int(time.time())):
+        files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
+            WHERE x.outgoing=?""",item["id"])
+        reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["address"]}}]}
+        if files:
+            reply["attachments"]=[{"@odata.type":"#microsoft.graph.fileAttachment","name":f["filename"],
+                "contentBytes":base64.b64encode(bytes(f["content"])).decode()} for f in files]
+        # Persist the attempt before the external call. If its outcome is unknown,
+        # keep it visible for review instead of mailing the same reply twice.
+        db.run("""INSERT INTO outbox_delivery VALUES(?,'por confirmar',0) ON CONFLICT(outgoing)
+            DO UPDATE SET status='por confirmar',retry_at=0""",item["id"])
+        db.conn.commit()
+        try:
+            graph(GRAPH+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
+        except HTTPError as exc:
+            retry = exc.code in (401,429)
+            delay = exc.headers.get("Retry-After","60")
+            db.run("UPDATE outbox_delivery SET status=?,retry_at=? WHERE outgoing=?",
+                   "espera" if retry else f"revisar HTTP {exc.code}",int(time.time())+(int(delay) if delay.isdigit() else 60),item["id"])
+            db.conn.commit()
+            continue
         db.run("DELETE FROM mail_out WHERE id=?",item["id"])
         db.conn.commit()
 

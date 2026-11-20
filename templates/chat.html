@@ -2,6 +2,6 @@
 <section class="card narrow public-desk"><p><a href="{{ '/incidencias/' ~ ticket.id if path != '/seguimiento' else '/reportar' }}">← {{'Volver a la incidencia' if path != '/seguimiento' else 'Portal público'}}</a></p>
 <p class="eyebrow">{{ticket.folio}} · {{ticket.state}}</p><h1>{{ticket.title}}</h1>
 <h2>Chat con soporte</h2><p>El solicitante y el equipo pueden leer esta conversación.</p>
-<div data-chat-stream aria-live="polite">{% for m in messages %}<article class="row"><small>{{m.speaker}} · {{m.stamp|fecha}}</small><p class="prose">{{m.message}}</p></article>{% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
+<div data-chat-stream aria-live="polite">{% for m in messages %}<article class="row"><small>{{m.speaker}} · {{m.stamp|fecha}}</small><p class="prose">{{m.message}}</p>{% for f in linked.get(m.id,[]) %}<a href="{{('/seguimiento/archivo/' if path=='/seguimiento' else '/incidencias/'~ticket.id~'/archivos/')~f.id}}">{{f.filename}}</a>{% endfor %}</article>{% else %}<p>Aún no hay mensajes.</p>{% endfor %}</div>
 <form method="post">{{token()}}<label>Mensaje<textarea rows="3" name="message" required maxlength="2000"></textarea></label><button class="primary">Enviar al chat</button>
 {% if ai %}<button name="action" value="assistant">Preguntar al asistente IA</button><small>Esta opción comparte con OpenAI tu pregunta, el asunto y los mensajes recientes.</small>{% endif %}</form></section>{% endblock %}

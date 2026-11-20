@@ -96,4 +96,7 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,"Asistente IA",reply,now)
         return redirect(path)
     messages=db.rows("SELECT id,speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 100",iid)[::-1]
-    return page("chat.html",**ctx,ticket=ticket,messages=messages,ai=bool(os.getenv("OPENAI_API_KEY")))
+    linked={}
+    for f in db.rows("SELECT c.message,f.id,f.filename FROM chat_files c JOIN issue_files f ON f.id=c.file WHERE f.issue=?",iid):
+        linked.setdefault(f["message"],[]).append(f)
+    return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=bool(os.getenv("OPENAI_API_KEY")))
