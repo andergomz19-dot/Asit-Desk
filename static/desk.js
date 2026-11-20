@@ -66,21 +66,95 @@ if (privateCode && /^#[A-Za-z0-9_-]{32,100}$/.test(location.hash)) {
   history.replaceState(null, '', location.pathname + location.search);
 }
 
+
 const bellCount = document.querySelector('[data-notice-count]');
+const noticeMenu = document.querySelector('.notice-menu');
+const noticeBody = document.querySelector('[data-notice-body]');
+const enableNotices = document.querySelector('[data-enable-notices]');
+const installButton = document.querySelector('[data-install-app]');
+const worker = 'serviceWorker' in navigator
+  ? navigator.serviceWorker.register('/service-worker.js').catch(() => null)
+  : Promise.resolve(null);
+
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => {
+  if (!installButton) return;
+  event.preventDefault();
+  installPrompt = event;
+  installButton.hidden = false;
+});
+installButton?.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  await installPrompt.prompt();
+  installPrompt = null;
+  installButton.hidden = true;
+});
+window.addEventListener('appinstalled', () => {
+  if (installButton) installButton.hidden = true;
+});
+
+async function loadNotices() {
+  try {
+    const response = await fetch('/notificaciones');
+    const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const list = html.querySelector('[data-notification-content]');
+    if (!response.ok || !list) throw Error();
+    noticeBody.replaceChildren(...list.childNodes);
+  } catch {
+    noticeBody.textContent = 'No se pudieron cargar los avisos. Abre Ver todas para volver a intentarlo.';
+  }
+}
+noticeMenu?.addEventListener('toggle', () => { if (noticeMenu.open) loadNotices(); });
+document.addEventListener('click', event => {
+  if (noticeMenu?.open && !noticeMenu.contains(event.target)) noticeMenu.open = false;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && noticeMenu?.open) {
+    noticeMenu.open = false;
+    noticeMenu.querySelector('summary').focus();
+  }
+});
+if ('Notification' in window && enableNotices) {
+  enableNotices.hidden = Notification.permission !== 'default';
+  enableNotices.addEventListener('click', async () => {
+    const permission = await Notification.requestPermission();
+    enableNotices.hidden = permission !== 'default';
+  });
+}
+
+let lastNotice;
+let refreshingNotices = false;
 async function refreshNotices() {
-  if (!bellCount || document.hidden) return;
+  if (!bellCount || refreshingNotices) return;
+  refreshingNotices = true;
   try {
     const response = await fetch('/notificaciones/contador');
-    const count = await response.text();
-    if (!response.ok || !/^\d+$/.test(count)) return;
-    bellCount.hidden = count === '0';
-    bellCount.textContent = Number(count) > 50 ? '50+' : count;
-    bellCount.closest('a').setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
+    if (!response.ok) return;
+    const {count, latest} = await response.json();
+    if (!Number.isInteger(count)) return;
+    bellCount.hidden = count === 0;
+    bellCount.textContent = count > 50 ? '50+' : String(count);
+    bellCount.closest('summary').setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
+    const previous = lastNotice;
+    lastNotice = latest;
+    if (noticeMenu.open && latest !== previous && !noticeBody.contains(document.activeElement)) loadNotices();
+    if (previous === undefined || !latest || latest === previous ||
+        !('Notification' in window) || Notification.permission !== 'granted') return;
+    const registration = await worker;
+    const marker = 'asit-notice:' + bellCount.dataset.noticeCount;
+    if (!registration || localStorage.getItem(marker) === latest) return;
+    localStorage.setItem(marker, latest);
+    await registration.showNotification('ASIT DESK', {
+      body: 'Tienes un aviso nuevo. Abre el portal para consultar los detalles.',
+      icon: '/static/app-192.png', tag: 'asit-activity'
+    });
   } catch { /* Retry on the next refresh. */ }
+  finally { refreshingNotices = false; }
 }
 if (bellCount) {
   refreshNotices();
   setInterval(refreshNotices, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotices(); });
 }
 
 const floatingPanel = document.querySelector('[data-floating-panel]');

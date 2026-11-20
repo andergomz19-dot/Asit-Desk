@@ -66,3 +66,12 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 .floating-chat header { position:sticky; top:0; z-index:1; margin-bottom:.75rem; }
 .floating-chat [data-chat-stream] { max-height:28dvh; overflow:auto; }
 @media (max-width:600px) { .floating-chat .cols { grid-template-columns:1fr; } .floating-chat .cols > section:first-child { max-height:22dvh; overflow:auto; } }
+
+.notice-menu { position:relative; }
+.notice-menu summary { cursor:pointer; list-style:none; }
+.notice-menu summary::-webkit-details-marker { display:none; }
+.notice-dropdown { position:absolute; top:calc(100% + .4rem); right:0; z-index:15; width:min(23rem,calc(100vw - 1.5rem)); max-height:65dvh; overflow:auto; color:var(--ink); box-shadow:0 8px 24px #0004; }
+.notice-dropdown a { color:var(--blue); white-space:normal; }
+.notice-dropdown p:last-child { margin-bottom:0; }
+.notice-menu [hidden], [data-install-app][hidden] { display:none; }
+@media (max-width:600px) { .notice-dropdown { position:fixed; inset-inline:.75rem; top:4rem; width:auto; } }

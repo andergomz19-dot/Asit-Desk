@@ -5,6 +5,7 @@ import manual_catalog
 import manuals
 import operations
 import notifications
+import json
 import workflow
 import outlook
 from clients import CLIENTS, project_client, assign_folio, install_folios
@@ -367,7 +368,9 @@ def portal(db, env, append_header):
         alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],seen)
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
-            return 200,[("Content-Type","text/plain; charset=utf-8")],str(unread).encode()
+            return 200,[("Content-Type","application/json")],json.dumps({
+                "count":unread,"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}" if unread else ""
+            }).encode()
         return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
     direct_chat=re.fullmatch(r"/chat-interno(?:/([1-9][0-9]{0,8}))?",path)
@@ -772,6 +775,9 @@ def application(env, start_response):
     path = env.get("PATH_INFO","/")
     headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","DENY"),("Referrer-Policy","same-origin"),
                ("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")]
+    if path=="/service-worker.js" and env.get("REQUEST_METHOD")=="GET":
+        start_response("200 OK",headers+[("Content-Type","text/javascript; charset=utf-8"),("Cache-Control","no-cache")])
+        return [(ROOT/"static"/"service-worker.js").read_bytes()]
     if path.startswith("/static/"):
         filename = path.removeprefix("/static/")
         file = ROOT/"static"/filename
