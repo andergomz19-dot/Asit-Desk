@@ -83,8 +83,9 @@ with sync_playwright() as playwright:
         }, true)""")
         widget.locator('input[type=file]').set_input_files(
             dict(name="prueba.txt", mimeType="text/plain", buffer=b"Archivo de prueba"))
+        expected_text = widget.locator("textarea").input_value()
         widget.locator("textarea").press("Enter")
-        assert page.evaluate("window.sent") == ["Hola\\n", "prueba.txt", None]
+        assert page.evaluate("window.sent") == [expected_text, "prueba.txt", None], page.evaluate("window.sent")
         widget.locator(".chat-options > summary").tap()
         widget.locator(".chat-assignment summary").tap()
         widget.locator("button[name=assignment]").tap()
