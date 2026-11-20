@@ -58,11 +58,17 @@ def receive(db, message):
     conversation = message.get("conversationId") or message["id"]
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
+    event_body = "De: " + address + "\n" + body
     if thread:
         iid = thread["issue"]
         db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
         db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",
                iid,"Solicitante · correo",body,now)
+        if not automatic and db.run(
+            "UPDATE issues SET state='En atención' WHERE id=? AND state='Resuelta'", iid
+        ).rowcount:
+            db.run("DELETE FROM resolutions WHERE issue=?", iid)
+            event_body = "Estado: Resuelta → En atención\n" + event_body
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
@@ -78,7 +84,7 @@ def receive(db, message):
         if not automatic:
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Continúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
-    db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, "De: " + address + "\n" + body, now)
+    db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
