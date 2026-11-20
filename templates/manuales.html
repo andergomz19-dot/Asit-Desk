@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}
+<p class="eyebrow">Documentación</p><h1>Manuales de usuario</h1>
+{% if admin %}<form class="card narrow" method="post" enctype="multipart/form-data">{{token()}}
+<h2>Cargar un manual</h2><label>Título<input required maxlength="200" name="title"></label>
+<label>Archivo<input type="file" required name="files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.webm"></label>
+<small>PDF, Word, Excel, PowerPoint o video MP4 y WebM. Máximo 32 MB.</small><button class="primary">Publicar manual</button></form>{% endif %}
+<section class="card"><h2>Procedimientos disponibles</h2>{% for m in manuals %}<article class="row"><h3>{{m.title}}</h3><p>{{m.filename}}</p><a href="/manuales/{{m.id}}/ver" target="_blank" rel="noopener">Ver manual</a> · <a href="/manuales/{{m.id}}/descargar">Descargar original</a></article>{% else %}<p>Aún no se han publicado manuales.</p>{% endfor %}</section>{% endblock %}

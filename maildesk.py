@@ -1,4 +1,5 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
+from clients import assign_folio, intake_project, project_client
 import json
 import os
 import re
@@ -51,12 +52,15 @@ def receive(db, message):
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
-        db.run("INSERT INTO projects(name,description,owner) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING", PROJECT, "Solicitudes recibidas por correo electrónico", owner)
-        pid = db.one("SELECT id FROM projects WHERE name=?", PROJECT)["id"]
+        pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
         iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id",
                      pid, subject[:200], body, uid, now)["id"]
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
-        db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio INC-{iid:04d}. Responde a este mensaje para agregar información.")
+        client = project_client(subject)
+        folio = assign_folio(db,iid,client)
+        if client:
+            db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
+        db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Responde a este mensaje para agregar información.")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, "De: " + address + "\n" + body, now)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):

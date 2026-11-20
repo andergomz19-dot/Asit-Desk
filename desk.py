@@ -1,7 +1,8 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
-from clients import CLIENTS, project_client
+import manuals
+from clients import CLIENTS, project_client, assign_folio, install_folios
 import maildesk
 import portal_chat
 import mimetypes
@@ -88,6 +89,15 @@ def initialize():
             filename TEXT NOT NULL, content {binary} NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS issue_files_issue ON issue_files(issue)")
         db.run("CREATE TABLE IF NOT EXISTS issue_clients(issue INTEGER PRIMARY KEY REFERENCES issues, client TEXT NOT NULL)")
+        if PG:
+            db.one("SELECT pg_advisory_xact_lock(71833422)")
+        install_folios(db)
+        db.run("CREATE TABLE IF NOT EXISTS project_clients(project INTEGER PRIMARY KEY REFERENCES projects,client TEXT NOT NULL)")
+        db.run("CREATE TABLE IF NOT EXISTS archived_projects(project INTEGER PRIMARY KEY REFERENCES projects)")
+        db.run("CREATE TABLE IF NOT EXISTS intake_projects(channel TEXT PRIMARY KEY,project INTEGER REFERENCES projects)")
+        for channel,name in (("public","Mesa de ayuda pública"),("mail",maildesk.PROJECT)):
+            db.run("INSERT INTO intake_projects(channel,project) SELECT ?,id FROM projects WHERE name=? ON CONFLICT(channel) DO NOTHING",channel,name)
+        db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
@@ -135,10 +145,10 @@ def redirect(path):
     return 303, [("Location", path)], b""
 
 
-def upload_form(env, length):
-    limit = 5 * 1024 * 1024
+def upload_form(env, length, manual=False):
+    limit = manuals.LIMIT if manual else 5 * 1024 * 1024
     if length <= 0 or length > limit + 65536:
-        raise Notice("Puedes adjuntar hasta 5 MB en total por envío.", 413)
+        raise Notice(f"El límite es de {limit // 1048576} MB por envío.", 413)
     form, files = {}, []
     opened = []
     field_bytes = 0
@@ -158,8 +168,8 @@ def upload_form(env, length):
         if not part.file_name:
             return
         file_bytes += part.size
-        if part.field_name != b"files" or len(files) >= 5 or file_bytes > limit:
-            raise Notice("Adjunta hasta 5 archivos y 5 MB en total por envío.", 413)
+        if part.field_name != b"files" or len(files) >= (1 if manual else 5) or file_bytes > limit:
+            raise Notice("Se superó el límite de archivos o de tamaño.", 413)
         name = part.file_name.decode("utf-8", "replace").replace(chr(92), "/").split("/")[-1]
         name = "".join(c for c in name if c.isprintable()).strip()[:180] or "archivo"
         part.file_object.seek(0)
@@ -207,9 +217,10 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
             public_upload = path == "/reportar" and session is not None
-            if not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
+            manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
+            if not manual and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
-            form, files = upload_form(env, length)
+            form, files = upload_form(env, length, manual)
         else:
             if length <= 0 or length > 32000:
                 raise Notice("Formulario no válido.", 400)
@@ -232,12 +243,12 @@ def portal(db, env, append_header):
                 return page("publico.html", **ctx)
             portal_chat.limit(db,"recepcion-publica",80,3600,Notice)
             portal_chat.limit(db,"recepcion:"+key,5,3600,Notice)
-            matches = [p["id"] for p in db.rows("SELECT id,name FROM projects") if client in CLIENTS and project_client(p["name"]) == client]
+            matches = [p["id"] for p in db.rows("SELECT p.id,p.name,pc.client FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)") if client in CLIENTS and (p["client"] or project_client(p["name"])) == client]
             iid, code = portal_chat.create(db,value(form,"name",100),value(form,"title"),value(form,"impact",4000),key,now, matches[0] if len(matches)==1 else None)
             if client in CLIENTS:
                 db.run("INSERT INTO issue_clients VALUES(?,?)", iid, client)
             save_files(db, iid, files)
-            return page("publico.html", **ctx, iid=iid, code=code)
+            return page("publico.html", **ctx, iid=iid, code=code, folio=assign_folio(db,iid,client))
         if path == "/consultar":
             if method == "GET":
                 return page("publico.html", **ctx)
@@ -291,10 +302,48 @@ def portal(db, env, append_header):
         return redirect("/clave")
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
     args = () if admin else (uid,)
-    projects = db.rows("SELECT p.*,u.name AS responsible FROM projects p JOIN users u ON u.id=p.owner"+scope+" ORDER BY p.name", *args)
+    projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users ORDER BY name") if admin else []
+    route = re.fullmatch(r"/proyectos/([1-9][0-9]*)",path)
+    if route:
+        pid = int(route[1])
+        project = next((p for p in projects if p["id"]==pid),None)
+        if not project:
+            raise Notice("Proyecto no disponible.",404)
+        if method=="GET":
+            return page("proyecto.html",project=project,**ctx)
+        if not admin:
+            raise Notice("Se requiere una cuenta de administrador.",403)
+        if form.get("action")=="delete":
+            if form.get("confirm")!="yes":
+                raise Notice("Confirma la eliminación del proyecto.")
+            db.run("INSERT INTO archived_projects(project) VALUES(?) ON CONFLICT DO NOTHING",pid)
+            return redirect("/proyectos")
+        name=value(form,"name")
+        if db.one("SELECT id FROM projects WHERE name=? AND id<>?", name,pid):
+            raise Notice("Ya existe un proyecto con ese nombre.")
+        client_key=project["client_key"] or project_client(project["name"]) or project_client(name)
+        if client_key:
+            db.run("INSERT INTO project_clients VALUES(?,?) ON CONFLICT DO NOTHING",pid,client_key)
+        db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
+        return redirect(path)
+    if path=="/manuales":
+        if method=="POST":
+            if not admin:
+                raise Notice("Solo el administrador puede cargar manuales.",403)
+            if len(files)!=1:
+                raise Notice("Selecciona un archivo.")
+            title=value(form,"title")
+            filename,data=files[0]
+            mime,preview=manuals.prepare(filename,data,Notice)
+            db.run("INSERT INTO manuals(title,filename,mime,content,preview) VALUES(?,?,?,?,?)",title,filename,mime,data,preview)
+            return redirect(path)
+        return page("manuales.html",manuals=db.rows("SELECT id,title,filename FROM manuals ORDER BY id DESC"),**ctx)
+    route=re.fullmatch(r"/manuales/([1-9][0-9]*)/(ver|descargar)",path)
+    if route and method=="GET":
+        return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
     if path == "/usuarios" and admin:
         if method == "GET":
             return page("usuarios.html", **ctx, staff=staff)
@@ -334,13 +383,16 @@ def portal(db, env, append_header):
             raise Notice("Acceso restringido al proyecto.",403)
         row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,now)
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
+        selected_project = next(p for p in projects if p["id"] == project)
+        project_key = selected_project["client_key"] or project_client(selected_project["name"])
+        assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
-            selected_project = next(p for p in projects if p["id"] == project)
-            if project_client(selected_project["name"]) not in (None, client):
+            if project_key not in (None, client):
                 raise Notice("El proyecto pertenece a otro cliente.")
             db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
         save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
+    allowed.update(p["id"] for p in db.rows("SELECT p.id FROM projects p"+scope,*args))
     chat = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/chat",path)
     if chat:
         iid = int(chat[1])
@@ -361,8 +413,8 @@ def portal(db, env, append_header):
         filename = quote(file["filename"], safe="")
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
-    issue_query = """SELECT i.*,ic.client AS client_key,p.name AS project_name,u.name AS assigned,r.name AS reported
-                    FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee
+    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,p.name AS project_name,u.name AS assigned,r.name AS reported
+                    FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
@@ -416,7 +468,7 @@ def portal(db, env, append_header):
     if path in ("/","/incidencias") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
-        filtered = [i for i in issues if (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+str(i["id"])).casefold()]
+        filtered = [i for i in issues if (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
         return page("panel.html", **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 
