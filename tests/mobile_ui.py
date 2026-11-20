@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_autoescape())
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
-    permissions=dict(reports=True, slack=True), portal_widgets=True, admin=True,
+    permissions=dict(reports=True, slack=True, manage=True), portal_widgets=True, admin=True,
     all_issues=[], issues=[], states=["Nueva"], priorities=["Media"], stats=[],
     projects=[dict(id=7, name="Proyecto de prueba", client_key="pemex",
                    responsible="Ana Prueba", description="Soporte")],
@@ -28,7 +28,7 @@ def serve(route):
         html = templates.get_template("chat_interno.html").render(
             path=path, people=[peer], contact=peer if path.endswith("/2") else None,
             messages=[dict(id=i, sender=2, body="Mensaje de prueba", stamp=i) for i in range(50)],
-            attachments={}, emoji_packs={}, **context)
+            attachments={}, assignable=[dict(id=9, folio="PEXINS-00009", title="Prueba")], emoji_packs={}, **context)
         route.fulfill(body=html, content_type="text/html")
     elif path.startswith("/static/") and Path(path[1:]).is_file():
         route.fulfill(path=path[1:])
@@ -74,6 +74,21 @@ with sync_playwright() as playwright:
         widget.locator("textarea").press("Shift+Enter")
         assert "\n" in widget.locator("textarea").input_value()
         page.screenshot(path=f"screenshots/{engine}-chat.png")
+        # Capture native form data locally before it reaches the transport.
+        page.evaluate("""document.addEventListener('submit', event => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const data = new FormData(event.target, event.submitter);
+            window.sent = [data.get('message'), data.get('files')?.name, data.get('assignment')];
+        }, true)""")
+        widget.locator('input[type=file]').set_input_files(
+            dict(name="prueba.txt", mimeType="text/plain", buffer=b"Archivo de prueba"))
+        widget.locator("textarea").press("Enter")
+        assert page.evaluate("window.sent") == ["Hola\\n", "prueba.txt", None]
+        widget.locator(".chat-options > summary").tap()
+        widget.locator(".chat-assignment summary").tap()
+        widget.locator("button[name=assignment]").tap()
+        assert page.evaluate("window.sent[2]") == "9"
         widget.locator("[data-floating-toggle]").tap()
         assert widget.is_hidden()
         browser.close()
