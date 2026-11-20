@@ -1,0 +1,19 @@
+name: Validación móvil
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright/python:v1.55.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install Jinja2==3.1.6 playwright==1.55.0
+      - run: python tests/mobile_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-moviles
+          path: screenshots/
