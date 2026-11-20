@@ -1,7 +1,16 @@
-{% extends "base.html" %}{% block content %}
-<p class="eyebrow">Documentación</p><h1>Manuales de usuario</h1>
-{% if admin %}<form class="card narrow" method="post" enctype="multipart/form-data">{{token()}}
-<h2>Cargar un manual</h2><label>Título<input required maxlength="200" name="title"></label>
-<label>Archivo<input type="file" required name="files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.webm"></label>
-<small>PDF, Word, Excel, PowerPoint o video MP4 y WebM. Máximo 32 MB.</small><button class="primary">Publicar manual</button></form>{% endif %}
-<section class="card"><h2>Procedimientos disponibles</h2>{% for m in manuals %}<article class="row"><h3>{{m.title}}</h3><p>{{m.filename}}</p><a href="/manuales/{{m.id}}/ver" target="_blank" rel="noopener">Ver manual</a> · <a href="/manuales/{{m.id}}/descargar">Descargar original</a></article>{% else %}<p>Aún no se han publicado manuales.</p>{% endfor %}</section>{% endblock %}
+{% extends "base.html" %}
+{% macro audience(staff, shared=false, readers=[]) %}
+<fieldset><legend>Quién puede consultar</legend>
+<label><select name="audience"><option value="selected">Administradores y usuarios seleccionados</option><option value="all" {{'selected' if shared}}>Todos los usuarios del portal</option></select></label>
+<details><summary>Seleccionar usuarios</summary>{% for u in staff if u.role!='Administrador' %}<label><input type="checkbox" name="reader_{{u.id}}" value="1" {{'checked' if u.id in readers}}> {{u.name}} · {{u.department}}</label>{% endfor %}</details></fieldset>{% endmacro %}
+{% macro directory(node) %}{% for name,subtree in node.folders|dictsort %}<details class="manual-folder"><summary>{{name}}</summary>{{directory(subtree)}}</details>{% endfor %}
+{% for m in node.files|sort(attribute='filename') %}<article class="row"><strong>{{m.filename}}</strong><p><a href="/manuales/{{m.id}}/ver" target="_blank" rel="noopener">Ver manual</a> · <a href="/manuales/{{m.id}}/descargar">Descargar original</a></p></article>{% endfor %}{% endmacro %}
+{% block content %}<p class="eyebrow">Documentación</p><h1>Manuales de usuario</h1>
+{% if admin %}<div class="cols">{% for folder in [false,true] %}<form class="card" method="post" enctype="multipart/form-data">{{token()}}
+<h2>{{'Cargar carpeta' if folder else 'Cargar manual'}}</h2>
+{% if folder %}<input type="hidden" name="folder" value="1"><input type="hidden" name="paths"><label>Carpeta con archivos<input type="file" name="files" webkitdirectory multiple required data-manual-folder></label><small>Hasta 100 archivos y 32 MB en total. Las subcarpetas con archivos conservan su estructura.</small>
+{% else %}<label>Título<input required maxlength="200" name="title"></label><label>Archivo<input type="file" required name="files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.webm"></label><small>PDF, Word, Excel, PowerPoint, MP4 o WebM. Máximo 32 MB.</small>{% endif %}
+{{audience(staff)}}<button class="primary">{{'Publicar carpeta' if folder else 'Publicar manual'}}</button></form>{% endfor %}</div>{% endif %}
+<section class="card"><h2>Procedimientos disponibles</h2>{% for group in groups %}<details class="manual-folder"><summary>{{group.name}}</summary>
+{% if admin %}<details><summary>Administrar acceso</summary><form method="post" action="/manuales/acceso/{{group.key}}">{{token()}}{{audience(staff,group.shared,group.readers)}}<button>Guardar acceso</button></form></details>{% endif %}
+{{directory(group.tree)}}</details>{% else %}<p>Aún no tienes manuales disponibles.</p>{% endfor %}</section>{% endblock %}

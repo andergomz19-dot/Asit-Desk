@@ -49,3 +49,8 @@ document.querySelector('[data-template]')?.addEventListener('change', event => {
   event.target.selectedIndex = 0;
   field.focus();
 });
+
+document.querySelector('[data-manual-folder]')?.addEventListener('change', event => {
+  const input = event.target;
+  input.form.elements.paths.value = JSON.stringify(Array.from(input.files, file => file.webkitRelativePath));
+});
