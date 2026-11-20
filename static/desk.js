@@ -65,3 +65,94 @@ if (privateCode && /^#[A-Za-z0-9_-]{32,100}$/.test(location.hash)) {
   privateCode.value = location.hash.slice(1);
   history.replaceState(null, '', location.pathname + location.search);
 }
+
+const bellCount = document.querySelector('[data-notice-count]');
+async function refreshNotices() {
+  if (!bellCount || document.hidden) return;
+  try {
+    const response = await fetch('/notificaciones/contador');
+    const count = await response.text();
+    if (!response.ok || !/^\d+$/.test(count)) return;
+    bellCount.hidden = count === '0';
+    bellCount.textContent = Number(count) > 50 ? '50+' : count;
+    bellCount.closest('a').setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
+  } catch { /* Retry on the next refresh. */ }
+}
+if (bellCount) {
+  refreshNotices();
+  setInterval(refreshNotices, 10000);
+}
+
+const floatingPanel = document.querySelector('[data-floating-panel]');
+if (floatingPanel) {
+  const content = floatingPanel.querySelector('[data-floating-body]');
+  const bubble = document.querySelector('.chat-bubble');
+  let route = sessionStorage.getItem('asit-chat-route') || '/chat-interno';
+  let version = 0;
+  async function openChat(url) {
+    route = url;
+    sessionStorage.setItem('asit-chat-route', url);
+    sessionStorage.setItem('asit-chat-open', '1');
+    floatingPanel.hidden = false;
+    bubble.hidden = true;
+    bubble.setAttribute('aria-expanded', 'true');
+    content.textContent = 'Cargando conversación…';
+    const sequence = ++version;
+    try {
+      const response = await fetch(url);
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const fragment = html.querySelector('[data-floating-content]');
+      if (!fragment || !response.ok) throw Error();
+      if (sequence === version) content.replaceChildren(fragment);
+    } catch {
+      if (sequence === version) content.textContent = 'La conversación no está disponible. Vuelve a abrir el chat.';
+    }
+  }
+  bubble.addEventListener('click', () => openChat(route));
+  floatingPanel.querySelector('[data-floating-toggle]').addEventListener('click', () => {
+    floatingPanel.hidden = true;
+    bubble.hidden = false;
+    bubble.setAttribute('aria-expanded', 'false');
+    sessionStorage.removeItem('asit-chat-open');
+    bubble.focus();
+  });
+  document.addEventListener('click', event => {
+    const link = event.target.closest('[data-floating-link]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openChat(link.getAttribute('href'));
+  });
+  content.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await fetch(form.action, {method:'POST', body:new URLSearchParams(new FormData(form))});
+      if (!response.ok || !response.redirected || new URL(response.url).pathname !== route) throw Error();
+      await openChat(route);
+    } catch {
+      let error = form.querySelector('[role="alert"]');
+      if (!error) {
+        error = document.createElement('p');
+        error.setAttribute('role', 'alert');
+        form.append(error);
+      }
+      error.textContent = 'No se confirmó el envío. Revisa la conversación antes de reintentar.';
+      button.disabled = false;
+    }
+  });
+  setInterval(async () => {
+    const stream = content.querySelector('[data-chat-stream]');
+    if (!stream || floatingPanel.hidden || document.hidden) return;
+    try {
+      const response = await fetch(route);
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const update = html.querySelector('[data-floating-content] [data-chat-stream]');
+      if (update && stream.isConnected && stream.innerHTML !== update.innerHTML) {
+        stream.replaceChildren(...update.childNodes);
+      }
+    } catch { /* Retry on the next refresh. */ }
+  }, 7000);
+  if (sessionStorage.getItem('asit-chat-open') === '1') openChat(route);
+}
