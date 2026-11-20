@@ -33,15 +33,16 @@ def grant(db, session, iid):
     db.run("""INSERT INTO public_access VALUES(?,?) ON CONFLICT(session_token)
               DO UPDATE SET issue=excluded.issue""",session,iid)
 
-def create(db, name, title, impact, session, now):
+def create(db, name, title, impact, session, now, pid=None):
     db.run("""INSERT INTO users(rfc,name,department,role,password,first_login)
         VALUES('ASIT:PUBLICO','Portal público','Soporte','Usuario','disabled',1) ON CONFLICT(rfc) DO NOTHING""")
     uid = db.one("SELECT id FROM users WHERE rfc='ASIT:PUBLICO'")["id"]
     owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
-    project = "Mesa de ayuda pública"
-    db.run("""INSERT INTO projects(name,description,owner) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING""",
-           project,"Solicitudes del formulario público",owner)
-    pid = db.one("SELECT id FROM projects WHERE name=?", project)["id"]
+    if pid is None:
+        project = "Mesa de ayuda pública"
+        db.run("""INSERT INTO projects(name,description,owner) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING""",
+               project,"Solicitudes del formulario público",owner)
+        pid = db.one("SELECT id FROM projects WHERE name=?", project)["id"]
     iid = db.one("""INSERT INTO issues(project,title,impact,priority,state,reporter,updated)
                     VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id""",pid,title,impact,uid,now)["id"]
     code = secrets.token_urlsafe(24)

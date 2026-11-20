@@ -1,6 +1,7 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
+from clients import CLIENTS, project_client
 import maildesk
 import portal_chat
 import mimetypes
@@ -24,6 +25,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 ROOT = Path(__file__).resolve().parent
 views = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape())
 views.filters["fecha"] = lambda ts: datetime.fromtimestamp(ts, ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
+views.globals.update(clients=CLIENTS, project_client=project_client)
 STATES = ("Nueva", "En atención", "En espera", "Escalada", "Resuelta", "Cerrada")
 PRIORITIES = ("Baja", "Media", "Alta", "Crítica")
 ROLES = ("Administrador", "Supervisor", "Agente", "Usuario")
@@ -85,6 +87,7 @@ def initialize():
             id {ident}, issue INTEGER NOT NULL REFERENCES issues,
             filename TEXT NOT NULL, content {binary} NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS issue_files_issue ON issue_files(issue)")
+        db.run("CREATE TABLE IF NOT EXISTS issue_clients(issue INTEGER PRIMARY KEY REFERENCES issues, client TEXT NOT NULL)")
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
         if not db.one("SELECT id FROM users LIMIT 1"):
@@ -216,6 +219,11 @@ def portal(db, env, append_header):
     elif method != "GET":
         raise Notice("Método no disponible.", 405)
     ctx = dict(user=user, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
+    client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
+    if path in ("/reportar","/incidencias/nueva"):
+        if client and client not in CLIENTS and client != "general":
+            raise Notice("Selecciona un cliente del directorio.")
+        ctx["selected_client"] = client
     if path in ("/reportar", "/consultar", "/seguimiento"):
         if method == "GET" and not session:
             ctx["csrf"] = new_session(None)
@@ -224,7 +232,10 @@ def portal(db, env, append_header):
                 return page("publico.html", **ctx)
             portal_chat.limit(db,"recepcion-publica",80,3600,Notice)
             portal_chat.limit(db,"recepcion:"+key,5,3600,Notice)
-            iid, code = portal_chat.create(db,value(form,"name",100),value(form,"title"),value(form,"impact",4000),key,now)
+            matches = [p["id"] for p in db.rows("SELECT id,name FROM projects") if client in CLIENTS and project_client(p["name"]) == client]
+            iid, code = portal_chat.create(db,value(form,"name",100),value(form,"title"),value(form,"impact",4000),key,now, matches[0] if len(matches)==1 else None)
+            if client in CLIENTS:
+                db.run("INSERT INTO issue_clients VALUES(?,?)", iid, client)
             save_files(db, iid, files)
             return page("publico.html", **ctx, iid=iid, code=code)
         if path == "/consultar":
@@ -323,6 +334,11 @@ def portal(db, env, append_header):
             raise Notice("Acceso restringido al proyecto.",403)
         row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,now)
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
+        if client in CLIENTS:
+            selected_project = next(p for p in projects if p["id"] == project)
+            if project_client(selected_project["name"]) not in (None, client):
+                raise Notice("El proyecto pertenece a otro cliente.")
+            db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
         save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
     chat = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/chat",path)
@@ -345,8 +361,8 @@ def portal(db, env, append_header):
         filename = quote(file["filename"], safe="")
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
-    issue_query = """SELECT i.*,p.name AS project_name,u.name AS assigned,r.name AS reported
-                    FROM issues i JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee
+    issue_query = """SELECT i.*,ic.client AS client_key,p.name AS project_name,u.name AS assigned,r.name AS reported
+                    FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
