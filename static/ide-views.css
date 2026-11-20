@@ -108,3 +108,15 @@
 .icon-playing .icon-anim {opacity:1}
 @media(prefers-reduced-motion:reduce){.project-card-item,.project-card-item::after {transition:none;transform:none}}
 .chart-row[data-label="En atención"] {--bar:var(--syn-type)}
+
+.avatar-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:.5rem;border:0;padding:.5rem 0}
+.avatar-gallery label{position:relative;display:grid;justify-items:center;cursor:pointer;margin:0;border:2px solid transparent;border-radius:.75rem}
+.avatar-gallery label:has(:checked),.avatar-gallery label:focus-within{border-color:var(--blue);background:var(--bg)}
+.avatar-gallery input{position:absolute;opacity:0;width:1px}
+.avatar-gallery img{width:58px;height:58px;border-radius:50%}
+.icon-3d-wrap{width:2.5rem;height:2.5rem}
+.chat-icon-btn .icon-3d-wrap,.chat-send-btn .icon-3d-wrap,.chat-attach-btn .icon-3d-wrap{width:2.2rem;height:2.2rem;flex:none}
+.layout>nav a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:.3rem}
+.layout>nav .callmed{margin:0 auto}
+.menu-tooltip{position:fixed;z-index:10000;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font-size:.85rem;pointer-events:none;box-shadow:var(--shadow-sm)}
+@media(min-width:901px){.layout{grid-template-columns:80px minmax(0,1fr)}}
