@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<h1>Chat interno · Slack</h1>
+<section class="card">
+{% if problem %}<p role="status">{{problem}}</p>{% endif %}
+{% if connected %}
+{% for message in messages %}<article class="row"><strong>{{message.user or 'ASIT DESK'}}</strong><p class="prose">{{message.text}}</p></article>{% else %}<p>Aún no hay mensajes disponibles.</p>{% endfor %}
+<form method="post">{{token()}}<label>Mensaje<textarea name="message" rows="3" maxlength="2000" required></textarea></label><button class="primary">Enviar al canal</button></form>
+<p><a href="/slack">Actualizar mensajes</a></p>
+{% endif %}</section>
+{% endblock %}
