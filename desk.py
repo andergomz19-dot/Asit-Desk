@@ -4,6 +4,7 @@ import hmac
 import manual_catalog
 import manuals
 import operations
+import notifications
 import workflow
 import outlook
 from clients import CLIENTS, project_client, assign_folio, install_folios
@@ -103,6 +104,7 @@ def initialize():
             db.run("INSERT INTO intake_projects(channel,project) SELECT ?,id FROM projects WHERE name=? ON CONFLICT(channel) DO NOTHING",channel,name)
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
         operations.install(db,ident)
+        notifications.install(db)
         db.run(f"""CREATE TABLE IF NOT EXISTS staff_messages(id {ident},sender INTEGER NOT NULL REFERENCES users,
             recipient INTEGER NOT NULL REFERENCES users,body TEXT NOT NULL,stamp BIGINT NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
@@ -348,6 +350,26 @@ def portal(db, env, append_header):
     defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":user["role"] in ROLES[:3]}
     permissions={**defaults,**operations.overrides(db,uid)}
     ctx["permissions"]=permissions
+    ctx["portal_widgets"]=True
+    if path in ("/notificaciones","/notificaciones/contador"):
+        cursor=db.one("SELECT seen_at FROM notification_cursor WHERE uid=?",uid)
+        seen=cursor["seen_at"] if cursor else 0
+        if method=="POST" and path=="/notificaciones":
+            stamp=form.get("through","")
+            if not re.fullmatch(r"[0-9]{1,12}",stamp):
+                raise Notice("Actualiza las notificaciones.")
+            db.run("""INSERT INTO notification_cursor VALUES(?,?) ON CONFLICT(uid) DO UPDATE
+                SET seen_at=excluded.seen_at WHERE notification_cursor.seen_at<excluded.seen_at""",
+                uid,min(now,int(stamp)))
+            return redirect(path)
+        if method!="GET":
+            raise Notice("Método no disponible.",405)
+        alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],seen)
+        unread=sum(a["stamp"]>seen for a in alerts)
+        if path.endswith("/contador"):
+            return 200,[("Content-Type","text/plain; charset=utf-8")],str(unread).encode()
+        return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
+                    through=alerts[0]["stamp"] if alerts else seen,seen=seen)
     direct_chat=re.fullmatch(r"/chat-interno(?:/([1-9][0-9]{0,8}))?",path)
     if path=="/slack" and method=="GET":
         return redirect("/chat-interno")

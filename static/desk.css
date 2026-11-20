@@ -56,3 +56,13 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
   .login .cover h2, .login .cover p { display: none; }
   .login .cover .video-link { margin: .2rem; }
 }
+
+.notice-bell { display:inline-flex; align-items:center; gap:.25rem; text-decoration:none; padding:.35rem; }
+.notice-bell b { color:white; background:#a92848; border-radius:1rem; padding:0 .35rem; font-size:.75rem; }
+.floating-chat { position:fixed; inset:auto max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) auto; z-index:10; }
+.floating-chat [hidden] { display:none; }
+.floating-chat .chat-bubble { border-radius:2rem; box-shadow:0 4px 18px #0005; }
+.floating-chat > section { width:min(42rem,calc(100vw - 2rem)); max-height:75dvh; overflow:auto; margin:0; }
+.floating-chat header { position:sticky; top:0; z-index:1; margin-bottom:.75rem; }
+.floating-chat [data-chat-stream] { max-height:28dvh; overflow:auto; }
+@media (max-width:600px) { .floating-chat .cols { grid-template-columns:1fr; } .floating-chat .cols > section:first-child { max-height:22dvh; overflow:auto; } }
