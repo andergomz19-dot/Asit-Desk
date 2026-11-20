@@ -1,3 +1,5 @@
+(() => {
+  'use strict';
 const menu = document.querySelector('.layout > nav');
 if (menu) {
   const tip = document.createElement('span');
@@ -23,3 +25,5 @@ if (menu) {
   window.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
 }
+
+})();
