@@ -61,15 +61,18 @@ def assistant(question, title, history):
     return "\n".join(part["text"] for item in data.get("output",[]) for part in item.get("content",[])
                      if part.get("type")=="output_text").strip()[:4000]
 
-def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice):
+def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice, files=()):
     ticket = db.one("SELECT i.id,i.title,i.state,f.folio FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
     if method=="POST":
         message=form.get("message","").strip()
-        if not message or len(message)>2000:
-            raise Notice("Escribe un mensaje de hasta 2,000 caracteres.")
+        if (not message and not files) or len(message)>2000:
+            raise Notice("Escribe un mensaje de hasta 2,000 caracteres o adjunta un archivo.")
         limit(db,f"chat:{iid}",40,600,Notice)
         now=int(time.time())
-        db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,speaker,message,now)
+        mid=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,speaker,message,now)["id"]
+        for filename,data in files:
+            fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
+            db.run("INSERT INTO chat_files VALUES(?,?)",mid,fid)
         return redirect(path)
     messages=db.rows("SELECT id,speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 100",iid)[::-1]
     linked={}
