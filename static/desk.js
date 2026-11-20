@@ -130,9 +130,11 @@ async function refreshNotices() {
   try {
     const response = await fetch('/notificaciones/contador');
     if (!response.ok) return;
-    const {count, latest} = await response.json();
+    const {count, latest, direct} = await response.json();
     if (!Number.isInteger(count)) return;
     bellCount.hidden = count === 0;
+    noticeMenu.classList.toggle('has-unread', count > 0);
+    document.querySelector('.chat-bubble')?.classList.toggle('has-unread', direct > 0);
     bellCount.textContent = count > 50 ? '50+' : String(count);
     bellCount.closest('summary').setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
     const previous = lastNotice;
@@ -199,10 +201,12 @@ if (floatingPanel) {
   content.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.target;
-    const button = form.querySelector('button');
+    const button = event.submitter || form.querySelector('button[type=submit], button.primary');
+    const fields = new FormData(form);
+    if (event.submitter?.name) fields.append(event.submitter.name, event.submitter.value);
     button.disabled = true;
     try {
-      const response = await fetch(form.action, {method:'POST', body:form.enctype === 'multipart/form-data' ? new FormData(form) : new URLSearchParams(new FormData(form))});
+      const response = await fetch(form.action, {method:'POST', body:form.enctype === 'multipart/form-data' ? fields : new URLSearchParams(fields)});
       if (!response.ok || !response.redirected || new URL(response.url).pathname !== route) throw Error();
       await openChat(route);
     } catch {
@@ -239,4 +243,13 @@ document.addEventListener('click', event => {
   if (field.value.length - (field.selectionEnd - field.selectionStart) + emoji.length > field.maxLength) return;
   field.setRangeText(emoji, field.selectionStart, field.selectionEnd, 'end');
   field.focus();
+});
+
+document.addEventListener('keydown', event => {
+  const field = event.target;
+  if (!field.matches('textarea[name="message"]') || event.key !== 'Enter' ||
+      event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (event.repeat || field.form.querySelector('button.primary:disabled')) return;
+  if (field.value.trim() || field.form.elements.files?.files.length) field.form.requestSubmit();
 });

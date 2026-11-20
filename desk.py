@@ -116,6 +116,8 @@ def initialize():
         db.run(f"""CREATE TABLE IF NOT EXISTS staff_chat_files(id {ident}, message INTEGER NOT NULL
             REFERENCES staff_messages, filename TEXT NOT NULL, content {binary} NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS staff_chat_files_message ON staff_chat_files(message)")
+        db.run("""CREATE TABLE IF NOT EXISTS staff_chat_assignments(message INTEGER PRIMARY KEY
+            REFERENCES staff_messages, issue INTEGER NOT NULL REFERENCES issues)""")
         db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
         manual_catalog.install(db,ident)
         db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
@@ -400,7 +402,7 @@ def portal(db, env, append_header):
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
             return 200,[("Content-Type","application/json")],json.dumps({
-                "count":unread,"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}" if unread else ""
+                "count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}" if unread else ""
             }).encode()
         return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
@@ -425,11 +427,43 @@ def portal(db, env, append_header):
         contact=None
         messages=[]
         attachments={}
+        assignable=[]
         if direct_chat[1]:
             contact=next((person for person in people if person["id"]==int(direct_chat[1])),None)
             if not contact:
                 raise Notice("Conversación no disponible.",404)
             recipient=contact["id"]
+            assignment_scope=""" FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id
+                WHERE i.state NOT IN ('Resuelta','Cerrada')
+                AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
+                AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"""
+            args=[recipient]
+            if not admin:
+                assignment_scope+=" AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"
+                args.append(uid)
+            issue_fields="SELECT i.id,i.title,i.updated,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
+            if permissions["manage"] and method=="GET":
+                assignable=db.rows(issue_fields+assignment_scope+" ORDER BY i.updated DESC,i.id DESC LIMIT 20",*args)
+            if method=="POST" and form.get("assignment"):
+                if not permissions["manage"]:
+                    raise Notice("No tienes permiso para asignar incidencias.",403)
+                iid=number(form,"assignment")
+                issue=db.one(issue_fields+assignment_scope+" AND i.id=?",*args,iid)
+                if not issue:
+                    raise Notice("La incidencia ya no está disponible para asignar a esta persona.",404)
+                result=db.run("""UPDATE issues SET assignee=?,updated=? WHERE id=? AND updated=?
+                    AND state NOT IN ('Resuelta','Cerrada')
+                    AND EXISTS(SELECT 1 FROM members m WHERE m.project=issues.project AND m.uid=?)""",
+                    recipient,max(now,issue["updated"]+1),iid,issue["updated"],recipient)
+                if not result.rowcount:
+                    raise Notice("La incidencia cambió. Actualiza la conversación.",409)
+                message=db.one("INSERT INTO staff_messages(sender,recipient,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                               uid,recipient,"Incidencia asignada: "+issue["folio"]+" · "+issue["title"],now)["id"]
+                db.run("INSERT INTO staff_chat_assignments VALUES(?,?)",message,iid)
+                db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",
+                       iid,uid,"Responsable: "+contact["name"],now)
+                env["desk.action"]="Asignación desde chat"
+                return redirect(path)
             if method=="POST":
                 portal_chat.limit(db,f"staff-chat:{uid}",50,600,Notice)
                 body=value(form,"message",2000,not files)
@@ -439,8 +473,8 @@ def portal(db, env, append_header):
                     db.run("INSERT INTO staff_chat_files(message,filename,content) VALUES(?,?,?)",message,filename,data)
                 env["desk.action"]="Mensaje interno"
                 return redirect(path)
-            messages=db.rows("""SELECT id,sender,body,stamp FROM staff_messages
-                WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?) ORDER BY id DESC LIMIT 100""",
+            messages=db.rows("""SELECT m.id,m.sender,m.body,m.stamp,a.issue FROM staff_messages m LEFT JOIN staff_chat_assignments a ON a.message=m.id
+                WHERE (m.sender=? AND m.recipient=?) OR (m.sender=? AND m.recipient=?) ORDER BY m.id DESC LIMIT 100""",
                 uid,recipient,recipient,uid)[::-1]
             if messages:
                 ids=[m["id"] for m in messages]
@@ -449,7 +483,7 @@ def portal(db, env, append_header):
                     attachments.setdefault(f["message"],[]).append(f)
         elif method!="GET":
             raise Notice("Selecciona un destinatario.")
-        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments)
+        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments,assignable=assignable)
     if path in ("/reportes","/reportes/excel") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
