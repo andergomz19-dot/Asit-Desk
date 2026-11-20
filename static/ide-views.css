@@ -1,0 +1,110 @@
+.kpi-grid > .kpi-card:nth-child(1) { --kpi-accent: var(--syn-func); }     /* Solicitudes totales */
+.kpi-grid > .kpi-card:nth-child(2) { --kpi-accent: var(--syn-const); }    /* Pendientes · en espera */
+.kpi-grid > .kpi-card:nth-child(3) { --kpi-accent: var(--syn-string); }   /* Resueltas */
+.kpi-grid > .kpi-card:nth-child(4) { --kpi-accent: var(--syn-comment); }  /* Cerradas */
+.kpi-grid > .kpi-card:nth-child(5) { --kpi-accent: #14b8a6; }             /* Abiertas */
+.kpi-grid > .kpi-card:nth-child(6) { --kpi-accent: var(--syn-type); }     /* Sin asignar */
+.kpi-grid > .kpi-card:nth-child(7) { --kpi-accent: var(--syn-error); }    /* Críticas activas */
+
+.project-card-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 42px 18px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.project-card-item:hover {
+  transform: translateY(-3px);
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.project-card-item::after {
+  content: "→";
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.project-card-item:hover::after {
+  transform: translate(4px, -50%);
+  color: var(--syn-func);
+}
+
+.project-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.project-logo-box {
+  width: 46px;
+  height: 34px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  object-fit: contain;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+/* Reemplaza el subrayado crudo de las claves (BANCOMEXT, CNBV, etc.) por Píldora IDE */
+.project-code-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none !important;
+  border-bottom: none !important;
+  color: var(--syn-func);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+
+.metrics.kpi-grid {grid-template-columns:minmax(0,1fr);align-items:stretch}
+.metrics .kpi-card {margin:0;border-left:4px solid var(--kpi-accent)}
+.metrics .icon-3d-wrap {float:right}
+@media(min-width:540px){.metrics.kpi-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1050px){.metrics.kpi-grid {grid-template-columns:repeat(4,minmax(0,1fr))}.metrics .kpi-card:nth-child(7):last-child{grid-column:span 2}}
+.projects-directory-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
+.project-card-item {overflow-wrap:anywhere}
+.project-card-item p {margin:0;font-weight:400}
+.project-card-item::after {opacity:0}
+.project-card-item:is(:hover,:focus-visible)::after {opacity:1}
+.project-code-badge {color:var(--blue)}
+.chart-row {--bar:var(--syn-func)}
+.chart-row[data-label="Media"],.chart-row[data-label="En espera"] {--bar:var(--syn-const)}
+.chart-row[data-label="Alta"] {--bar:var(--syn-orange)}
+.chart-row[data-label="Crítica"] {--bar:var(--syn-error)}
+.chart-row[data-label="Resuelta"] {--bar:var(--syn-string)}
+.chart-row[data-label="Cerrada"] {--bar:var(--syn-comment)}
+.chart-row[data-label="Escalada"] {--bar:var(--syn-keyword)}
+.chart-row meter::-webkit-meter-optimum-value {background:linear-gradient(90deg,color-mix(in srgb,var(--bar),#182034 32%),var(--bar))}
+.chart-row meter::-moz-meter-bar {background:linear-gradient(90deg,color-mix(in srgb,var(--bar),#182034 32%),var(--bar))}
+.icon-3d-wrap {position:relative;display:inline-grid;vertical-align:middle;flex:none;width:2rem;height:2rem}
+.icon-3d-wrap img {position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent!important;box-shadow:none!important;object-fit:contain}
+.icon-anim {opacity:0}
+.icon-playing .icon-static {opacity:0}
+.icon-playing .icon-anim {opacity:1}
+@media(prefers-reduced-motion:reduce){.project-card-item,.project-card-item::after {transition:none;transform:none}}
+.chart-row[data-label="En atención"] {--bar:var(--syn-type)}
