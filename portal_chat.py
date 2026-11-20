@@ -1,4 +1,5 @@
 """Recepción pública y conversación compartida por incidencia."""
+from clients import intake_project
 import hashlib
 import json
 import logging
@@ -40,9 +41,7 @@ def create(db, name, title, impact, session, now, pid=None):
     owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
     if pid is None:
         project = "Mesa de ayuda pública"
-        db.run("""INSERT INTO projects(name,description,owner) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING""",
-               project,"Solicitudes del formulario público",owner)
-        pid = db.one("SELECT id FROM projects WHERE name=?", project)["id"]
+        pid = intake_project(db,"public",project,"Solicitudes del formulario público",owner)
     iid = db.one("""INSERT INTO issues(project,title,impact,priority,state,reporter,updated)
                     VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id""",pid,title,impact,uid,now)["id"]
     code = secrets.token_urlsafe(24)
@@ -63,7 +62,7 @@ def assistant(question, title, history):
                      if part.get("type")=="output_text").strip()[:4000]
 
 def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice):
-    ticket = db.one("SELECT id,title,state FROM issues WHERE id=?",iid)
+    ticket = db.one("SELECT i.id,i.title,i.state,f.folio FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
     if method=="POST":
         message=form.get("message","").strip()
         if not message or len(message)>2000:
