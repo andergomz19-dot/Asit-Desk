@@ -202,7 +202,7 @@ if (floatingPanel) {
     const button = form.querySelector('button');
     button.disabled = true;
     try {
-      const response = await fetch(form.action, {method:'POST', body:new URLSearchParams(new FormData(form))});
+      const response = await fetch(form.action, {method:'POST', body:form.enctype === 'multipart/form-data' ? new FormData(form) : new URLSearchParams(new FormData(form))});
       if (!response.ok || !response.redirected || new URL(response.url).pathname !== route) throw Error();
       await openChat(route);
     } catch {
@@ -230,3 +230,13 @@ if (floatingPanel) {
   }, 7000);
   if (sessionStorage.getItem('asit-chat-open') === '1') openChat(route);
 }
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-emoji]');
+  if (!button) return;
+  const field = button.form.elements.message;
+  const emoji = button.dataset.emoji;
+  if (field.value.length - (field.selectionEnd - field.selectionStart) + emoji.length > field.maxLength) return;
+  field.setRangeText(emoji, field.selectionStart, field.selectionEnd, 'end');
+  field.focus();
+});

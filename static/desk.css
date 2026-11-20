@@ -100,3 +100,12 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 .floating-chat .chat-layout > .card { padding:.4rem; margin:0; border:0; box-shadow:none; }
 .floating-chat .chat-bubble { width:2.75rem; height:2.75rem; padding:0; }
 .floating-chat [data-chat-stream] { max-height:33dvh; padding:.15rem; }
+
+.chat-tools { grid-column:1 / -1; display:flex; align-items:flex-start; flex-wrap:wrap; gap:.6rem; margin:.45rem 0; }
+.chat-attachments { margin:0; max-width:100%; font-size:.8rem; }
+.chat-attachments input { width:100%; margin:0; font-size:.8rem; }
+.emoji-picker { font-size:.85rem; width:100%; }
+.emoji-picker summary { cursor:pointer; padding:.25rem; }
+.emoji-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(2.1rem,1fr)); max-height:8rem; overflow:auto; gap:.25rem; }
+.emoji-grid button { padding:.25rem; }
+.emoji-grid img,.message-emoji { width:1.6rem; height:1.6rem; object-fit:contain; vertical-align:middle; }

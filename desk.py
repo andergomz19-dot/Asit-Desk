@@ -6,6 +6,7 @@ import manuals
 import operations
 import notifications
 import avatars
+import chat_emojis
 import json
 import workflow
 import outlook
@@ -34,6 +35,8 @@ ROOT = Path(__file__).resolve().parent
 views = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape())
 views.filters["fecha"] = lambda ts: datetime.fromtimestamp(ts, ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
 views.globals.update(clients=CLIENTS, project_client=project_client)
+views.globals["emoji_packs"] = chat_emojis.PACKS
+views.filters["chat_emojis"] = chat_emojis.render
 STATES = ("Nueva", "En atención", "En espera", "Escalada", "Resuelta", "Cerrada")
 PRIORITIES = ("Baja", "Media", "Alta", "Crítica")
 ROLES = ("Administrador", "Supervisor", "Agente", "Usuario")
@@ -110,6 +113,9 @@ def initialize():
         db.run(f"CREATE TABLE IF NOT EXISTS profile_photos(uid INTEGER PRIMARY KEY REFERENCES users, content {binary} NOT NULL)")
         db.run(f"""CREATE TABLE IF NOT EXISTS staff_messages(id {ident},sender INTEGER NOT NULL REFERENCES users,
             recipient INTEGER NOT NULL REFERENCES users,body TEXT NOT NULL,stamp BIGINT NOT NULL)""")
+        db.run(f"""CREATE TABLE IF NOT EXISTS staff_chat_files(id {ident}, message INTEGER NOT NULL
+            REFERENCES staff_messages, filename TEXT NOT NULL, content {binary} NOT NULL)""")
+        db.run("CREATE INDEX IF NOT EXISTS staff_chat_files_message ON staff_chat_files(message)")
         db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
         manual_catalog.install(db,ident)
         db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
@@ -256,10 +262,10 @@ def portal(db, env, append_header):
     if method == "POST":
         length = int(env.get("CONTENT_LENGTH") or 0)
         if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
-            public_upload = path == "/reportar" and session is not None
+            public_upload = path in ("/reportar","/seguimiento") and session is not None
             manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
-            if not manual and not profile_upload and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
+            if not manual and not profile_upload and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
@@ -302,7 +308,7 @@ def portal(db, env, append_header):
         report = db.one("SELECT issue FROM public_access WHERE session_token=?",key)
         if not report:
             return redirect("/consultar")
-        return portal_chat.conversation(db,report["issue"],"Solicitante",path,ctx,form,method,page,redirect,Notice)
+        return portal_chat.conversation(db,report["issue"],"Solicitante",path,ctx,form,method,page,redirect,Notice,files)
     public_file=re.fullmatch(r"/seguimiento/archivo/(\d+)",path)
     if public_file and method=="GET":
         file=db.one("""SELECT f.filename,f.content FROM public_access p JOIN chat_files c ON 1=1
@@ -398,6 +404,14 @@ def portal(db, env, append_header):
             }).encode()
         return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
+    staff_file=re.fullmatch(r"/chat-interno/archivo/([1-9][0-9]{0,9})",path)
+    if staff_file and method=="GET":
+        file=db.one("""SELECT f.filename,f.content FROM staff_chat_files f JOIN staff_messages m ON m.id=f.message
+            WHERE f.id=? AND (m.sender=? OR m.recipient=?)""",int(staff_file[1]),uid,uid) if permissions["slack"] else None
+        if not file:
+            raise Notice("Archivo no disponible.",404)
+        return 200,[("Content-Type","application/octet-stream"),
+            ("Content-Disposition","attachment; filename*=UTF-8''"+quote(file["filename"],safe=""))],bytes(file["content"])
     direct_chat=re.fullmatch(r"/chat-interno(?:/([1-9][0-9]{0,8}))?",path)
     if path=="/slack" and method=="GET":
         return redirect("/chat-interno")
@@ -410,6 +424,7 @@ def portal(db, env, append_header):
             ORDER BY u.name,u.id""",uid)
         contact=None
         messages=[]
+        attachments={}
         if direct_chat[1]:
             contact=next((person for person in people if person["id"]==int(direct_chat[1])),None)
             if not contact:
@@ -417,16 +432,24 @@ def portal(db, env, append_header):
             recipient=contact["id"]
             if method=="POST":
                 portal_chat.limit(db,f"staff-chat:{uid}",50,600,Notice)
-                db.run("INSERT INTO staff_messages(sender,recipient,body,stamp) VALUES(?,?,?,?)",
-                       uid,recipient,value(form,"message",2000),now)
+                body=value(form,"message",2000,not files)
+                message=db.one("INSERT INTO staff_messages(sender,recipient,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                               uid,recipient,body,now)["id"]
+                for filename,data in files:
+                    db.run("INSERT INTO staff_chat_files(message,filename,content) VALUES(?,?,?)",message,filename,data)
                 env["desk.action"]="Mensaje interno"
                 return redirect(path)
-            messages=db.rows("""SELECT sender,body,stamp FROM staff_messages
+            messages=db.rows("""SELECT id,sender,body,stamp FROM staff_messages
                 WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?) ORDER BY id DESC LIMIT 100""",
                 uid,recipient,recipient,uid)[::-1]
+            if messages:
+                ids=[m["id"] for m in messages]
+                placeholders=",".join("?" for _ in ids)
+                for f in db.rows(f"SELECT id,message,filename FROM staff_chat_files WHERE message IN ({placeholders}) ORDER BY id",*ids):
+                    attachments.setdefault(f["message"],[]).append(f)
         elif method!="GET":
             raise Notice("Selecciona un destinatario.")
-        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages)
+        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments)
     if path in ("/reportes","/reportes/excel") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
@@ -614,7 +637,7 @@ def portal(db, env, append_header):
         if not issue or issue["project"] not in allowed or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
         speaker = ("Equipo · " if permissions["manage"] else "Solicitante · ") + user["name"]
-        return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice)
+        return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice,files)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
     if download and method == "GET":
         iid, fid = map(int, download.groups())
