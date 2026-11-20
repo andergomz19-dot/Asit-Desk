@@ -7,13 +7,10 @@ permissions:
 jobs:
   mobile:
     runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright/python:v1.55.0-noble
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - run: pip install Jinja2==3.1.6 playwright==1.55.0
-      - run: python -m playwright install --with-deps chromium webkit
       - run: python tests/mobile_ui.py
       - uses: actions/upload-artifact@v4
         if: always()
