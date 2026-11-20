@@ -133,6 +133,14 @@ def choice(form, key, options):
     return result
 
 
+def selected_projects(form, catalog):
+    options={"project_"+str(p["id"]):p["id"] for p in catalog}
+    requested={k for k in form if k.startswith("project_")}
+    if requested-options.keys():
+        raise Notice("La lista de proyectos cambió. Actualiza la ficha.")
+    return {options[k] for k in requested}
+
+
 def number(form, key):
     val = form.get(key, "")
     if not re.fullmatch(r"[1-9][0-9]{0,8}", val):
@@ -316,7 +324,7 @@ def portal(db, env, append_header):
     projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
-    staff = db.rows("SELECT id,name,role,department FROM users ORDER BY name") if admin else []
+    staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' ORDER BY name") if admin else []
     if path in ("/outlook","/outlook/regreso"):
         if not admin:
             raise Notice("Solo administración puede conectar el buzón.",403)
@@ -365,6 +373,39 @@ def portal(db, env, append_header):
     route=re.fullmatch(r"/manuales/([1-9][0-9]*)/(ver|descargar)",path)
     if route and method=="GET":
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
+    profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
+    if profile_route:
+        if not admin:
+            raise Notice("Solo administración puede editar usuarios.",403)
+        target=int(profile_route[1])
+        if method=="POST" and PG:
+            db.one("SELECT pg_advisory_xact_lock(71833423)")
+        profile=db.one("SELECT id,rfc,name,department,role FROM users WHERE id=? AND password<>'disabled'",target)
+        if not profile:
+            raise Notice("Usuario no disponible.",404)
+        catalog=db.rows("""SELECT p.id,p.name,a.project AS archived,m.uid AS member FROM projects p
+            LEFT JOIN archived_projects a ON a.project=p.id LEFT JOIN members m ON m.project=p.id AND m.uid=?
+            WHERE a.project IS NULL OR m.uid IS NOT NULL ORDER BY p.name""",target)
+        selected={p["id"] for p in catalog if p["member"] is not None}
+        revision=digest(repr(([profile[k] for k in ("id","name","rfc","role","department")],sorted(selected))))
+        if method=="GET":
+            return page("usuario.html",**ctx,profile=profile,catalog=catalog,selected=selected,revision=revision,
+                        saved=parse_qs(env.get("QUERY_STRING","")).get("guardado")==["1"])
+        if form.get("revision")!=revision:
+            raise Notice("La ficha cambió. Vuelve a abrirla para editar la versión actual.",409)
+        role=choice(form,"role",ROLES)
+        if profile["role"]==ROLES[0] and role!=ROLES[0] and not db.one("SELECT id FROM users WHERE role=? AND id<>?",ROLES[0],target):
+            raise Notice("Debe quedar al menos un administrador.")
+        rfc=value(form,"rfc").upper()
+        if not RFC.fullmatch(rfc) or db.one("SELECT id FROM users WHERE rfc=? AND id<>?",rfc,target):
+            raise Notice("Revisa el RFC. Debe ser válido y único.")
+        wanted=selected_projects(form,catalog)
+        db.run("UPDATE users SET name=?,rfc=?,role=?,department=? WHERE id=?",value(form,"name"),rfc,role,value(form,"department"),target)
+        for pid in selected-wanted:
+            db.run("DELETE FROM members WHERE uid=? AND project=?",target,pid)
+        for pid in wanted-selected:
+            db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",pid,target)
+        return redirect(path+"?guardado=1" if role==ROLES[0] or uid!=target else "/")
     if path == "/usuarios" and admin:
         if method == "GET":
             return page("usuarios.html", **ctx, staff=staff)
@@ -373,9 +414,12 @@ def portal(db, env, append_header):
         if not RFC.fullmatch(rfc):
             raise Notice("Revisa el formato del RFC.")
         temporary = secrets.token_urlsafe(18)
-        result = db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,?,?,1) ON CONFLICT(rfc) DO NOTHING", rfc,value(form,"name"),value(form,"department"),role,password_hash(temporary))
-        if result.rowcount != 1:
+        wanted=selected_projects(form,projects)
+        result = db.one("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,?,?,1) ON CONFLICT(rfc) DO NOTHING RETURNING id", rfc,value(form,"name"),value(form,"department"),role,password_hash(temporary))
+        if not result:
             raise Notice("Ese RFC ya está registrado.")
+        for pid in wanted:
+            db.run("INSERT INTO members VALUES(?,?)",pid,result["id"])
         return page("temporal.html", **ctx, temporary=temporary)
     if path == "/proyectos":
         if method == "POST":
