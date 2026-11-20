@@ -35,4 +35,24 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 .loginbox{background:var(--paper);background:color-mix(in srgb,var(--paper) 94%,transparent);border:1px solid var(--line);border-radius:1.2rem;padding:clamp(1.4rem,3vw,3rem);margin:2rem auto;width:min(92%,34rem)}
 .login-symbol{display:block;width:5.5rem;height:auto;margin-bottom:1.6rem;background:transparent}
 .login [data-motion][hidden]{display:none}
-@media(max-width:760px){.login{padding-bottom:1rem}.loginbox{margin:0 auto}.login-symbol{width:4.3rem}}
+
+.loginbox { grid-area: 1 / 2; }
+.login .cover { grid-area: 1 / 1; }
+@media (max-width: 800px) {
+  .login {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 1rem;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  }
+  .loginbox { grid-area: auto; width: min(100%, 32rem); margin: 0 auto; padding: clamp(1rem, 5vw, 2rem); }
+  .login-symbol { width: 4rem; margin-bottom: .8rem; }
+  .loginbox form { margin: 1.25rem 0; }
+  .loginbox input:not([type=checkbox]) { font-size: 16px; min-height: 48px; }
+  .loginbox .check, .loginbox .primary, .login .video-link { min-height: 44px; }
+  .loginbox .check { display: flex; align-items: center; gap: .5rem; }
+  .login .cover { grid-area: auto; min-height: 0; padding: 0; text-align: center; }
+  .login .cover h2, .login .cover p { display: none; }
+  .login .cover .video-link { margin: .2rem; }
+}
