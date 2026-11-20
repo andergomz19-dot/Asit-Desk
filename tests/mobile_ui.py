@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_autoescape())
 context = dict(
@@ -45,6 +45,10 @@ with sync_playwright() as playwright:
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             page.goto("https://desk.test" + path)
             if view == "resumen":
+                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Proyectos")
+                entry.focus()
+                expect(page.locator(".menu-tooltip")).to_have_text("Proyectos")
+                entry.blur()
                 grid = page.locator(".kpi-grid")
                 assert grid.locator("article").count() == 7
                 assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
@@ -53,7 +57,7 @@ with sync_playwright() as playwright:
             for theme in ("dark", "light"):
                 if page.locator("html").get_attribute("data-theme") != theme:
                     page.locator("button[data-theme]").tap()
-                assert page.locator("html").get_attribute("data-theme") == theme
+                expect(page.locator("html")).to_have_attribute("data-theme", theme)
                 page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator(".chat-bubble").tap()
