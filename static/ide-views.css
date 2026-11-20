@@ -120,3 +120,28 @@
 .layout>nav .callmed{margin:0 auto}
 .menu-tooltip{position:fixed;z-index:10000;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font-size:.85rem;pointer-events:none;box-shadow:var(--shadow-sm)}
 @media(min-width:901px){.layout{grid-template-columns:80px minmax(0,1fr)}}
+
+.client-directory .logo-pad {
+  background: transparent;
+}
+.client-directory .logo-pad img {
+  max-width: 80%;
+  max-height: 5rem;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 18%));
+  transition: transform 180ms ease-out;
+}
+.client-directory .client-tile:hover {
+  transform: none;
+}
+@media (hover: hover) {
+  .client-directory .client-tile:hover .logo-pad img {
+    transform: translateY(-2px) scale(1.12);
+  }
+}
+.client-directory .client-tile:focus-visible .logo-pad img {
+  transform: translateY(-2px) scale(1.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-directory .logo-pad img { transition: none; }
+}
