@@ -2,8 +2,9 @@
 {% block content %}<h1>Mi perfil</h1><section class="card narrow">
 <p class="chat-person">{{avatar(user,own_photo)}} <strong>{{user.name}}</strong></p>
 <form method="post" enctype="multipart/form-data">{{token()}}
-<label>Foto de perfil<input type="file" name="files" accept="image/png,image/jpeg,image/webp" required></label>
-<small>JPG, PNG o WebP, hasta 2 MB.</small><button class="primary">Guardar foto</button>
+<label>Foto de perfil<input type="file" name="files" accept="image/gif,image/png,image/jpeg,image/webp" required></label>
+<small>GIF, JPG, PNG o WebP, hasta 2 MB.</small><button class="primary">Guardar foto</button>
 </form>
 {% if own_photo %}<form method="post">{{token()}}<button name="action" value="remove">Quitar foto</button></form>{% endif %}
 </section>{% endblock %}
+

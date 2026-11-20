@@ -1,0 +1,603 @@
+/* ==========================================================================
+   04-asit-internal-chat.css
+   Rediseño Integral de "Chat interno" (Estilo IDE + Cero Doble Scroll
+   + Iconos 3D PNG->GIF + Avatares GIF Animados + Adaptación Móvil)
+   ========================================================================== */
+
+/* ==========================================================================
+   1. CONTENEDOR PRINCIPAL DEL CHAT: ELIMINACIÓN DEFINITIVA DEL DOBLE SCROLL
+   ========================================================================== */
+.asit-chat-widget,
+.internal-chat-panel,
+.chat-interno-modal,
+[class*="chat-panel"] {
+  position: fixed;
+  right: calc(var(--right-nav-current-width, 74px) + 22px);
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  z-index: 980;
+  width: min(410px, calc(100vw - var(--right-nav-current-width, 74px) - 36px));
+  /* Altura acotada a la ventana y BLOQUEO total del scroll exterior */
+  height: min(580px, calc(100dvh - 116px));
+  max-height: calc(100dvh - 116px);
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important; /* Impide el 2º scroll exterior */
+  border-radius: var(--radius-xl, 20px);
+  background: var(--bg-popover, rgba(15, 23, 42, 0.96));
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-strong, rgba(56, 189, 248, 0.34));
+  box-shadow: var(--shadow-popover, 0 18px 42px -6px rgba(0, 0, 0, 0.65));
+  color: var(--text-primary, #f1f5f9);
+  transition: right 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s ease, opacity 0.22s ease;
+}
+
+/* Si el chat también se renderiza como vista dentro de una página completa */
+.asit-chat-page-container {
+  height: calc(100dvh - 140px);
+  max-height: calc(100dvh - 140px);
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  border-radius: var(--radius-xl, 20px);
+  background: var(--bg-surface, rgba(22, 31, 48, 0.78));
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+/* Regla crítica Flexbox: todo contenedor intermedio DEBE tener min-height: 0
+   para que el área de mensajes haga scroll interno sin estirar al padre */
+.asit-chat-body,
+.chat-view-contacts,
+.chat-view-conversation {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* ==========================================================================
+   2. CABECERA PRINCIPAL ("Chat interno" + Icono 3D + Botón Minimizar a Derecha)
+   ========================================================================== */
+.asit-chat-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between; /* Corrige el botón '-' pegado al título */
+  gap: 12px;
+  padding: 13px 16px;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.16) 0%, rgba(15, 23, 42, 0.4) 100%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.asit-chat-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.asit-chat-header-title h3,
+.asit-chat-header-title span.title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.chat-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.30);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--syn-string, #10b981);
+}
+
+.chat-online-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--syn-string, #10b981);
+  box-shadow: 0 0 6px var(--syn-string, #10b981);
+}
+
+.asit-chat-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.chat-icon-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   3. VISTA DE DIRECTORIO "PERSONAS" (Buscador + Tarjetas con Avatar GIF)
+   ========================================================================== */
+.chat-contacts-toolbar {
+  flex-shrink: 0;
+  padding: 12px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-section-subtitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.chat-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chat-search-box:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+.chat-search-box input {
+  flex: 1;
+  border: none !important;
+  background: transparent !important;
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  outline: none !important;
+  padding: 2px 0;
+}
+
+/* ÚNICO scroll en la vista de Personas */
+.chat-contacts-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-person-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 12px);
+  background: rgba(148, 163, 184, 0.04);
+  border: 1px solid transparent;
+  text-decoration: none !important;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.chat-person-card:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  transform: translateX(3px);
+}
+
+.chat-person-avatar-wrap {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+/* Fallback elegante si un usuario aún no tiene avatar GIF asignado */
+.chat-avatar-fallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--syn-blue), var(--syn-keyword));
+  border: 2px solid rgba(255, 255, 255, 0.16);
+}
+
+.chat-presence-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--syn-string, #10b981);
+  border: 2px solid var(--bg-popover);
+}
+
+.chat-presence-dot.is-away {
+  background: var(--syn-const, #f59e0b);
+}
+.chat-presence-dot.is-offline {
+  background: var(--syn-comment, #64748b);
+}
+
+.chat-person-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-person-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-person-preview {
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-unread-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--syn-error, #f43f5e);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   4. VISTA DE CONVERSACIÓN ACTIVA (Subcabecera + Stream Único + Composer)
+   ========================================================================== */
+.chat-conversation-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.38);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Reemplaza la flecha '←' subrayada por un botón píldora limpio */
+.chat-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--syn-func);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.chat-back-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  transform: translateX(-2px);
+}
+
+.chat-active-peer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-active-peer-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-active-peer-status {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--syn-string);
+}
+
+/* ÚNICO SCROLL DE MENSAJES (Scrollbar estilizada de 6px, sin barra gris gruesa) */
+.chat-messages-stream {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding: 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.32) transparent;
+}
+
+.chat-messages-stream::-webkit-scrollbar {
+  width: 6px;
+}
+.chat-messages-stream::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-messages-stream::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: var(--radius-pill);
+}
+.chat-messages-stream::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.55);
+}
+
+/* Filas y burbujas de mensaje diferenciadas (Recibidos vs Propios) */
+.chat-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  max-width: 88%;
+}
+
+.chat-msg-row.is-incoming {
+  align-self: flex-start;
+}
+
+.chat-msg-row.is-outgoing {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.chat-msg-bubble {
+  padding: 10px 13px;
+  border-radius: 15px;
+  font-size: 0.88rem;
+  line-height: 1.42;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+/* Mensaje de otra persona */
+.chat-msg-row.is-incoming .chat-msg-bubble {
+  background: var(--bg-surface-solid, #161f30);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--syn-type, #818cf8);
+  border-bottom-left-radius: 4px;
+  color: var(--text-primary);
+}
+
+/* Mensaje propio ("Tú") */
+.chat-msg-row.is-outgoing .chat-msg-bubble {
+  background: linear-gradient(145deg, rgba(37, 99, 235, 0.28) 0%, rgba(14, 165, 233, 0.18) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-bottom-right-radius: 4px;
+  color: var(--text-primary);
+}
+
+.chat-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+.chat-msg-row.is-outgoing .chat-msg-meta {
+  justify-content: flex-end;
+  color: var(--syn-func);
+}
+
+/* Imágenes, stickers o GIFs enviados dentro de la conversación */
+.chat-msg-bubble img.chat-inline-media,
+.chat-msg-bubble img:not(.avatar-gif) {
+  max-width: min(210px, 100%);
+  max-height: 180px;
+  border-radius: var(--radius-sm, 8px);
+  display: block;
+  margin-top: 4px;
+  object-fit: contain;
+}
+
+/* ==========================================================================
+   5. COMPOSER COMPACTO EN UNA SOLA FILA (Reemplaza el '+' suelto + caja gigante)
+   ========================================================================== */
+.chat-composer-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(11, 16, 27, 0.72);
+  border-top: 1px solid var(--border-subtle);
+}
+
+[data-theme="light"] .chat-composer-bar,
+body.theme-light .chat-composer-bar {
+  background: #f8fafc;
+}
+
+/* Botón Adjuntar con icono 3D (reemplaza el cuadro '+' gigante aislado) */
+.chat-attach-btn {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.chat-attach-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--syn-func);
+  transform: translateY(-1px);
+}
+
+/* Área de texto auto-ajustable de 1 a 3 líneas máximo */
+.chat-composer-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chat-composer-input-wrap:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+.chat-composer-input-wrap textarea,
+.chat-composer-input-wrap input {
+  width: 100%;
+  min-height: 22px;
+  max-height: 84px; /* Máximo ~3.5 líneas con scroll interno suave si es muy largo */
+  resize: none !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  line-height: 1.38;
+  padding: 0;
+  outline: none !important;
+  overflow-y: auto;
+}
+
+/* Botón Enviar con icono 3D animado */
+.chat-send-btn {
+  width: 40px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, var(--syn-blue) 0%, var(--syn-func) 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.chat-send-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 8px 18px rgba(56, 189, 248, 0.45);
+}
+
+/* ==========================================================================
+   6. ADAPTACIÓN DE CHAT INTERNO EN NAVEGADOR MÓVIL
+   ========================================================================== */
+@media (max-width: 768px) {
+  .asit-chat-widget,
+  .internal-chat-panel,
+  .chat-interno-modal,
+  [class*="chat-panel"] {
+    right: 10px !important;
+    left: 10px !important;
+    bottom: max(12px, env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    height: min(560px, calc(100dvh - 82px)) !important;
+    max-height: calc(100dvh - 82px) !important;
+    border-radius: 18px;
+  }
+
+  .chat-composer-input-wrap textarea,
+  .chat-composer-input-wrap input,
+  .chat-search-box input {
+    font-size: 16px !important; /* Evita zoom automático en iOS Safari */
+  }
+}
+
+.floating-chat .asit-chat-widget[hidden],.chat-person-card[hidden]{display:none!important}
+.floating-chat > .asit-chat-widget{position:fixed;right:1rem;bottom:1rem;width:min(410px,calc(100vw - 2rem));height:min(580px,calc(100dvh - 116px));padding:0}
+.asit-chat-page-container{height:min(580px,calc(100dvh - 116px))}
+.asit-chat-widget header{position:static;margin:0;padding:10px 14px}
+.floating-chat .chat-messages-stream,[data-floating-content] .chat-messages-stream{max-height:none}
+.chat-msg-row,.chat-person-card{flex-shrink:0}
+.chat-msg-bubble{overflow-wrap:anywhere;min-width:0}
+.chat-msg-bubble p{white-space:pre-wrap;color:inherit;margin:0}
+.chat-msg-bubble .chat-emoji{width:2rem;height:2rem}
+.chat-conversation-topbar,.chat-contacts-toolbar{flex:none}
+.chat-active-peer{min-width:0;flex:1}
+.chat-options{position:relative;margin-left:auto}
+.chat-options>div,.chat-composer-bar .emoji-picker[open]>div{position:absolute;z-index:4;right:0;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:.65rem;border-radius:.65rem;width:min(260px,70vw);max-height:30dvh;overflow:auto}
+.chat-options .chat-assignment form{position:static;width:auto}
+.chat-attachments-input{position:absolute;opacity:0;width:1px;height:1px}
+.chat-attach-btn:focus-within{outline:2px solid var(--blue)}
+.chat-composer-bar{position:relative;background:var(--paper);margin:0;flex-wrap:nowrap}
+.chat-composer-bar .emoji-picker{width:auto}.chat-composer-bar .emoji-picker[open]>div{bottom:100%}
+.chat-composer-input-wrap textarea{margin:0;max-height:4.14em}
+.chat-avatar-fallback,.avatar-gif{width:32px;height:32px;flex:none;border-radius:50%;object-fit:cover}
+.chat-messages-stream .chat-msg-row{margin:0}
+.chat-contacts-scroll::-webkit-scrollbar{width:6px}
