@@ -5,6 +5,7 @@ import manual_catalog
 import manuals
 import operations
 import notifications
+import avatars
 import json
 import workflow
 import outlook
@@ -106,6 +107,7 @@ def initialize():
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
         operations.install(db,ident)
         notifications.install(db)
+        db.run(f"CREATE TABLE IF NOT EXISTS profile_photos(uid INTEGER PRIMARY KEY REFERENCES users, content {binary} NOT NULL)")
         db.run(f"""CREATE TABLE IF NOT EXISTS staff_messages(id {ident},sender INTEGER NOT NULL REFERENCES users,
             recipient INTEGER NOT NULL REFERENCES users,body TEXT NOT NULL,stamp BIGINT NOT NULL)""")
         db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
@@ -256,7 +258,8 @@ def portal(db, env, append_header):
         if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
             public_upload = path == "/reportar" and session is not None
             manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
-            if not manual and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
+            profile_upload = path == "/perfil" and user and not user["first_login"]
+            if not manual and not profile_upload and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/incidencias/(nueva|[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
@@ -352,6 +355,28 @@ def portal(db, env, append_header):
     permissions={**defaults,**operations.overrides(db,uid)}
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
+    ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    photo_route=re.fullmatch(r"/perfil/foto/([1-9][0-9]{0,8})",path)
+    if photo_route and method=="GET":
+        photo=db.one("SELECT content FROM profile_photos WHERE uid=?",int(photo_route[1]))
+        if not photo:
+            raise Notice("Foto no disponible.",404)
+        return 200,[("Content-Type","image/webp")],bytes(photo["content"])
+    if path=="/perfil":
+        if method=="GET":
+            return page("perfil.html",**ctx)
+        if form.get("action")=="remove":
+            db.run("DELETE FROM profile_photos WHERE uid=?",uid)
+        else:
+            if len(files)!=1:
+                raise Notice("Selecciona una foto de perfil.")
+            try:
+                photo=avatars.normalize(files[0][1])
+            except ValueError as exc:
+                raise Notice(str(exc))
+            db.run("""INSERT INTO profile_photos VALUES(?,?) ON CONFLICT(uid)
+                DO UPDATE SET content=excluded.content""",uid,photo)
+        return redirect(path)
     if path in ("/notificaciones","/notificaciones/contador"):
         cursor=db.one("SELECT seen_at FROM notification_cursor WHERE uid=?",uid)
         seen=cursor["seen_at"] if cursor else 0
@@ -379,7 +404,7 @@ def portal(db, env, append_header):
     if direct_chat:
         if not permissions["slack"]:
             raise Notice("No tienes acceso al chat interno.",403)
-        people=db.rows("""SELECT u.id,u.name FROM users u LEFT JOIN user_permissions p
+        people=db.rows("""SELECT u.id,u.name,EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
             ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled'
             AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
             ORDER BY u.name,u.id""",uid)

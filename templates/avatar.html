@@ -1,0 +1,3 @@
+{% macro avatar(person, photo=false) %}
+<span class="person-avatar" aria-hidden="true">{% if photo %}<img src="/perfil/foto/{{person.id}}" alt="" loading="lazy">{% else %}{{person.name.strip()[:1]|upper or '?'}}{% endif %}</span>
+{% endmacro %}
