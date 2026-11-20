@@ -1,6 +1,7 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
+import manual_catalog
 import manuals
 import workflow
 import outlook
@@ -100,6 +101,23 @@ def initialize():
         for channel,name in (("public","Mesa de ayuda pública"),("mail",maildesk.PROJECT)):
             db.run("INSERT INTO intake_projects(channel,project) SELECT ?,id FROM projects WHERE name=? ON CONFLICT(channel) DO NOTHING",channel,name)
         db.run(f"CREATE TABLE IF NOT EXISTS manuals(id {ident},title TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,preview {binary})")
+        manual_catalog.install(db,ident)
+        db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
+        db.run("CREATE TABLE IF NOT EXISTS stats_migration(version INTEGER PRIMARY KEY)")
+        if db.run("INSERT INTO stats_migration VALUES(1) ON CONFLICT DO NOTHING").rowcount:
+            # Earlier releases recorded state transitions as the first history line.
+            actors={}
+            for e in db.rows("""SELECT e.issue,e.author,e.body FROM events e JOIN issues i ON i.id=e.issue
+                WHERE i.state IN ('Resuelta','Cerrada') AND e.body LIKE ? ORDER BY e.id""","Estado:%"):
+                line=e["body"].splitlines()[0]
+                transition=re.fullmatch(r"Estado: (.+) → (.+)",line)
+                if transition and all(v in STATES for v in transition.groups()):
+                    if transition[2]=="Resuelta":
+                        actors[e["issue"]]=e["author"]
+                    elif transition[2]!="Cerrada" or transition[1]!="Resuelta":
+                        actors.pop(e["issue"],None)
+            for issue,actor in actors.items():
+                db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT DO NOTHING",issue,actor)
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
@@ -169,7 +187,7 @@ def upload_form(env, length, manual=False):
         nonlocal field_bytes
         raw = part.value or b""
         field_bytes += len(raw)
-        if field_bytes > 32000 or len(form) >= 24:
+        if field_bytes > 32000 or len(form) >= (2048 if manual else 24):
             raise Notice("Formulario demasiado grande.", 413)
         form[part.field_name.decode()] = raw.decode()
 
@@ -179,7 +197,7 @@ def upload_form(env, length, manual=False):
         if not part.file_name:
             return
         file_bytes += part.size
-        if part.field_name != b"files" or len(files) >= (1 if manual else 5) or file_bytes > limit:
+        if part.field_name != b"files" or len(files) >= (100 if manual else 5) or file_bytes > limit:
             raise Notice("Se superó el límite de archivos o de tamaño.", 413)
         name = part.file_name.decode("utf-8", "replace").replace(chr(92), "/").split("/")[-1]
         name = "".join(c for c in name if c.isprintable()).strip()[:180] or "archivo"
@@ -362,16 +380,44 @@ def portal(db, env, append_header):
         if method=="POST":
             if not admin:
                 raise Notice("Solo el administrador puede cargar manuales.",403)
-            if len(files)!=1:
-                raise Notice("Selecciona un archivo.")
-            title=value(form,"title")
-            filename,data=files[0]
-            mime,preview=manuals.prepare(filename,data,Notice)
-            db.run("INSERT INTO manuals(title,filename,mime,content,preview) VALUES(?,?,?,?,?)",title,filename,mime,data,preview)
+            paths=manual_catalog.paths_for(files,form,Notice)
+            folder=form.get("folder")=="1"
+            title=paths[0].split("/")[0] if folder else value(form,"title")
+            gid=db.one("INSERT INTO manual_groups(name,shared) VALUES(?,0) RETURNING id",title)["id"]
+            manual_catalog.audience(db,gid,form,staff,Notice)
+            for rel,(filename,data) in zip(paths,files):
+                try:
+                    mime,preview=manuals.prepare(filename,data,Notice)
+                except Notice as exc:
+                    raise Notice(rel+" · "+exc.message,exc.status)
+                mid=db.one("INSERT INTO manuals(title,filename,mime,content,preview) VALUES(?,?,?,?,?) RETURNING id",filename if folder else title,filename,mime,data,preview)["id"]
+                db.run("INSERT INTO manual_paths VALUES(?,?,?)",mid,gid,rel)
             return redirect(path)
-        return page("manuales.html",manuals=db.rows("SELECT id,title,filename FROM manuals ORDER BY id DESC"),**ctx)
+        return page("manuales.html",groups=manual_catalog.catalog(db,uid,admin),staff=staff,**ctx)
+    access=re.fullmatch(r"/manuales/acceso/(-?[1-9][0-9]*)",path)
+    if access and method=="POST":
+        if not admin:
+            raise Notice("Solo administración puede cambiar los accesos.",403)
+        gid=int(access[1])
+        if gid<0:
+            mid=-gid
+            row=db.one("SELECT title,filename FROM manuals WHERE id=?"+(" FOR UPDATE" if PG else ""),mid)
+            if not row:
+                raise Notice("Manual no disponible.",404)
+            existing=db.one("SELECT group_id FROM manual_paths WHERE manual=?",mid)
+            if existing:
+                gid=existing["group_id"]
+            else:
+                gid=db.one("INSERT INTO manual_groups(name,shared) VALUES(?,1) RETURNING id",row["title"])["id"]
+                db.run("INSERT INTO manual_paths VALUES(?,?,?)",mid,gid,row["filename"])
+        if not db.one("SELECT id FROM manual_groups WHERE id=?",gid):
+            raise Notice("Carpeta no disponible.",404)
+        manual_catalog.audience(db,gid,form,staff,Notice)
+        return redirect("/manuales")
     route=re.fullmatch(r"/manuales/([1-9][0-9]*)/(ver|descargar)",path)
     if route and method=="GET":
+        if not admin and not db.one("SELECT m.id"+manual_catalog.JOINS+"WHERE m.id=? AND "+manual_catalog.VISIBLE,int(route[1]),uid):
+            raise Notice("Manual no disponible.",404)
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
     if profile_route:
@@ -546,6 +592,11 @@ def portal(db, env, append_header):
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
+                if state!=item["state"]:
+                    if state=="Resuelta":
+                        db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET uid=excluded.uid",iid,uid)
+                    elif state!="Cerrada":
+                        db.run("DELETE FROM resolutions WHERE issue=?",iid)
             else:
                 db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
             file_ids=[]
@@ -602,7 +653,21 @@ def portal(db, env, append_header):
         people={r["assignee"]:r["assigned"] for r in issues if r["assignee"]}
         for group in teams.values():
             people.update({u["id"]:u["name"] for u in group})
-        return page("panel.html",teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=user["role"] in ROLES[:3],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
+        stats=[]
+        if path=="/":
+            from collections import Counter
+            customers=Counter({name:0 for name in CLIENTS.values()})
+            for issue in issues:
+                key=issue["client_key"] or project_client(issue["project_name"])
+                customers[CLIENTS.get(key,"Sin cliente identificado")]+=1
+            resolvers=db.rows("""SELECT u.id,u.name,COUNT(*) AS n FROM resolutions x JOIN users u ON u.id=x.uid
+                JOIN issues i ON i.id=x.issue JOIN projects p ON p.id=i.project"""+scope+" GROUP BY u.id,u.name ORDER BY n DESC,u.name",*args)
+            counts=[(r["name"],r["n"]) for r in resolvers]
+            unknown=sum(i["state"] in ("Resuelta","Cerrada") for i in issues)-sum(n for _,n in counts)
+            if unknown:
+                counts.append(("Sin resolución atribuida",unknown))
+            stats=[("Solicitudes creadas por cliente",customers.most_common()),("Incidencias resueltas por usuario",counts)]
+        return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=user["role"] in ROLES[:3],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 
 
