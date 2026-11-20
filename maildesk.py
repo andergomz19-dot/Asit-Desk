@@ -1,6 +1,7 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
 from clients import assign_folio, intake_project, project_client
 from outlook import MAILBOX, token as delegated_token
+import hashlib
 import base64
 import json
 import os
@@ -23,6 +24,15 @@ def install(db, ident):
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
+
+def ensure_chat_link(db,iid,address):
+    code=secrets.token_urlsafe(32)
+    result=db.run("""INSERT INTO public_reports(issue,access_hash,requester) VALUES(?,?,?)
+        ON CONFLICT(issue) DO NOTHING""",iid,hashlib.sha256(code.encode()).hexdigest(),address)
+    if result.rowcount:
+        origin=os.getenv("ASIT_PUBLIC_ORIGIN","https://asit-desk-production.up.railway.app").rstrip("/")
+        return origin+"/consultar#"+code
+    return None
 
 def receive(db, message):
     if "@removed" in message:
@@ -51,6 +61,8 @@ def receive(db, message):
     if thread:
         iid = thread["issue"]
         db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",
+               iid,"Solicitante · correo",body,now)
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
@@ -64,7 +76,8 @@ def receive(db, message):
         if client:
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
         if not automatic:
-            db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Responde a este mensaje para agregar información.")
+            link=ensure_chat_link(db,iid,address)
+            db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Continúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, "De: " + address + "\n" + body, now)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
