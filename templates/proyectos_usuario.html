@@ -1,0 +1,5 @@
+{% macro asignaciones(projects,selected) %}
+<fieldset><legend>Proyectos asignados</legend>
+<p>Marca los proyectos a los que tendrá acceso. El rol Administrador tiene acceso a todos.</p>
+{% for project in projects %}<label><input type="checkbox" name="project_{{project.id}}" value="1" {% if project.id in selected %}checked{% endif %}> {{project.name}}{{' · Archivado' if project.archived}}</label>{% else %}<p>Aún no hay proyectos activos.</p>{% endfor %}
+</fieldset>{% endmacro %}
