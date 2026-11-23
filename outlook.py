@@ -1,4 +1,4 @@
-"""Consentimiento Microsoft delegado para un único buzón Outlook personal."""
+"""Consentimiento Microsoft delegado para un único buzón corporativo de soporte."""
 import base64
 import hashlib
 import json
@@ -10,8 +10,9 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-MAILBOX="asitdesk@outlook.com"
-AUTH="https://login.microsoftonline.com/consumers/oauth2/v2.0/"
+MAILBOX="helpdesk@amhi.mx"
+TENANT = os.getenv("MS_TENANT_ID") or "organizations"
+AUTH = f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/"
 CALLBACK=os.getenv("OUTLOOK_CALLBACK","https://asit-desk-production.up.railway.app/outlook/regreso")
 SCOPES="offline_access User.Read Mail.Read Mail.Send"
 
@@ -22,7 +23,7 @@ def token(**params):
 
 def route(db,path,method,session,params,ctx,page,redirect,notice,graph):
     if path=="/outlook" and method=="GET":
-        return page("outlook.html",connected=db.one("SELECT mailbox FROM outlook_auth WHERE mailbox=?",MAILBOX),callback=CALLBACK,**ctx)
+        return page("outlook.html",mailbox=MAILBOX,connected=db.one("SELECT mailbox FROM outlook_auth WHERE mailbox=?",MAILBOX),callback=CALLBACK,**ctx)
     if path=="/outlook" and method=="POST":
         if not all(os.getenv(k) for k in ("MS_CLIENT_ID","MS_CLIENT_SECRET")):
             raise notice("Configura la aplicación Microsoft en Railway.")

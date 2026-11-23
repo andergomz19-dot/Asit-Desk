@@ -55,7 +55,7 @@ def receive(db, message):
     db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,'Usuario',?,1) ON CONFLICT(rfc) DO NOTHING",
            actor, "Correo de soporte", "Mesa de ayuda", "disabled")
     uid = db.one("SELECT id FROM users WHERE rfc=?", actor)["id"]
-    conversation = message.get("conversationId") or message["id"]
+    conversation = MAILBOX + ":" + (message.get("conversationId") or message["id"])
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
     event_body = "De: " + address + "\n" + body
@@ -130,7 +130,8 @@ def sync(db):
             break
     for item in db.rows("""SELECT o.*,t.address,m.message FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
-            WHERE d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?) ORDER BY o.id LIMIT 50""",int(time.time())):
+            WHERE m.conversation LIKE ? AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
+            ORDER BY o.id LIMIT 50""", MAILBOX + ":%", int(time.time())):
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
         reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["address"]}}]}
