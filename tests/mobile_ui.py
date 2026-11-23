@@ -6,6 +6,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import expect, sync_playwright
 
 templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_autoescape())
+templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
     permissions=dict(reports=True, slack=True, manage=True), portal_widgets=True, admin=True,
