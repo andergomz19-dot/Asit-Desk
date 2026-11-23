@@ -1,6 +1,7 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
+import classification_catalog
 import manual_catalog
 import manuals
 import operations
@@ -139,6 +140,7 @@ def initialize():
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
+        classification_catalog.install(db)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -425,11 +427,11 @@ def portal(db, env, append_header):
             db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid)
                 DO UPDATE SET stamp=excluded.stamp WHERE support_presence.stamp < excluded.stamp-25""",uid,now)
             portal_chat.dispatch(db,now,agent=uid)
-        alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],seen)
+        alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],now)
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
             return 200,[("Content-Type","application/json")],json.dumps({
-                "count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}" if unread else ""
+                "count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}:{alerts[0]['stamp']}" if unread else ""
             }).encode()
         return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
@@ -523,6 +525,31 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' ORDER BY name") if admin else []
+    if path == "/clasificaciones":
+        if not admin:
+            raise Notice("Solo administración puede gestionar clasificaciones.", 403)
+        if method == "POST":
+            if PG:
+                db.one("SELECT pg_advisory_xact_lock(71833423)")
+            classification_catalog.save(db, form, projects, staff, PRIORITIES, Notice)
+            env["desk.action"] = "Archivar clasificación" if form.get("action") == "archive" else "Guardar clasificación"
+            return redirect(path)
+        params = parse_qs(env.get("QUERY_STRING",""))
+        query = params.get("q", [""])[-1].strip()
+        entries = [c for c in classification_catalog.records(db) if not c["archived"]]
+        edit = params.get("editar", [""])[-1]
+        record = next((c for c in entries if c["code"] == edit), {})
+        if edit and not record:
+            raise Notice("Clasificación no disponible.", 404)
+        groups = {}
+        for c in entries:
+            areas = c["areas"] or ["Sin área asignada"]
+            if query.casefold() in " ".join([c["name"], c["client"] or "Todos los clientes", *areas]).casefold():
+                for area in areas:
+                    groups.setdefault(area, []).append(c)
+        return page("clasificaciones.html", **ctx, groups=dict(sorted(groups.items())), query=query,
+                    record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=workflow.AREAS,
+                    units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS)
     if path in ("/outlook","/outlook/regreso"):
         if not admin:
             raise Notice("Solo administración puede conectar el buzón.",403)
@@ -728,6 +755,9 @@ def portal(db, env, append_header):
         manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
+        entries = classification_catalog.records(db)
+        kinds = classification_catalog.options(entries, {item["project"]}, [classification["kind"]])
+        selected_type = next((c for c in entries if c["code"] == classification["kind"]), None)
         draft=workflow.draft_data(db,iid,uid)
         if method=="POST" and form.get("action")=="assign":
             if not manage:
@@ -768,12 +798,12 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if kind not in ("",*workflow.TYPES) or area not in ("",*workflow.AREAS):
+                if kind not in ("",*kinds) or area not in ("",*workflow.AREAS):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
                         DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
-                    changes.append("Clasificación: "+(kind or "Sin tipo")+" · "+(area or "Sin área"))
+                    changes.append("Clasificación: "+(kinds.get(kind) or "Sin tipo")+" · "+(area or "Sin área"))
                 # Compare-and-swap prevents concurrent agents from overwriting each other.
                 version = form.get("version","")
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
@@ -821,7 +851,7 @@ def portal(db, env, append_header):
         loaded=draft if params.get("borrador")==["1"] else {}
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
-            templates=workflow.templates(db,uid),classification=classification,kinds=workflow.TYPES,areas=workflow.AREAS)
+            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=workflow.AREAS)
         suggested = None
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
@@ -831,7 +861,8 @@ def portal(db, env, append_header):
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
-        filtered = [i for i in issues if (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
+        schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
+        filtered = [i for i in issues if (not query.get("clasificacion") or i["kind"] == query["clasificacion"]) and (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
             teams.setdefault(member["project"],[]).append(member)
@@ -892,7 +923,7 @@ def portal(db, env, append_header):
                 JOIN projects p ON p.id=i.project"""+scope+(" AND " if scope else " WHERE ")+"e.body LIKE ?",*args,"Estado: Resuelta → En atención%")}
             reopened_count=sum(i["id"] in reopened and i["state"] not in ("Resuelta","Cerrada") for i in issues)
         return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),
-                    dashboard_people=dashboard_people,reopened_count=reopened_count,schedule_kinds=workflow.TYPES,
+                    dashboard_people=dashboard_people,reopened_count=reopened_count,schedule_kinds=schedule_kinds,
                     manage=permissions["manage"],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 

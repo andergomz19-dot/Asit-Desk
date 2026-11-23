@@ -3,6 +3,6 @@
 {% if unread %}<form method="post" action="/notificaciones">{{token()}}<input type="hidden" name="through" value="{{through}}"><button>Marcar como leídas</button></form>{% endif %}
 {% for alert in alerts %}<article class="row">
 <a href="{{'/chat-interno/' if alert.kind=='direct' else '/incidencias/'}}{{alert.ref}}{{'/chat' if alert.kind=='chat' else ''}}" {% if alert.kind=='direct' %}data-floating-link{% endif %}>
-{{ {'direct':'Mensaje de','issue':'Actividad en','chat':'Conversación en'}[alert.kind] }} {{alert.label}}</a>
+{{ {'reminder':'Recordatorio de atención para','direct':'Mensaje de','issue':'Actividad en','chat':'Conversación en'}[alert.kind] }} {{alert.label}}</a>
 <small>{{alert.stamp|fecha}}{% if alert.stamp>seen %} · Nueva{% endif %}</small></article>
 {% else %}<p>Aún no tienes avisos.</p>{% endfor %}</section>{% endblock %}

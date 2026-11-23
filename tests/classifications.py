@@ -1,0 +1,80 @@
+"""Prueba de integración sobre una base SQLite temporal. Ejecutar desde la raíz."""
+import io
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL", None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID", None)
+        os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite", ADMIN_RFC="DEMO000101AAA",
+                          ADMIN_INITIAL_PASSWORD="solo-prueba-local")
+        import desk
+        desk.initialize()
+        db = desk.DB()
+        db.run("UPDATE users SET first_login=0")
+        db.run("""INSERT INTO users(rfc,name,department,role,password,first_login)
+                  VALUES('TEST000101ABC','Técnico','CAT','Agente','test',0)""")
+        now = int(time.time())
+        for uid in (1,2):
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(str(uid)),uid,"token",now+7200)
+        db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente A','',1),('Cliente B','',1)")
+        db.run("INSERT INTO members VALUES(1,2)")
+        for project in (1,2):
+            db.run("""INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated)
+                      VALUES(?,?,'Prueba','Media','Nueva',1,2,?)""",project,f"Prueba cliente {project}",now)
+        db.conn.commit()
+
+        def request(path, data=None, user=1, status=200):
+            route, _, query = path.partition('?')
+            body = urlencode(dict(csrf="token", **data)).encode() if data is not None else b""
+            env = dict(PATH_INFO=route,QUERY_STRING=query,REQUEST_METHOD="POST" if body else "GET",
+                       CONTENT_LENGTH=str(len(body)),HTTP_COOKIE=f"desk={user}")
+            env["wsgi.input"] = io.BytesIO(body)
+            result = []
+            html = b"".join(desk.application(env, lambda s,h:result.append(int(s.split()[0])))).decode()
+            assert result == [status], (path,result,html[-600:])
+            return html
+
+        request("/clasificaciones", user=2, status=403)
+        assert "Sin área asignada" in request("/clasificaciones")
+        assert "Personas involucradas" in request("/clasificaciones?nueva=1")
+        form = dict(project="1",name="Prueba NUR",description="Revisión",priority="Alta",
+                    duration="2",unit="horas",area_CAT="on",person_2="on",minutes="30")
+        request("/clasificaciones",dict(form,duration="0"),status=400)
+        request("/clasificaciones",form,status=303)
+        code = db.one("SELECT code FROM classification_catalog WHERE name='Prueba NUR'")["code"]
+        assert code in request("/incidencias/1")
+        assert code not in request("/incidencias/2")
+        assert "Prueba NUR" in request("/clasificaciones?q=CAT")
+        incident = dict(version=now,state="Nueva",priority="Alta",assignee="2",mode="internal",kind=code,area="CAT")
+        request("/incidencias/2",incident,status=400)
+        request("/incidencias/1",incident,status=303)
+        listing = request("/incidencias?clasificacion="+code)
+        assert "Prueba cliente 1" in listing and "Prueba cliente 2" not in listing
+        assert f'data-kind="{code}"' in request("/?tab=programador",user=2)
+        stamp = db.one("SELECT updated FROM issues WHERE id=1")["updated"]
+        for elapsed, count in ((1799,0),(1800,1),(3600,1)):
+            rows = desk.notifications.feed(db,2,False,True,True,stamp+elapsed)
+            notices = [r for r in rows if r["kind"]=="reminder"]
+            assert len(notices)==count and (not count or notices[0]["stamp"]==stamp+elapsed)
+        update = dict(form,code=code,revision="1",name="NUR revisado")
+        request("/clasificaciones",update,status=303)
+        request("/clasificaciones",update,status=409)
+        request("/clasificaciones",dict(action="archive",confirm="yes",code=code,revision="2"),status=303)
+        desk.initialize()
+        assert "NUR revisado" in request("/incidencias/1")
+        assert code not in request("/clasificaciones")
+        assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,stamp+3600))
+        db.conn.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -11,11 +11,11 @@
     {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
     {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
   {% endif %}
-  <details {% if user.first_login or (path|default('')).split('/')[1] in ['proyectos','usuarios','clave','plantillas','outlook','reportes','reportar'] %}open{% endif %}>
+  <details {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','clave','plantillas','outlook','reportes','reportar'] %}open{% endif %}>
     <summary title="Configuraciones" aria-label="Configuraciones"><img class="menu-art" src="/static/nav-configuracion.webp" alt=""></summary>
     <div class="settings-links">
       {% if not user.first_login %}{{item('/proyectos', 'Proyectos (clientes)', 'proyectos')}}{% endif %}
-      {% if admin %}<span class="module-pending" role="link" tabindex="0" aria-disabled="true" aria-label="Clasificaciones · Disponible en la fase 4" title="Clasificaciones · Disponible en la fase 4">{{icon3d('plantilla')}}</span>{% endif %}
+      {% if admin %}{{item('/clasificaciones', 'Clasificaciones', 'plantilla')}}{% endif %}
       {{item('/reportar', 'Configuración · Portal público', 'clientes')}}
       {% if admin and not user.first_login %}{{item('/usuarios', 'Usuarios', 'usuario')}}{% endif %}
       {{item('/clave', 'Cambio de contraseña', 'contrasena')}}
