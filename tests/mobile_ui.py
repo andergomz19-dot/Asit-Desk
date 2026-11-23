@@ -57,7 +57,7 @@ with sync_playwright() as playwright:
                 assert page.locator("[data-home-tabs] button").count() == 6
                 assert page.locator(".activity-kpis article").count() == 7
                 page.get_by_role("tab", name="Programador").tap()
-                expect(page).to_have_url(lambda url: "tab=programador" in url)
+                assert "tab=programador" in page.url
                 assert page.locator(".calendar-day").count() >= 28
                 page.get_by_role("tab", name="Panel de información").tap()
             else:
