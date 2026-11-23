@@ -899,8 +899,9 @@ def portal(db, env, append_header):
 
 def application(env, start_response):
     path = env.get("PATH_INFO","/")
+    form_targets = "'self' https://login.microsoftonline.com" if path == "/outlook" else "'self'"
     headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","DENY"),("Referrer-Policy","same-origin"),
-               ("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")]
+               ("Content-Security-Policy",f"default-src 'self'; frame-ancestors 'none'; form-action {form_targets}; base-uri 'none'")]
     if path=="/service-worker.js" and env.get("REQUEST_METHOD")=="GET":
         start_response("200 OK",headers+[("Content-Type","text/javascript; charset=utf-8"),("Cache-Control","no-cache")])
         return [(ROOT/"static"/"service-worker.js").read_bytes()]
