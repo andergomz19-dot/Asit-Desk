@@ -7,7 +7,7 @@
   {% endif %}
   {% if permissions.slack %}{{item('/chat-interno', 'Ayuda', 'chat_en_vivo')}}{% endif %}
   {% if not user.first_login %}
-    <span class="module-pending" aria-disabled="true" title="Disponible en la fase 2">Tareas</span>
+    <a href="/?tab=tareas" title="Tareas">{{icon3d('tareas')}}<span>Tareas</span></a>
     {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
     {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
   {% endif %}
