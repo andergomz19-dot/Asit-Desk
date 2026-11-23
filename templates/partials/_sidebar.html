@@ -1,5 +1,5 @@
 {% macro item(url,label,icon) %}
-<a href="{{url}}" title="{{label}}" {% if path == url or (url != '/' and (path|default('')).startswith(url ~ '/')) %}aria-current="page"{% endif %}>{{icon3d(icon)}}<span>{{label}}</span></a>
+<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if path == url or (url != '/' and (path|default('')).startswith(url ~ '/')) %}aria-current="page"{% endif %}>{% if icon == 'tareas' %}<img class="menu-art" src="/static/nav-tareas.webp" alt="">{% else %}{{icon3d(icon)}}{% endif %}</a>
 {% endmacro %}
 <nav class="module-menu" aria-label="Navegación principal">
   {% if not user.first_login %}
@@ -7,15 +7,15 @@
   {% endif %}
   {% if permissions.slack %}{{item('/chat-interno', 'Ayuda', 'chat_en_vivo')}}{% endif %}
   {% if not user.first_login %}
-    <a href="/?tab=tareas" title="Tareas">{{icon3d('tareas')}}<span>Tareas</span></a>
+    {{item('/?tab=tareas', 'Tareas', 'tareas')}}
     {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
     {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
   {% endif %}
   <details {% if user.first_login or (path|default('')).split('/')[1] in ['proyectos','usuarios','clave','plantillas','outlook','reportes','reportar'] %}open{% endif %}>
-    <summary>Configuraciones</summary>
+    <summary title="Configuraciones" aria-label="Configuraciones"><img class="menu-art" src="/static/nav-configuracion.webp" alt=""></summary>
     <div class="settings-links">
       {% if not user.first_login %}{{item('/proyectos', 'Proyectos (clientes)', 'proyectos')}}{% endif %}
-      {% if admin %}<span class="module-pending" aria-disabled="true" title="Disponible en la fase 4">Clasificaciones</span>{% endif %}
+      {% if admin %}<span class="module-pending" role="link" tabindex="0" aria-disabled="true" aria-label="Clasificaciones · Disponible en la fase 4" title="Clasificaciones · Disponible en la fase 4">{{icon3d('plantilla')}}</span>{% endif %}
       {{item('/reportar', 'Configuración · Portal público', 'clientes')}}
       {% if admin and not user.first_login %}{{item('/usuarios', 'Usuarios', 'usuario')}}{% endif %}
       {{item('/clave', 'Cambio de contraseña', 'contrasena')}}
