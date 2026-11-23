@@ -4,14 +4,11 @@ show?.addEventListener('change', () => {
 });
 document.querySelector('[data-back]')?.addEventListener('click', () => history.back());
 const root = document.documentElement;
-function showTheme(theme) {
+document.querySelector('button[data-theme]')?.addEventListener('click', () => {
+  const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   root.dataset.theme = theme;
   root.classList.toggle('dark', theme === 'dark');
-}
-showTheme(localStorage.getItem('theme') === 'light' ? 'light' : 'dark');
-document.querySelector('button[data-theme]')?.addEventListener('click', () => {
-  showTheme(root.classList.contains('dark') ? 'light' : 'dark');
-  localStorage.setItem('theme', root.dataset.theme);
+  try { localStorage.setItem('asit_theme', theme); } catch {}
 });
 const film = document.querySelector('.login-film');
 if (film) {
