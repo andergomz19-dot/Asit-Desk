@@ -45,10 +45,13 @@ with sync_playwright() as playwright:
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             page.goto("https://desk.test" + path)
             if view == "resumen":
-                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Proyectos")
-                entry.focus()
-                expect(page.locator(".menu-tooltip")).to_have_text("Proyectos")
-                entry.blur()
+                nav = page.get_by_role("navigation", name="Navegación principal")
+                nav.locator("summary").tap()
+                entry = nav.get_by_role("link", name="Proyectos (clientes)")
+                expect(entry).to_be_visible()
+                expect(entry).to_have_attribute("href", "/proyectos")
+                nav.locator("summary").tap()
+                expect(entry).to_be_hidden()
                 grid = page.locator(".kpi-grid")
                 assert grid.locator("article").count() == 7
                 assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
