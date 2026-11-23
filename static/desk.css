@@ -122,3 +122,6 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 .chat-launch-icon { width:2rem; height:2rem; object-fit:contain; vertical-align:middle; animation:asit-chat-wave 3s ease-in-out infinite; }
 @keyframes asit-chat-wave { 50% { transform:translateY(-2px) rotate(-5deg); } }
 @media(prefers-reduced-motion:reduce) { .chat-launch-icon { animation:none; } }
+
+.issue-project { display: inline-flex; align-items: center; gap: .45rem; }
+.issue-project img { width: 2.85rem; height: 2rem; object-fit: contain; background: transparent; }
