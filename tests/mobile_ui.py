@@ -6,10 +6,17 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import expect, sync_playwright
 
 templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_autoescape())
+templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
     permissions=dict(reports=True, slack=True, manage=True), portal_widgets=True, admin=True,
-    all_issues=[], issues=[], states=["Nueva"], priorities=["Media"], stats=[],
+    all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
+                     state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba",
+                     updated=1795450000, kind="Reportes", area="SISTEMAS",
+                     client_key="pemex", project_name="Proyecto de prueba")],
+    issues=[], states=["Nueva","En atención","En espera","Escalada","Resuelta","Cerrada"],
+    priorities=["Baja","Media","Alta","Crítica"], stats=[], schedule_kinds=["Reportes"],
+    dashboard_people=[dict(id=1,name="Ana Prueba",active=1)], reopened_count=0,
     projects=[dict(id=7, name="Proyecto de prueba", client_key="pemex",
                    responsible="Ana Prueba", description="Soporte")],
     clients={"pemex": "PEMEX"},
@@ -45,13 +52,14 @@ with sync_playwright() as playwright:
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             page.goto("https://desk.test" + path)
             if view == "resumen":
-                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Proyectos")
-                entry.focus()
-                expect(page.locator(".menu-tooltip")).to_have_text("Proyectos")
-                entry.blur()
-                grid = page.locator(".kpi-grid")
-                assert grid.locator("article").count() == 7
-                assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
+                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
+                expect(entry).to_have_attribute("title", "Mis solicitudes")
+                assert page.locator("[data-home-tabs] button").count() == 6
+                assert page.locator(".activity-kpis article").count() == 7
+                page.get_by_role("tab", name="Programador").tap()
+                assert "tab=programador" in page.url
+                assert page.locator(".calendar-day").count() >= 28
+                page.get_by_role("tab", name="Panel de información").tap()
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
             for theme in ("dark", "light"):

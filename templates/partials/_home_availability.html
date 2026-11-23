@@ -1,0 +1,7 @@
+<section class="availability" data-availability>
+<div class="workspace-toolbar"><div><p class="eyebrow">Recursos</p><h2>Disponibilidad de usuarios</h2></div><div class="calendar-filters"><label>Grupo<select data-availability-project><option value="">Todos los grupos</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label><label>Técnico<select data-availability-user><option value="">Todos los técnicos</option>{% for u in dashboard_people %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select></label></div></div>
+<div class="calendar-nav"><button type="button" data-availability-prev>‹</button><strong data-availability-month></strong><button type="button" data-availability-next>›</button><button type="button" data-availability-today>Hoy</button></div>
+<p class="availability-note">Las celdas ocupadas representan solicitudes activas con actividad durante el mes. El punto verde indica una sesión reciente en el portal.</p>
+<div class="availability-scroll"><table class="availability-table"><thead data-availability-head></thead><tbody data-availability-body></tbody></table></div>
+<div hidden>{% for u in dashboard_people %}<span data-person data-id="{{u.id}}" data-name="{{u.name}}" data-active="{{1 if u.active else 0}}"></span>{% endfor %}{% for i in all_issues if i.assignee and i.state not in ['Resuelta','Cerrada'] %}<span data-load data-user="{{i.assignee}}" data-project="{{i.project}}" data-stamp="{{i.updated}}"></span>{% endfor %}</div>
+</section>

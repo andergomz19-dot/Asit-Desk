@@ -1,0 +1,122 @@
+/* ==========================================================================
+   ASIT DESK — Design System & Dual Theme Stylesheet
+   Default: Dark Theme ([data-theme="dark"]) | Optional: Light Theme ([data-theme="light"])
+   Stack: Python Jinja2 SSR + Vanilla CSS3
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #070d19;
+  --bg-topbar: #0a1222;
+  --bg-sidebar: #0a1222;
+  --bg-surface: #0d1627;
+  --bg-card: #111c30;
+  --bg-elevated: #17253f;
+  --bg-hover: rgba(59, 130, 246, 0.12);
+  --bg-table-stripe: rgba(15, 23, 42, 0.45);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.26);
+
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.18);
+
+  /* KPI Semantic Cards - Dark Tuned for High Contrast */
+  --kpi-overdue-bg: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(185, 28, 28, 0.14));
+  --kpi-overdue-border: #ef4444;
+  --kpi-overdue-text: #fecaca;
+
+  --kpi-teal-bg: linear-gradient(135deg, rgba(20, 184, 166, 0.22), rgba(15, 118, 110, 0.14));
+  --kpi-teal-border: #14b8a6;
+  --kpi-teal-text: #99f6e4;
+
+  --kpi-green-bg: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(21, 128, 61, 0.12));
+  --kpi-green-border: #22c55e;
+  --kpi-green-text: #bbf7d0;
+
+  --kpi-sky-bg: linear-gradient(135deg, rgba(56, 189, 248, 0.20), rgba(3, 105, 161, 0.12));
+  --kpi-sky-border: #38bdf8;
+  --kpi-sky-text: #bae6fd;
+
+  --kpi-amber-bg: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.12));
+  --kpi-amber-border: #f59e0b;
+  --kpi-amber-text: #fde68a;
+
+  --kpi-purple-bg: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(107, 33, 168, 0.12));
+  --kpi-purple-border: #a855f7;
+  --kpi-purple-text: #e9d5ff;
+
+  --shadow-card: 0 8px 24px rgba(2, 6, 23, 0.35);
+}
+
+[data-theme="light"] {
+  --bg-app: #f1f5f9;
+  --bg-topbar: #ffffff;
+  --bg-sidebar: #0f172a;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-elevated: #f8fafc;
+  --bg-hover: rgba(37, 99, 235, 0.08);
+  --bg-table-stripe: #f8fafc;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+
+  /* KPI Semantic Cards - Light Mode */
+  --kpi-overdue-bg: linear-gradient(135deg, #fee2e2, #fecaca);
+  --kpi-overdue-border: #ef4444;
+  --kpi-overdue-text: #991b1b;
+
+  --kpi-teal-bg: linear-gradient(135deg, #ccfbf1, #99f6e4);
+  --kpi-teal-border: #0d9488;
+  --kpi-teal-text: #115e59;
+
+  --kpi-green-bg: linear-gradient(135deg, #dcfce7, #bbf7d0);
+  --kpi-green-border: #16a34a;
+  --kpi-green-text: #14532d;
+
+  --kpi-sky-bg: linear-gradient(135deg, #e0f2fe, #bae6fd);
+  --kpi-sky-border: #0284c7;
+  --kpi-sky-text: #0c4a6e;
+
+  --kpi-amber-bg: linear-gradient(135deg, #fef3c7, #fde68a);
+  --kpi-amber-border: #d97706;
+  --kpi-amber-text: #78350f;
+
+  --kpi-purple-bg: linear-gradient(135deg, #f3e8ff, #e9d5ff);
+  --kpi-purple-border: #9333ea;
+  --kpi-purple-text: #581c87;
+
+  --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+
+:root { --bg-canvas: var(--bg-app); --bg-surface-solid: var(--bg-card); --border-color: var(--border-subtle); }
+.layout > .module-menu { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 12px; background: var(--bg-sidebar); color: #edf2ff; }
+.layout > .module-menu a, .module-menu summary, .module-pending { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 8px 10px; min-height: 44px; border-radius: 8px; }
+.module-menu a { color: #edf2ff; text-decoration: none; }
+.module-menu summary { cursor: pointer; font-weight: 650; }
+.module-menu summary::before { content: '▸'; }
+.module-menu details[open] > summary::before { content: '▾'; }
+.module-menu a:hover, .module-menu summary:hover { background: #243c60; }
+.module-menu a[aria-current] { background: #1d4ed8; color: white; }
+.module-menu .module-pending { color: #aab5c6; }
+.settings-links { border-inline-start: 1px solid #425270; padding-inline-start: 6px; }
+.module-menu .icon-3d-wrap { flex: none; }
+td, th { padding: 10px 12px; }
+th { position: sticky; top: 0; background: var(--bg-card); }
+@media(min-width:901px){.layout { grid-template-columns: 230px minmax(0,1fr); }}
+@media(max-width:900px){.layout > .module-menu {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr)); overflow:visible;} .module-menu details {grid-column:1/-1;} .settings-links {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));}}

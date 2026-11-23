@@ -715,8 +715,8 @@ def portal(db, env, append_header):
         filename = quote(file["filename"], safe="")
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
-    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,p.name AS project_name,u.name AS assigned,r.name AS reported
-                    FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
+    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
+                    FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
@@ -880,7 +880,20 @@ def portal(db, env, append_header):
                 int(selected or 0),int(selected or 0),offset)
             return page("reportes.html",**ctx,series=series,activity=activity[:100],users=users,
                         selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
-        return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),manage=permissions["manage"],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
+        dashboard_people=[]
+        reopened_count=0
+        if path=="/":
+            dashboard_people=db.rows("""SELECT DISTINCT u.id,u.name,CASE WHEN EXISTS(
+                SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) THEN 1 ELSE 0 END AS active
+                FROM users u JOIN members m ON m.uid=u.id JOIN projects p ON p.id=m.project"""+scope+
+                (" AND " if scope else " WHERE ")+"u.password<>'disabled' AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY u.name",
+                now,*args)
+            reopened={row["issue"] for row in db.rows("""SELECT DISTINCT e.issue FROM events e JOIN issues i ON i.id=e.issue
+                JOIN projects p ON p.id=i.project"""+scope+(" AND " if scope else " WHERE ")+"e.body LIKE ?",*args,"Estado: Resuelta → En atención%")}
+            reopened_count=sum(i["id"] in reopened and i["state"] not in ("Resuelta","Cerrada") for i in issues)
+        return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),
+                    dashboard_people=dashboard_people,reopened_count=reopened_count,schedule_kinds=workflow.TYPES,
+                    manage=permissions["manage"],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 
 
