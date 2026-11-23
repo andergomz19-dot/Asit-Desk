@@ -52,9 +52,9 @@ with sync_playwright() as playwright:
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             page.goto("https://desk.test" + path)
             if view == "resumen":
-                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Proyectos")
+                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
                 entry.focus()
-                expect(page.locator(".menu-tooltip")).to_have_text("Proyectos")
+                expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
                 entry.blur()
                 assert page.locator("[data-home-tabs] button").count() == 6
                 assert page.locator(".activity-kpis article").count() == 7
