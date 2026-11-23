@@ -54,6 +54,13 @@ with sync_playwright() as playwright:
             if view == "resumen":
                 entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
+                menu = entry.locator("xpath=ancestor::nav")
+                assert not menu.inner_text().strip()
+                entry.focus()
+                expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
+                expect(page.locator(".menu-tooltip")).to_be_visible()
+                entry.press("Escape")
+                expect(page.locator(".menu-tooltip")).to_be_hidden()
                 assert page.locator("[data-home-tabs] button").count() == 6
                 assert page.locator(".activity-kpis article").count() == 7
                 page.get_by_role("tab", name="Programador").tap()

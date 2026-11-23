@@ -8,7 +8,7 @@ if (menu) {
   tip.setAttribute('aria-hidden','true');
   document.body.append(tip);
   const hide = () => { tip.hidden = true; };
-  for (const link of menu.querySelectorAll('a[aria-label]')) {
+  for (const link of menu.querySelectorAll('[title][aria-label]')) {
     function show() {
       tip.textContent = link.getAttribute('aria-label');
       tip.hidden = false;
