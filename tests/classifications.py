@@ -66,7 +66,7 @@ def main():
         for elapsed, count in ((1799,0),(1800,1),(3600,1)):
             rows = desk.notifications.feed(db,2,False,True,True,assigned_at+elapsed)
             notices = [r for r in rows if r["kind"]=="reminder"]
-            assert len(notices)==count and (not count or notices[0]["stamp"]==stamp+elapsed)
+            assert len(notices)==count and (not count or notices[0]["stamp"]==assigned_at+(elapsed//1800)*1800), (elapsed, notices)
         update = dict(form,code=code,revision="1",name="NUR revisado")
         request("/clasificaciones",update,status=303)
         request("/clasificaciones",update,status=409)
