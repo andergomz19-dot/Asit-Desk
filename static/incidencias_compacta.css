@@ -70,3 +70,19 @@
 .filters-foot button{font-size:.83rem;padding:.5rem .75rem}
 @media(max-width:700px){.layout main:has(#triage){padding:.5rem}#triage{padding:.5rem}#triage-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.triage-search-field{grid-column:1/-1}.triage-summary{gap:.25rem}#triage .triage-preview-trigger{width:32px;height:32px}.filters-head,.filters-body,.filters-foot{padding:.65rem}.filters-foot button{font-size:.78rem;padding:.45rem .6rem}}
 @media(max-width:360px){#triage-controls{grid-template-columns:1fr}}
+
+/* Selección múltiple: OR dentro de cada categoría; AND entre categorías. */
+#triage #filters-modal{width:min(940px,calc(100vw - 24px))}
+#triage-controls{align-items:start}
+#triage-controls .triage-search-field{grid-column:1/-1}
+#triage-controls .filter-set{margin:0;min-width:0;padding:.35rem .5rem .5rem;border:1px solid var(--edge);border-radius:.5rem;background:var(--surface)}
+.filter-set legend{font-size:.82rem;font-weight:700;padding:0 .3rem}
+.filter-group-count:not(:empty){display:inline-block;background:var(--info-bg);color:var(--info-fg);padding:.05rem .35rem;border-radius:1rem;font-size:.72rem;margin-left:.25rem}
+.filter-set-tools{display:flex;gap:.35rem;margin-bottom:.25rem}
+.filter-set-tools button{font-size:.7rem;padding:.16rem .45rem;border-radius:.3rem}
+.filter-options{max-height:9rem;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#triage-controls .filter-option{display:flex;align-items:center;gap:.45rem;padding:.32rem .22rem;font-size:.79rem;line-height:1.25;cursor:pointer;border-radius:.25rem}
+#triage-controls .filter-option:hover,#triage-controls .filter-option:has(:checked){background:var(--hover)}
+#triage-controls .filter-option input{flex:none;appearance:auto;display:inline-block;width:1rem;height:1rem;min-height:0;margin:0;padding:0;accent-color:#2563eb}
+#triage-controls .filter-option span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){#triage-controls .filter-option{padding:.5rem .2rem}.filter-options{max-height:8rem}#triage-controls .filter-option input{width:1.1rem;height:1.1rem}}

@@ -17,12 +17,40 @@
     return row.dataset[key] || (key==='area' ? 'Sin área' : '');
   }
   const filterModal=$('#filters-modal'), filterButton=document.querySelector('#open-filters');
-  const fields=[$('#search'),...filters,$('#group')];
-  let committed=fields.map(f=>f.value);
-  function restoreFields(){fields.forEach((f,i)=>f.value=committed[i]);}
+  const filterSets=[...root.querySelectorAll('[data-filter-group]')];
+  function readFields(){
+    return {search:$('#search').value,group:$('#group').value,selected:filters.map(f=>f.checked)};
+  }
+  let committed=readFields();
+  function updateGroupCounts(){
+    for(const set of filterSets){
+      const choices=[...set.querySelectorAll('[data-filter]')], count=choices.filter(f=>f.checked).length;
+      set.querySelector('.filter-group-count').textContent=count?String(count):'';
+    }
+  }
+  function restoreFields(){
+    $('#search').value=committed.search;$('#group').value=committed.group;
+    filters.forEach((f,i)=>f.checked=committed.selected[i]);updateGroupCounts();
+  }
+  function clearFields(){
+    $('#search').value='';$('#group').value='';filters.forEach(f=>f.checked=false);updateGroupCounts();
+  }
+  for(const set of filterSets){
+    for(const [selector,checked] of [['[data-check-all]',true],['[data-check-none]',false]]){
+      set.querySelector(selector).onclick=()=>{set.querySelectorAll('[data-filter]').forEach(f=>f.checked=checked);updateGroupCounts();};
+    }
+    set.addEventListener('change',updateGroupCounts);
+  }
+  updateGroupCounts();
   function apply() {
-    const q = normalize(committed[0]), group = committed[committed.length-1];
-    const active = filters.map((f,i)=>({key:f.dataset.filter,value:committed[i+1]})).filter(f=>f.value);
+    const q = normalize(committed.search), group = committed.group;
+    const active = new Map();
+    filters.forEach((f,i)=>{
+      if(!committed.selected[i])return;
+      const key=f.dataset.filter;
+      if(!active.has(key))active.set(key,new Set());
+      active.get(key).add(f.value);
+    });
     tbody.querySelectorAll('.group-title').forEach(el => el.remove());
     const ordered = [...rows];
     if (sortKey) ordered.sort((a,b) => {
@@ -30,8 +58,7 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = active.every(f => f.key==='asunto'
-        ? normalize(row.dataset.asunto).includes(normalize(f.value)) : row.dataset[f.key]===f.value);
+      const match = [...active].every(([key,values])=>values.has(row.dataset[key]??''));
       const hit = match && ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q));
       row.hidden = !hit;
       return hit;
@@ -51,7 +78,7 @@
     }
     $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
     $('#empty').hidden=!!visible.length;
-    const count=committed.filter(v=>v.trim()).length;
+    const count=committed.selected.filter(Boolean).length+Number(!!q)+Number(!!group);
     $('#reset').hidden=!count;
     filterButton.querySelector('#filter-count').hidden=!count;
     filterButton.querySelector('#filter-count').textContent=String(count);
@@ -70,11 +97,11 @@
   filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
   filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
   $('#filters-form').addEventListener('submit',e=>{
-    e.preventDefault();committed=fields.map(f=>f.value);filterModal.close();apply();
+    e.preventDefault();committed=readFields();filterModal.close();apply();
   });
   $('#erase').onclick=()=>{$('#search').value='';$('#search').focus();};
-  $('#modal-reset').onclick=()=>fields.forEach(f=>f.value='');
-  $('#reset').onclick=()=>{committed=fields.map(()=>'');restoreFields();apply();};
+  $('#modal-reset').onclick=clearFields;
+  $('#reset').onclick=()=>{clearFields();committed=readFields();apply();};
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
     direction=sortKey===btn.dataset.sort?-direction:1;
     sortKey=btn.dataset.sort;

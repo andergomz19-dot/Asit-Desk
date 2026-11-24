@@ -72,6 +72,12 @@ def serve(route):
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
                   directory=dict(users={},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado")),
                   presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True)
+        if urlsplit(route.request.url).query=="multi=1":
+            first=context["all_issues"][0]
+            extra=[dict(first,id=10,folio="#PEXINS-00010",title="Soporte CAT",area="CAT",state="En atención",priority="Media"),
+                   dict(first,id=11,folio="#PEXINS-00011",title="Soporte redes",area="REDES",state="Nueva",priority="Alta"),
+                   dict(first,id=12,folio="#PEXINS-00012",title="Cierre CAT",area="CAT",state="Cerrada",priority="Alta")]
+            data.update(issues=[first,*extra],visible_ids={9,10,11,12})
         route.fulfill(body=templates.get_template("incidencias.html").render(**data),content_type="text/html")
     elif path=="/incidencias/9/quick-update":
         assert route.request.post_data_json==dict(campo="area",valor="CAT",version=1795450000)
@@ -185,8 +191,8 @@ with sync_playwright() as playwright:
         expect(page.locator("#filters-modal")).to_be_hidden()
         page.locator("#open-filters").tap()
         expect(page.locator("#filters-modal")).to_be_visible()
-        expect(page.locator('[data-filter=area]')).to_be_visible()
-        page.locator('[data-filter=area]').select_option("CAT")
+        expect(page.locator('[data-filter=area][value="CAT"]')).to_be_visible()
+        page.locator('[data-filter=area][value="CAT"]').check()
         expect(page.locator("#count")).to_have_text("Mostrando 1 de 1 incidencias")
         page.locator("#cancel-filters").tap()
         expect(page.locator("#filters-modal")).to_be_hidden()
@@ -204,14 +210,14 @@ with sync_playwright() as playwright:
         expect(row).to_have_attribute("data-area","CAT")
         expect(row.locator("[data-cell=responsable]")).to_have_text("Sin asignar")
         page.locator("#open-filters").tap()
-        page.locator('[data-filter=area]').select_option("SISTEMAS")
+        page.locator('[data-filter=area][value="SISTEMAS"]').check()
         page.locator("#apply-filters").tap()
         expect(page.locator("#filters-modal")).to_be_hidden()
         expect(page.locator("#filter-count")).to_have_text("1")
         expect(page.locator("#count")).to_have_text("Mostrando 0 de 1 incidencias")
         page.get_by_role("button",name="Limpiar filtros").tap()
         page.locator("#open-filters").tap()
-        expect(page.locator('[data-filter=area]')).to_have_value("")
+        expect(page.locator('[data-filter=area]:checked')).to_have_count(0)
         page.locator("#group").select_option("area")
         page.locator("#apply-filters").tap()
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
@@ -323,6 +329,27 @@ with sync_playwright() as playwright:
         desktop.locator("#filters-modal").screenshot(path=f"screenshots/{engine}-filtros-modal.png",animations="disabled",timeout=60000)
         desktop.keyboard.press("Escape")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
+        desktop.goto("https://desk.test/incidencias?multi=1",wait_until="domcontentloaded")
+        desktop.locator("#open-filters").click()
+        desktop.locator('[data-filter=area][value="SISTEMAS"]').check()
+        desktop.locator('[data-filter=area][value="CAT"]').check()
+        desktop.locator('[data-filter=estatus][value="Nueva"]').check()
+        desktop.locator('[data-filter=estatus][value="En atención"]').check()
+        desktop.locator("#apply-filters").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 2 de 4 incidencias")
+        expect(desktop.locator("tr[data-id]:visible")).to_have_count(2)
+        expect(desktop.locator("#filter-count")).to_have_text("4")
+        desktop.locator("#open-filters").click()
+        expect(desktop.locator('[data-filter=area]:checked')).to_have_count(2)
+        desktop.locator('[data-filter=prioridad][value="Alta"]').check()
+        desktop.locator("#apply-filters").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        desktop.locator("#open-filters").click()
+        desktop.locator('[data-filter-group=area] [data-check-none]').click()
+        desktop.locator("#cancel-filters").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        desktop.locator("#reset").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 4 de 4 incidencias")
         desktop.close()
         browser.close()
 
