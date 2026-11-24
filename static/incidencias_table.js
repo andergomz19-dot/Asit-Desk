@@ -10,15 +10,19 @@
   const labels = {area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad',kind:'Clasificación'};
   const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
   const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-  let sortKey = '', direction = 1, editor = null, timer;
+  let sortKey = '', direction = 1, editor = null;
   function label(row,key) {
     if(key==='kind')return data.kind_names?.[row.dataset.kind]||row.dataset.kind||'Clasificar';
     if (key==='responsable') return data.names[row.dataset.responsable] || 'Sin asignar';
     return row.dataset[key] || (key==='area' ? 'Sin área' : '');
   }
+  const filterModal=$('#filters-modal'), filterButton=document.querySelector('#open-filters');
+  const fields=[$('#search'),...filters,$('#group')];
+  let committed=fields.map(f=>f.value);
+  function restoreFields(){fields.forEach((f,i)=>f.value=committed[i]);}
   function apply() {
-    const q = normalize($('#search').value), group = $('#group').value;
-    const active = filters.filter(f => f.value);
+    const q = normalize(committed[0]), group = committed[committed.length-1];
+    const active = filters.map((f,i)=>({key:f.dataset.filter,value:committed[i+1]})).filter(f=>f.value);
     tbody.querySelectorAll('.group-title').forEach(el => el.remove());
     const ordered = [...rows];
     if (sortKey) ordered.sort((a,b) => {
@@ -26,8 +30,8 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = active.every(f => f.dataset.filter==='asunto'
-        ? normalize(row.dataset.asunto).includes(normalize(f.value)) : row.dataset[f.dataset.filter]===f.value);
+      const match = active.every(f => f.key==='asunto'
+        ? normalize(row.dataset.asunto).includes(normalize(f.value)) : row.dataset[f.key]===f.value);
       const hit = match && ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q));
       row.hidden = !hit;
       return hit;
@@ -47,13 +51,30 @@
     }
     $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
     $('#empty').hidden=!!visible.length;
-    $('#reset').hidden=!(active.length || q || group);
+    const count=committed.filter(v=>v.trim()).length;
+    $('#reset').hidden=!count;
+    filterButton.querySelector('#filter-count').hidden=!count;
+    filterButton.querySelector('#filter-count').textContent=String(count);
+    filterButton.setAttribute('aria-label',count?'Filtros ('+count+' activos)':'Filtros');
+    root.dispatchEvent(new Event('triage:filtered'));
   }
-  $('#search').oninput=()=>{ clearTimeout(timer); timer=setTimeout(apply,150); };
-  $('#erase').onclick=()=>{ $('#search').value=''; apply(); $('#search').focus(); };
-  filters.forEach(f=>f.addEventListener(f.tagName==='INPUT'?'input':'change',apply));
-  $('#group').onchange=apply;
-  $('#reset').onclick=()=>{ [...filters,$('#search'),$('#group')].forEach(f=>f.value=''); apply(); };
+  filterButton.onclick=()=>{
+    restoreFields();
+    root.dispatchEvent(new Event('triage:filtered'));
+    filterModal.showModal();filterButton.setAttribute('aria-expanded','true');
+    $('#search').focus();
+  };
+  function dismissFilters(){restoreFields();filterModal.close();}
+  $('#close-filters').onclick=dismissFilters;
+  $('#cancel-filters').onclick=dismissFilters;
+  filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
+  filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
+  $('#filters-form').addEventListener('submit',e=>{
+    e.preventDefault();committed=fields.map(f=>f.value);filterModal.close();apply();
+  });
+  $('#erase').onclick=()=>{$('#search').value='';$('#search').focus();};
+  $('#modal-reset').onclick=()=>fields.forEach(f=>f.value='');
+  $('#reset').onclick=()=>{committed=fields.map(()=>'');restoreFields();apply();};
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
     direction=sortKey===btn.dataset.sort?-direction:1;
     sortKey=btn.dataset.sort;
