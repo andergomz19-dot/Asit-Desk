@@ -2,7 +2,8 @@
 'use strict';
 const root=document.querySelector('#iam'); if(!root)return;
 const $=s=>root.querySelector(s), all=s=>[...root.querySelectorAll(s)];
-let state=JSON.parse($('#iam-data').textContent), target=null, mode='edit', busy=false, relogin=false, sort='name', direction=1, toastTimer;
+let refreshGeneration=0;
+let state=JSON.parse($('#iam-data').textContent), target=null, mode='edit', busy=false, relogin=false, sort='name', direction=1, toastTimer, wasGlobal=false, explicitProjects=[];
 const csrf=$('#iam-csrf').value, drawer=$('#iam-drawer'), pwd=$('#iam-password'), cred=$('#iam-credentials'), form=$('#iam-user-form'), pf=$('#iam-password-form');
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const cmp=new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
@@ -29,10 +30,12 @@ function apply(){
  $('#iam-count').textContent=n+' de '+state.users.length+' usuarios';$('#iam-empty').hidden=n>0;
 }
 async function refresh(){
+ const generation=++refreshGeneration;
  const r=await fetch('/usuarios?tab=usuarios',{cache:'no-store',credentials:'same-origin'});
  if(!r.ok||r.redirected)throw new Error('No se pudo actualizar el directorio. Vuelve a iniciar sesión si es necesario.');
  const doc=new DOMParser().parseFromString(await r.text(),'text/html'), data=doc.querySelector('#iam-data');
  if(!data)throw new Error('No se pudo actualizar el directorio.');
+ if(generation!==refreshGeneration)return;
  state=JSON.parse(data.textContent);
  for(const id of ['iam-rows','iam-kpis'])$( '#'+id).replaceChildren(...doc.querySelector('#'+id).childNodes);
  for(const id of ['iam-filter-dept','iam-filter-role','iam-filter-client']){
@@ -64,14 +67,16 @@ for(const f of [form,pf]){
 }
 function resetPasswords(f){for(const k of ['password','password_confirm']){f.elements[k].value='';f.elements[k].type='password';}f.querySelector('[data-reveal]').textContent='Mostrar contraseñas';strength(f);passwordMode(f);}
 function projects(selected){
- const host=$('#iam-projects');host.replaceChildren();
+ const host=$('#iam-projects');host.replaceChildren();wasGlobal=false;explicitProjects=[...selected];
  for(const p of state.projects){const label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.value=p.id;input.checked=selected.includes(p.id);span.textContent=p.name;label.append(input,span);host.append(label);}
  globalAccess();
 }
 function globalAccess(){
  const admin=form.elements.rol.value==='Administrador';
  $('#iam-global').textContent=admin?'Acceso global por rol. No requiere asignaciones individuales.':'Selecciona los proyectos a los que tendrá acceso.';
- for(const x of all('#iam-projects input'))x.disabled=admin;
+ if(admin&&!wasGlobal)explicitProjects=all('#iam-projects input:checked').map(x=>Number(x.value));
+ for(const x of all('#iam-projects input')){if(admin)x.checked=true;else if(wasGlobal)x.checked=explicitProjects.includes(Number(x.value));x.disabled=admin;}
+ wasGlobal=admin;
  $('#iam-select-all').disabled=$('#iam-clear-all').disabled=admin;
 }
 function departments(id){
@@ -101,8 +106,8 @@ function showCredentials(result){
 function closeCredentials(){cred.close();$('#iam-secret').textContent='';$('#iam-copy-status').textContent='';if(relogin)location.assign('/login');relogin=false;}
 $('#iam-cred-close').onclick=closeCredentials;cred.addEventListener('cancel',e=>{e.preventDefault();closeCredentials();});
 $('#iam-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#iam-secret').textContent);$('#iam-copy-status').textContent='Credenciales copiadas.';}catch{const selection=getSelection();const range=document.createRange();range.selectNodeContents($('#iam-secret'));selection.removeAllRanges();selection.addRange(range);$('#iam-copy-status').textContent='Seleccionadas. Copia con Ctrl+C o Cmd+C.';}};
-function saving(f,on){busy=on;f.querySelector('[type=submit]').disabled=on;f.setAttribute('aria-busy',String(on));}
-function checkedProjects(){return all('#iam-projects input:checked').map(e=>Number(e.value));}
+function saving(f,on){if(on)refreshGeneration++;busy=on;f.querySelector('[type=submit]').disabled=on;f.setAttribute('aria-busy',String(on));}
+function checkedProjects(){return wasGlobal?explicitProjects:all('#iam-projects input:checked').map(e=>Number(e.value));}
 form.addEventListener('submit',async e=>{
  e.preventDefault();if(busy)return;saving(form,true);const error=form.querySelector('.iam-error');error.textContent='';
  try{

@@ -29,6 +29,12 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path == "/usuarios":
+        data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
+                  departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
+                  roles={"Administrador":"Administrador","Usuario":"Usuario"},permissions={"manage":"Gestionar incidencias"},
+                  actor=1,kpis=dict(active=1,online=1,temporary=0,inactive=0,departments=1,clients=1))
+        route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
                   directory=dict(users={},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado")),
@@ -133,6 +139,20 @@ with sync_playwright() as playwright:
         page.get_by_role("button",name="Limpiar filtros").tap()
         page.locator("#group").select_option("area")
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto("https://desk.test/usuarios")
+        expect(page.locator("#iam-rows tr")).to_have_count(1)
+        page.locator("#iam-search").fill("no existe")
+        expect(page.locator("#iam-empty")).to_be_visible()
+        page.locator("#iam-reset").tap()
+        page.locator("#iam-new").tap()
+        expect(page.locator("#iam-drawer")).to_be_visible()
+        page.locator("#iam-drawer [data-close]").first.tap()
+        page.locator('[data-action="password"]').tap()
+        expect(page.locator("#iam-password")).to_be_visible()
+        page.locator('#iam-password [name="modo_password"][value="manual"]').check()
+        expect(page.locator("#iam-password [data-manual]")).to_be_visible()
+        page.locator("#iam-password [data-close]").first.tap()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser.close()
 

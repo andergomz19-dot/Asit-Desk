@@ -89,7 +89,8 @@ def public_state(db,uid,now):
         FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.password<>'disabled'
         ORDER BY u.name,u.id"""):
         p=dict(r)
-        p.update(status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
+        p.update(department_tone=COLORS.index(r["department_color"]) if r["department_color"] in COLORS else 0,
+            status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
             projects=assigned.get(r["id"],[]),overrides=overrides.get(r["id"],{}),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
         people.append(p)

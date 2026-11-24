@@ -371,7 +371,7 @@ def portal(db, env, append_header):
             return page("login.html", **ctx)
         rfc = form.get("rfc","").strip().upper()
         row = db.one("SELECT * FROM users WHERE rfc=?" + (" FOR UPDATE" if PG else ""), rfc)
-        valid=iam.verify_password(row["password"],form.get("password","")) if row and row["active"] else False
+        valid=iam.verify_password(row["password"] if row and row["active"] and row["password"]!="disabled" else "unknown-account:"+("0"*64),form.get("password",""))
         if not row or not row["active"] or row["password"]=="disabled" or row["locked_until"] > now or not valid:
             if row and row["active"] and row["password"]!="disabled" and row["locked_until"] <= now:
                 failures = row["failures"] + 1
@@ -766,7 +766,7 @@ def portal(db, env, append_header):
         item = db.one(issue_query+" WHERE i.id=?",iid)
         if not item or item["project"] not in allowed:
             raise Notice("Incidencia no disponible.",404)
-        team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? ORDER BY u.name", item["project"])
+        team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? AND ((u.active=1 AND u.password<>'disabled') OR u.id=?) ORDER BY u.name", item["project"],item["assignee"])
         manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
@@ -872,7 +872,7 @@ def portal(db, env, append_header):
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
-                WHERE m.project=? AND u.role='Agente' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
+                WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
         return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
