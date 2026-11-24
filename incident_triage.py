@@ -26,7 +26,7 @@ def presence(db, now):
 def directory(db, uid, admin, now):
     scope = "" if admin else " AND m.project IN (SELECT project FROM members WHERE uid=?)"
     rows = db.rows("""SELECT u.id,u.name,u.department,m.project FROM members m JOIN users u
-                      ON u.id=m.uid WHERE u.password<>'disabled'""" + scope + " ORDER BY u.name,u.id",
+                      ON u.id=m.uid WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
     areas = {a.casefold():a for a in AREAS}

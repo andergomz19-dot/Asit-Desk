@@ -4,6 +4,7 @@ import hmac
 import incident_triage as triage
 import classification_catalog
 import closure_catalog
+import iam
 import manual_catalog
 import manuals
 import operations
@@ -145,6 +146,7 @@ def initialize():
         triage.install(db)
         classification_catalog.install(db)
         closure_catalog.install(db)
+        iam.install(db,PG,ident,ROLES,PRIORITIES)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -265,13 +267,18 @@ def portal(db, env, append_header):
         return csrf
 
     user = db.one("SELECT * FROM users WHERE id=?", session["uid"]) if session and session["uid"] else None
+    if user and (not user["active"] or user["password"]=="disabled"):
+        db.run("DELETE FROM sessions WHERE uid=?",user["id"])
+        user=None
+        session=None
     env["desk.actor"] = user["id"] if user else None
     form, files = {}, []
-    if method == "POST":
+    iam_api=path.startswith("/api/admin/")
+    if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (2048 if path == "/api/presence/heartbeat" else 8192):
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))
@@ -364,9 +371,9 @@ def portal(db, env, append_header):
             return page("login.html", **ctx)
         rfc = form.get("rfc","").strip().upper()
         row = db.one("SELECT * FROM users WHERE rfc=?" + (" FOR UPDATE" if PG else ""), rfc)
-        candidate = password_hash(form.get("password",""), row["password"].split(":")[0] if row else None)
-        if not row or row["locked_until"] > now or not hmac.compare_digest(row["password"], candidate):
-            if row and row["locked_until"] <= now:
+        valid=iam.verify_password(row["password"],form.get("password","")) if row and row["active"] else False
+        if not row or not row["active"] or row["password"]=="disabled" or row["locked_until"] > now or not valid:
+            if row and row["active"] and row["password"]!="disabled" and row["locked_until"] <= now:
                 failures = row["failures"] + 1
                 db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?", failures % 6, now+600 if failures>=6 else 0, row["id"])
             return page("login.html", **ctx, error="Acceso no disponible. Revisa tus datos o inténtalo más tarde.")
@@ -375,6 +382,8 @@ def portal(db, env, append_header):
         new_session(row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
+        if iam_api:
+            raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], user["role"] == ROLES[0]
     if path == "/salir" and method == "POST":
@@ -385,16 +394,20 @@ def portal(db, env, append_header):
             return page("clave.html", **ctx)
         new = form.get("password","")
         old = form.get("current","")
-        if not hmac.compare_digest(password_hash(old, user["password"].split(":")[0]), user["password"]):
+        if not iam.verify_password(user["password"],old):
             raise Notice("La contraseña actual es incorrecta.")
         if len(new)<12 or len(new)>256 or new != form.get("confirm") or new == old:
             raise Notice("Escribe la misma contraseña nueva en ambos campos. Usa entre 12 y 256 caracteres.")
-        db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", password_hash(new), uid)
+        db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", iam.hash_password(new), uid)
         db.run("DELETE FROM sessions WHERE uid=?", uid)
         new_session(uid)
         return redirect("/")
     if user["first_login"]:
+        if iam_api:
+            raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
+    if iam_api:
+        return iam.api(db,env,path,method,form,user,now,PG,Notice)
     defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":user["role"] in ROLES[:3]}
     permissions={**defaults,**operations.overrides(db,uid)}
     ctx["permissions"]=permissions
@@ -482,7 +495,7 @@ def portal(db, env, append_header):
             (SELECT COUNT(*) FROM staff_messages sm WHERE sm.sender=u.id AND sm.recipient=?
              AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
             EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
-            ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled'
+            ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
             AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
             ORDER BY u.name,u.id""",now,uid,uid,uid)
         live = triage.presence(db,now)
@@ -555,7 +568,7 @@ def portal(db, env, append_header):
     projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
-    staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' ORDER BY name") if admin else []
+    staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if admin else []
     if path == "/clasificaciones/cierre":
         if not admin:
             raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
@@ -668,62 +681,14 @@ def portal(db, env, append_header):
             raise Notice("Manual no disponible.",404)
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
-    if profile_route:
+    if profile_route or path in ("/usuarios","/configuraciones/usuarios"):
         if not admin:
-            raise Notice("Solo administración puede editar usuarios.",403)
-        target=int(profile_route[1])
-        if method=="POST" and PG:
-            db.one("SELECT pg_advisory_xact_lock(71833423)")
-        profile=db.one("SELECT id,rfc,name,department,role FROM users WHERE id=? AND password<>'disabled'",target)
-        if not profile:
-            raise Notice("Usuario no disponible.",404)
-        catalog=db.rows("""SELECT p.id,p.name,a.project AS archived,m.uid AS member FROM projects p
-            LEFT JOIN archived_projects a ON a.project=p.id LEFT JOIN members m ON m.project=p.id AND m.uid=?
-            WHERE a.project IS NULL OR m.uid IS NOT NULL ORDER BY p.name""",target)
-        selected={p["id"] for p in catalog if p["member"] is not None}
-        revision=digest(repr(([profile[k] for k in ("id","name","rfc","role","department")],sorted(selected),operations.overrides(db,target))))
-        if method=="GET":
-            return page("usuario.html",**ctx,choices=operations.PERMISSIONS,overrides=operations.overrides(db,target),profile=profile,catalog=catalog,selected=selected,revision=revision,
-                        saved=parse_qs(env.get("QUERY_STRING","")).get("guardado")==["1"])
-        if form.get("revision")!=revision:
-            raise Notice("La ficha cambió. Vuelve a abrirla para editar la versión actual.",409)
-        role=choice(form,"role",ROLES)
-        if profile["role"]==ROLES[0] and role!=ROLES[0] and not db.one("SELECT id FROM users WHERE role=? AND id<>?",ROLES[0],target):
-            raise Notice("Debe quedar al menos un administrador.")
-        rfc=value(form,"rfc").upper()
-        if not RFC.fullmatch(rfc) or db.one("SELECT id FROM users WHERE rfc=? AND id<>?",rfc,target):
-            raise Notice("Revisa el RFC. Debe ser válido y único.")
-        wanted=selected_projects(form,catalog)
-        db.run("UPDATE users SET name=?,rfc=?,role=?,department=? WHERE id=?",value(form,"name"),rfc,role,value(form,"department"),target)
-        for pid in selected-wanted:
-            db.run("DELETE FROM members WHERE uid=? AND project=?",target,pid)
-        for pid in wanted-selected:
-            db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",pid,target)
-        for permission in operations.PERMISSIONS:
-            setting=form.get("perm_"+permission,"inherit")
-            if setting=="inherit":
-                db.run("DELETE FROM user_permissions WHERE uid=? AND permission=?",target,permission)
-            elif setting in ("0","1"):
-                db.run("""INSERT INTO user_permissions VALUES(?,?,?) ON CONFLICT(uid,permission)
-                    DO UPDATE SET enabled=excluded.enabled""",target,permission,int(setting))
-            else:
-                raise Notice("Permiso inválido.")
-        return redirect(path+"?guardado=1" if role==ROLES[0] or uid!=target else "/")
-    if path == "/usuarios" and admin:
-        if method == "GET":
-            return page("usuarios.html", **ctx, staff=staff)
-        rfc = value(form,"rfc").upper()
-        role = choice(form,"role",ROLES)
-        if not RFC.fullmatch(rfc):
-            raise Notice("Revisa el formato del RFC.")
-        temporary = secrets.token_urlsafe(18)
-        wanted=selected_projects(form,projects)
-        result = db.one("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,?,?,1) ON CONFLICT(rfc) DO NOTHING RETURNING id", rfc,value(form,"name"),value(form,"department"),role,password_hash(temporary))
-        if not result:
-            raise Notice("Ese RFC ya está registrado.")
-        for pid in wanted:
-            db.run("INSERT INTO members VALUES(?,?)",pid,result["id"])
-        return page("temporal.html", **ctx, temporary=temporary)
+            raise Notice("Solo administración puede gestionar usuarios.",403)
+        if method!="GET":
+            raise Notice("Usa el nuevo directorio para gestionar accesos.",405)
+        if profile_route:
+            return redirect("/usuarios?tab=usuarios&editar="+profile_route[1])
+        return page("usuarios.html",**ctx,iam=iam.public_state(db,uid,now))
     if path == "/proyectos":
         if method == "POST":
             if not admin:
@@ -981,7 +946,7 @@ def portal(db, env, append_header):
             dashboard_people=db.rows("""SELECT DISTINCT u.id,u.name,CASE WHEN EXISTS(
                 SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) THEN 1 ELSE 0 END AS active
                 FROM users u JOIN members m ON m.uid=u.id JOIN projects p ON p.id=m.project"""+scope+
-                (" AND " if scope else " WHERE ")+"u.password<>'disabled' AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY u.name",
+                (" AND " if scope else " WHERE ")+"u.password<>'disabled' AND u.active=1 AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY u.name",
                 now,*args)
             reopened={row["issue"] for row in db.rows("""SELECT DISTINCT e.issue FROM events e JOIN issues i ON i.id=e.issue
                 JOIN projects p ON p.id=i.project"""+scope+(" AND " if scope else " WHERE ")+"e.body LIKE ?",*args,"Estado: Resuelta → En atención%")}
@@ -1012,7 +977,7 @@ def application(env, start_response):
             code, extra, body = portal(db,env,headers.append)
             actor=env.get("desk.actor")
             method=env["REQUEST_METHOD"]
-            if actor and path!="/api/presence/heartbeat" and ((method=="POST" and code in (200,303) and (path!="/login" or code==303))
+            if actor and path!="/api/presence/heartbeat" and ((method in ("POST","PUT","PATCH","DELETE") and code in (200,303) and (path!="/login" or code==303))
                           or (method=="GET" and code==200 and (path.endswith("/descargar") or path=="/reportes/excel"))):
                 action=env.get("desk.action") or ("Descarga" if method=="GET" else {
                     "/login":"Inicio de sesión","/salir":"Cierre de sesión",
