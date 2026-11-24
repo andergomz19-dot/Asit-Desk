@@ -2,7 +2,7 @@ def install(db):
     db.run("""CREATE TABLE IF NOT EXISTS notification_cursor(
         uid INTEGER PRIMARY KEY REFERENCES users, seen_at BIGINT NOT NULL)""")
 
-def feed(db, uid, admin, manage, direct, since):
+def feed(db, uid, admin, manage, direct, now):
     access = "" if admin else " AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"
     scope_args = () if admin else (uid,)
     return db.rows("""SELECT * FROM (
@@ -21,6 +21,14 @@ def feed(db, uid, admin, manage, direct, since):
         FROM issue_chat c JOIN issues i ON i.id=c.issue LEFT JOIN issue_folios f ON f.issue=i.id
         WHERE ((?=1 AND i.assignee=? AND c.speaker LIKE ?) OR
                (i.reporter=? AND c.speaker NOT LIKE ?))""" + access + """
+        UNION ALL
+        SELECT i.id,i.updated+((?-i.updated)/(c.minutes*60))*(c.minutes*60),
+               'reminder',i.id,COALESCE(f.folio,i.title)
+        FROM issues i JOIN issue_class ic ON ic.issue=i.id JOIN classification_catalog c ON c.code=ic.kind
+        LEFT JOIN issue_folios f ON f.issue=i.id
+        WHERE i.assignee=? AND i.state NOT IN ('Resuelta','Cerrada') AND c.archived=0
+        AND c.minutes>0 AND i.updated+c.minutes*60<=?
+        AND (c.project IS NULL OR c.project=i.project)""" + access + """
         ) entries ORDER BY stamp DESC,id DESC LIMIT 51""",
         uid,int(direct),uid,uid,uid,int(manage),*scope_args,
-        int(manage),uid,"Solicitante%",uid,"Solicitante%",*scope_args)
+        int(manage),uid,"Solicitante%",uid,"Solicitante%",*scope_args,now,uid,now,*scope_args)

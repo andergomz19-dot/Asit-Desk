@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block content %}
+<p class="eyebrow">Configuraciones</p><h1>Clasificaciones</h1>
+{% if editing %}
+<section class="card narrow"><h2>{{ 'Modificar clasificación' if record else 'Nueva clasificación' }}</h2>
+<form method="post">{{ token() }}
+{% if record %}<input type="hidden" name="code" value="{{ record.code }}"><input type="hidden" name="revision" value="{{ record.revision }}">{% endif %}
+<label>Cliente<select required name="project"><option value="">Selecciona un proyecto</option>{% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if p.id == record.project }}>{{ p.name }}</option>{% endfor %}</select></label>
+<label>Nombre de la clasificación<input required maxlength="120" name="name" value="{{ record.name }}"></label>
+<label>Descripción<textarea required name="description" maxlength="4000">{{ record.description }}</textarea></label>
+<label>Prioridad predeterminada<select name="priority">{% for p in priorities %}<option {{ 'selected' if p == (record.priority or 'Media') }}>{{ p }}</option>{% endfor %}</select></label>
+<fieldset><legend>Tiempo de respuesta</legend><label>Cantidad<input required type="number" name="duration" min="1" max="999999" value="{{ record.duration or '' }}"></label><label>Unidad<select name="unit">{% for u in units %}<option {{ 'selected' if u == record.unit }}>{{ u }}</option>{% endfor %}</select></label></fieldset>
+<fieldset><legend>Áreas involucradas · selecciona al menos una</legend>{% for a in areas %}<label><input type="checkbox" name="area_{{ a }}" {{ 'checked' if a in record.areas }}>{{ a }}</label>{% endfor %}</fieldset>
+<fieldset><legend>Personas involucradas · selecciona al menos una</legend>{% for u in staff %}<label><input type="checkbox" name="person_{{ u.id }}" {{ 'checked' if u.id in record.people }}>{{ u.name }}</label>{% endfor %}</fieldset>
+<label>Alertas al responsable<select name="minutes">{% for m,label in intervals.items() %}<option value="{{ m }}" {{ 'selected' if m == record.minutes }}>{{ label }}</option>{% endfor %}</select></label>
+<button class="primary">Guardar clasificación</button> <a href="/clasificaciones">Cancelar</a>
+</form></section>
+{% else %}
+<div class="heading"><form class="filters" method="get"><label>Buscar por nombre, área o cliente<input name="q" value="{{ query }}"></label><button>Buscar</button></form><a class="primary" href="?nueva=1">Nueva clasificación</a></div>
+{% for area,items in groups.items() %}<section class="card"><h2>{{ area }}</h2>{% for c in items %}<article class="row"><strong>{{ c.name }}</strong><p>{{ c.client or 'Todos los clientes' }}{% if c.duration %} · {{ c.priority }} · {{ c.duration }} {{ c.unit }}{% endif %}</p>
+<a href="?editar={{ c.code|urlencode }}">Modificar</a>
+<details><summary>Eliminar</summary><form method="post">{{ token() }}<input type="hidden" name="action" value="archive"><input type="hidden" name="code" value="{{ c.code }}"><input type="hidden" name="revision" value="{{ c.revision }}"><label><input type="checkbox" name="confirm" value="yes" required>Retirar de nuevas asignaciones y conservar el historial</label><button>Confirmar eliminación</button></form></details></article>{% endfor %}</section>{% else %}<p>No hay clasificaciones que coincidan.</p>{% endfor %}
+{% endif %}{% endblock %}

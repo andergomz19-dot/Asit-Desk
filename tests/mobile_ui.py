@@ -29,6 +29,14 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path == "/incidencias":
+        data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
+                  directory=dict(users={},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado")),
+                  presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True)
+        route.fulfill(body=templates.get_template("incidencias.html").render(**data),content_type="text/html")
+    elif path=="/incidencias/9/quick-update":
+        assert route.request.post_data_json==dict(campo="area",valor="CAT",version=1795450000)
+        route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
     elif path in ("/chat-interno", "/chat-interno/2"):
         peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=True, unread=3)
         templates.filters.update(fecha=str, chat_emojis=str)
@@ -111,5 +119,20 @@ with sync_playwright() as playwright:
         assert page.evaluate("window.sent[2]") == "9"
         widget.locator("[data-floating-toggle]").tap()
         assert widget.is_hidden()
+        page.goto("https://desk.test/incidencias")
+        row=page.locator("tr[data-id]")
+        expect(page.locator("th")).to_have_count(7)
+        row.locator("[data-cell=area]").tap()
+        page.get_by_role("button",name="CAT",exact=True).tap()
+        expect(row).to_have_attribute("data-area","SISTEMAS")
+        page.get_by_role("button",name="Guardar ➔").tap()
+        expect(row).to_have_attribute("data-area","CAT")
+        expect(row.locator("[data-cell=responsable]")).to_have_text("Sin asignar")
+        page.locator('[data-filter=area]').select_option("SISTEMAS")
+        expect(page.locator("#count")).to_have_text("Mostrando 0 de 1 incidencias")
+        page.get_by_role("button",name="Limpiar filtros").tap()
+        page.locator("#group").select_option("area")
+        expect(page.locator(".group-title")).to_have_text("CAT (1)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser.close()
 

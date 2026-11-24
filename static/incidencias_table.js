@@ -1,0 +1,184 @@
+(() => {
+  'use strict';
+  const root = document.querySelector('#triage');
+  if (!root) return;
+  const $ = q => root.querySelector(q);
+  const data = JSON.parse($('#triage-data').textContent);
+  const tbody = $('tbody'), rows = [...tbody.querySelectorAll('tr[data-id]')];
+  const filters = [...root.querySelectorAll('[data-filter]')];
+  const dialog = $('#chooser'), save = $('#save'), feedback = $('#feedback');
+  const labels = {area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad'};
+  const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
+  const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  let sortKey = '', direction = 1, editor = null, timer;
+  function label(row,key) {
+    if (key==='responsable') return data.names[row.dataset.responsable] || 'Sin asignar';
+    return row.dataset[key] || (key==='area' ? 'Sin área' : '');
+  }
+  function apply() {
+    const q = normalize($('#search').value), group = $('#group').value;
+    const active = filters.filter(f => f.value);
+    tbody.querySelectorAll('.group-title').forEach(el => el.remove());
+    const ordered = [...rows];
+    if (sortKey) ordered.sort((a,b) => {
+      if (sortKey==='prioridad') return direction*(a.dataset.priorityWeight-b.dataset.priorityWeight);
+      return direction*compare(label(a,sortKey),label(b,sortKey));
+    });
+    const visible = ordered.filter(row => {
+      const match = active.every(f => f.dataset.filter==='asunto'
+        ? normalize(row.dataset.asunto).includes(normalize(f.value)) : row.dataset[f.dataset.filter]===f.value);
+      const hit = match && ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q));
+      row.hidden = !hit;
+      return hit;
+    });
+    const groups = new Map();
+    for (const row of visible) {
+      const name = group ? label(row,group) : '';
+      if (!groups.has(name)) groups.set(name,[]);
+      groups.get(name).push(row);
+    }
+    for (const [name,members] of groups) {
+      if (group) {
+        const header = tbody.insertRow(); header.className='group-title';
+        const cell = header.insertCell(); cell.colSpan=7; cell.textContent=name+' ('+members.length+')';
+      }
+      tbody.append(...members);
+    }
+    $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
+    $('#empty').hidden=!!visible.length;
+    $('#reset').hidden=!(active.length || q || group);
+  }
+  $('#search').oninput=()=>{ clearTimeout(timer); timer=setTimeout(apply,150); };
+  $('#erase').onclick=()=>{ $('#search').value=''; apply(); $('#search').focus(); };
+  filters.forEach(f=>f.addEventListener(f.tagName==='INPUT'?'input':'change',apply));
+  $('#group').onchange=apply;
+  $('#reset').onclick=()=>{ [...filters,$('#search'),$('#group')].forEach(f=>f.value=''); apply(); };
+  root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
+    direction=sortKey===btn.dataset.sort?-direction:1;
+    sortKey=btn.dataset.sort;
+    root.querySelectorAll('[data-sort]').forEach(b=>{
+      const on=b===btn;
+      b.parentNode.setAttribute('aria-sort',on?(direction===1?'ascending':'descending'):'none');
+      b.querySelector('span').textContent=on?(direction===1?'↑':'↓'):'↕';
+    });
+    apply();
+  });
+  const node=(tag,text,cls)=>{ const el=document.createElement(tag); el.textContent=text; if(cls) el.className=cls; return el; };
+  function userParts(id,name,status) {
+    const badge=node('small',data.directory.labels[status]); badge.dataset.presence=status;
+    return [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),node('span',name,'cell-name'),badge];
+  }
+  function paint(row) {
+    for (const cell of row.querySelectorAll('[data-cell]')) {
+      const k=cell.dataset.cell, name=label(row,k);
+      if(k==='responsable' && row.dataset.responsable!=='ninguno') {
+        const id=row.dataset.responsable;
+        cell.replaceChildren(...userParts(id,name,presence.get(id)||'offline'));
+      } else cell.replaceChildren(node('span',name,'cell-name'));
+    }
+  }
+  let presence=new Map();
+  function indexDirectory() {
+    presence=new Map();
+    for(const group of Object.values(data.directory.users)) for(const u of group) {
+      presence.set(u.id,u.presence); data.names[u.id]=u.name;
+    }
+  }
+  indexDirectory();
+  function options({row,key}) {
+    if(key==='responsable') {
+      if(!row.dataset.area) return [];
+      return [{id:'ninguno',name:'Sin asignar'},...(data.directory.users[row.dataset.area]||[])
+        .filter(u=>u.project===row.dataset.project)];
+    }
+    const values=key==='area'?data.directory.areas:key==='estatus'?data.states:data.priorities;
+    return values.map(name=>({id:name,name}));
+  }
+  function choose(ctx) {
+    const list=$('#choices');
+    list.replaceChildren();
+    const choices=options(ctx);
+    if(!choices.length) list.append(node('p','Selecciona primero el área de la incidencia.'));
+    for(const opt of choices) {
+      const b=node('button',opt.name);
+      if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
+      b.setAttribute('aria-pressed',String(ctx.staged===opt.id));
+      b.onclick=()=>{
+        list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+        ctx.staged=opt.id; $('#pending').textContent=opt.name;
+        save.disabled=ctx.staged===ctx.row.dataset[ctx.key];
+      };
+      list.append(b);
+    }
+  }
+  function position() {
+    if(!editor || !dialog.open) return;
+    const r=editor.button.getBoundingClientRect(), box=dialog.getBoundingClientRect();
+    dialog.style.left=Math.max(8,Math.min(innerWidth-box.width-8,r.left))+'px';
+    dialog.style.top=Math.max(8,Math.min(innerHeight-box.height-8,r.bottom+box.height+8<=innerHeight?r.bottom+4:r.top-box.height-4))+'px';
+  }
+  function close() {
+    if(!editor) return;
+    const {button}=editor; editor=null; dialog.close(); button.setAttribute('aria-expanded','false'); button.focus({preventScroll:true});
+  }
+  let lastRefresh=0;
+  async function refresh() {
+    const request=++lastRefresh;
+    try {
+      const res=await fetch('/api/incidencias/presencia-areas',{headers:{Accept:'application/json'},cache:'no-store'});
+      if(!res.ok) return;
+      const directory=await res.json();
+      if(request!==lastRefresh) return;
+      data.directory=directory; indexDirectory(); rows.forEach(paint);
+      if(editor?.key==='responsable' && !editor.saving) {
+        choose(editor); position();
+      }
+    } catch { /* Se conserva la última lectura disponible. */ }
+  }
+  tbody.addEventListener('click',e=>{
+    const button=e.target.closest('button[data-cell]');
+    if(!button || editor?.saving) return;
+    if(editor) close();
+    const row=button.closest('tr'),key=button.dataset.cell;
+    editor={row,key,button,staged:row.dataset[key],saving:false};
+    button.setAttribute('aria-expanded','true'); $('#chooser-title').textContent=labels[key]+' · '+row.dataset.ticket;
+    $('#pending').textContent=label(row,key); save.disabled=true;
+    choose(editor); dialog.showModal(); position(); ($('#choices button[aria-pressed=true]')||$('#dismiss')).focus({preventScroll:true});
+    if(key==='responsable') refresh();
+  });
+  $('#dismiss').onclick=()=>{if(!editor?.saving) close();};
+  document.addEventListener('pointerdown',e=>{if(editor && !editor.saving && !dialog.contains(e.target) && !e.target.closest('button[data-cell]')) close();});
+  window.addEventListener('resize',position);
+  document.addEventListener('scroll',position,true);
+  dialog.addEventListener('cancel',e=>{e.preventDefault();if(!editor?.saving) close();});
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog || editor?.saving) return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) close();
+  });
+  dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && !editor?.saving) {e.preventDefault();close();}
+    if(e.key==='Enter' && !save.disabled && (e.target===save || e.target.getAttribute('aria-pressed')==='true')) {e.preventDefault();save.click();}
+  });
+  save.onclick=async()=>{
+    const ctx=editor;
+    if(!ctx || ctx.saving || save.disabled) return;
+    const {row,key,staged}=ctx;
+    ctx.saving=true; save.disabled=true; row.setAttribute('aria-busy','true');
+    $('#choices').inert=true; $('#pending').textContent='Guardando…';
+    try {
+      const r=await fetch('/incidencias/'+row.dataset.id+'/quick-update',{method:'POST',
+        headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},
+        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version)})});
+      const result=await r.json();
+      if(!r.ok) throw new Error(result.error||'Error al guardar.');
+      Object.assign(row.dataset,result,{responsable:result.responsable||'ninguno',priorityWeight:data.priorities.indexOf(result.prioridad)+1});
+      paint(row); close(); apply(); row.classList.remove('saved'); void row.offsetWidth; row.classList.add('saved');
+      feedback.textContent=row.dataset.ticket+' · Cambio guardado.';
+    } catch(err) {
+      close(); feedback.textContent=err.message||'No se pudo confirmar el guardado. Actualiza la bandeja.';
+    } finally {row.removeAttribute('aria-busy'); $('#choices').inert=false;}
+  };
+  setInterval(()=>{if(!document.hidden) refresh();},30000);
+  apply();
+})();
