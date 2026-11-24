@@ -1,0 +1,79 @@
+"""Integración IAM WSGI/SQLite: no usa cuentas ni datos de producción."""
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345")
+        import desk
+        desk.initialize()
+        db=desk.DB()
+        admin=db.one("SELECT id,password,department_id FROM users WHERE rfc='DEMO000101AAA'")
+        uid=admin["id"]; dep=admin["department_id"]
+        assert dep and desk.iam.verify_password(admin["password"],"SoloPrueba12345")
+        db.run("UPDATE users SET first_login=0 WHERE id=?",uid)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),uid,"csrf",int(time.time())+7200)
+        db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente IAM','',?)",uid)
+        pid=db.one("SELECT id FROM projects WHERE name='Cliente IAM'")["id"]
+        db.conn.commit()
+        def call(path,method="GET",payload=None,cookie="admin",csrf="csrf",expected=200,form=False):
+            body=(urlencode(dict(payload or {},csrf=csrf)).encode() if form else json.dumps(payload or {}).encode()) if method!="GET" else b""
+            env=dict(PATH_INFO=path,REQUEST_METHOD=method,QUERY_STRING="",CONTENT_LENGTH=str(len(body)),
+                HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN=csrf,CONTENT_TYPE="application/x-www-form-urlencoded" if form else "application/json")
+            env["wsgi.input"]=io.BytesIO(body)
+            result=[]
+            raw=b"".join(desk.application(env,lambda s,h:result.append((int(s.split()[0]),h))))
+            assert result[0][0]==expected,(path,result[0][0],raw[-500:])
+            return json.loads(raw) if path.startswith("/api/admin/") else (raw,result[0][1])
+        api="/api/admin/usuarios"
+        assert b"Directorio de usuarios" in call("/usuarios")[0]
+        data=call(api)
+        assert data["users"] and all("password" not in u for u in data["users"])
+        payload=dict(nombre_completo="Prueba Agente",rfc="TEST000101ABC",email="test@example.invalid",rol="Agente",
+            departamento_id=dep,proyectos_ids=[pid],modo_password="temporal",estatus_cuenta="activo",permisos={"manage":"1"})
+        call(api,"POST",payload,csrf="malo",expected=403)
+        created=call(api,"POST",payload)
+        target=created["id"]; temporary=created["temp_password"]
+        row=db.one("SELECT * FROM users WHERE id=?",target)
+        assert row["first_login"] and row["active"] and desk.iam.verify_password(row["password"],temporary)
+        assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",target,pid)
+        assert temporary not in json.dumps(call(api))
+        call(api,"POST",payload,expected=400)
+        db.run("UPDATE users SET first_login=0 WHERE id=?",target)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("agent"),target,"csrf",int(time.time())+7200)
+        db.run("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,'Media','Nueva',?,?,?)",pid,"Historial","Prueba",target,target,int(time.time()))
+        db.conn.commit()
+        call(api,cookie="agent",expected=403)
+        call(api+"/"+str(uid)+"/status","PATCH",{"estatus_cuenta":"baja"},expected=409)
+        call(api+"/"+str(target)+"/status","PATCH",{"estatus_cuenta":"baja"})
+        assert not db.one("SELECT active FROM users WHERE id=?",target)["active"]
+        assert not db.one("SELECT uid FROM sessions WHERE uid=?",target)
+        assert db.one("SELECT id FROM issues WHERE reporter=?",target)
+        call(api,cookie="agent",expected=401)
+        call(api+"/"+str(target),"DELETE",{"confirm":"TEST000101ABC"},expected=409)
+        call(api+"/"+str(target)+"/status","PATCH",{"estatus_cuenta":"activo"})
+        assert db.one("SELECT active FROM users WHERE id=?",target)["active"]
+        call(api+"/"+str(target)+"/password","POST",{"modo_password":"manual","password":"weak","password_confirm":"weak"},expected=400)
+        result=call(api+"/"+str(target)+"/password","POST",{"modo_password":"manual","password":"ManualPrueba123","password_confirm":"ManualPrueba123","must_change_password":False,"revoke_sessions":True})
+        assert result["temp_password"] is None
+        assert desk.iam.verify_password(db.one("SELECT password FROM users WHERE id=?",target)["password"],"ManualPrueba123")
+        # A credential-less test user with no historical references can be deleted.
+        other=call(api,"POST",dict(payload,rfc="OTRO000101ABC",nombre_completo="Sin historial",proyectos_ids=[]))
+        call(api+"/"+str(other["id"]),"DELETE",{"confirm":"OTRO000101ABC"})
+        assert not db.one("SELECT id FROM users WHERE id=?",other["id"])
+        # Validate that running the additive migration again preserves the same departments and users.
+        desk.initialize()
+        assert db.one("SELECT department_id FROM users WHERE id=?",target)["department_id"]==dep
+        db.conn.close()
+        print("IAM: alta, permisos, hash legado y nuevo, suspensión, historial, reset y eliminación verificados")
+if __name__=="__main__":
+    main()

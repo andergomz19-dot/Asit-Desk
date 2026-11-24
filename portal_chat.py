@@ -35,7 +35,7 @@ def dispatch(db, now, issue=None, agent=None):
         JOIN users u ON u.id=presence.uid
         LEFT JOIN user_permissions perm ON perm.uid=u.id AND perm.permission='manage'
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
-        AND u.first_login=0 AND u.password<>'disabled' AND i.assignee IS NULL
+        AND u.first_login=0 AND u.password<>'disabled' AND u.active=1 AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
         AND COALESCE(perm.enabled, CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
