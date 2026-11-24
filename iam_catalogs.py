@@ -1,0 +1,189 @@
+"""Catálogos IAM: operaciones administrativas transaccionales, sin borrar historial."""
+import re
+import json
+import operations
+
+BUILTINS=("Administrador","Supervisor","Agente","Usuario")
+STANDARD=("Baja","Media","Alta","Crítica")
+
+def defaults(role):
+    return dict(create=role in BUILTINS,manage=role in BUILTINS[:3],reports=role in BUILTINS,audit=role=="Administrador",slack=role in BUILTINS[:3])
+
+def role_flags(db,role):
+    result=defaults(role)
+    if role=="Administrador":
+        return {k:True for k in operations.PERMISSIONS}
+    for r in db.rows("SELECT action,allowed FROM iam_role_permissions WHERE role=? AND module='operacion'",role):
+        if r["action"] in result:
+            result[r["action"]]=bool(r["allowed"])
+    return result
+
+def effective(db,uid,role):
+    return {**role_flags(db,role),**operations.overrides(db,uid)}
+
+def active_roles(db):
+    import iam
+    return {r["name"]:iam.ROLES.get(r["name"],r["name"]) for r in db.rows("SELECT name FROM iam_roles WHERE active=1 ORDER BY name")}
+
+def priorities(db,active=True):
+    return tuple(r["name"] for r in db.rows("SELECT name FROM iam_priority_config"+(" WHERE active=1" if active else "")+" ORDER BY weight"))
+
+def default_priority(db):
+    row=db.one("SELECT name FROM iam_priority_config WHERE active=1 AND is_default=1")
+    return row["name"] if row else "Media"
+
+def state(db,uid,now):
+    import iam
+    directory=iam.public_state(db,uid,now)
+    departments=[]
+    for r in db.rows("SELECT d.*,u.name AS leader_name FROM iam_departments d LEFT JOIN users u ON u.id=d.leader ORDER BY d.name"):
+        item=dict(r)
+        item["members"]=db.one("SELECT COUNT(*) AS n FROM users WHERE active=1 AND password<>'disabled' AND department_id=?",r["id"])["n"]
+        item["tickets"]=db.one("""SELECT COUNT(*) AS n FROM issue_class c JOIN issues i ON i.id=c.issue
+             WHERE LOWER(c.area)=LOWER(?) AND i.state NOT IN ('Resuelta','Cerrada')""",r["name"])["n"]
+        departments.append(item)
+    roles=[]
+    for r in db.rows("SELECT * FROM iam_roles ORDER BY name"):
+        roles.append(dict(r,permissions=role_flags(db,r["name"]),members=db.one("SELECT COUNT(*) AS n FROM users WHERE role=? AND password<>'disabled'",r["name"])["n"],builtin=r["name"] in BUILTINS))
+    return dict(directory=directory,departments=departments,roles=roles,priorities=[dict(r) for r in db.rows("SELECT * FROM iam_priority_config ORDER BY weight")],permissions=operations.PERMISSIONS)
+
+def color(data,notice):
+    c=data.get("color")
+    if not isinstance(c,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",c):
+        raise notice("Selecciona un color hexadecimal válido.")
+    return c.lower()
+
+def flag(data,key,notice,default=True):
+    v=data.get(key,default)
+    if type(v) is not bool:
+        raise notice("Estado inválido.")
+    return int(v)
+
+def references_department(db,d):
+    name=d["name"]
+    # Preservar referencias documentales y SLA históricos.
+    if db.one("SELECT id FROM users WHERE department_id=? OR LOWER(department)=LOWER(?)",d["id"],name):
+        return True
+    if db.one("SELECT issue FROM issue_class WHERE LOWER(area)=LOWER(?)",name) or db.one("SELECT issue FROM issue_sla WHERE LOWER(area)=LOWER(?)",name):
+        return True
+    if db.one("SELECT code FROM classification_catalog WHERE area_id=?",d["id"]) or db.one("SELECT group_id FROM academy_courses WHERE LOWER(area)=LOWER(?)",name):
+        return True
+    return False
+
+def departments(db,path,method,data,notice):
+    import iam
+    match=re.fullmatch(r"/api/admin/catalogos/departamentos(?:/([1-9][0-9]*))?",path)
+    if not match:raise notice("Ruta inválida.",404)
+    ident=int(match[1]) if match[1] else None
+    old=db.one("SELECT * FROM iam_departments WHERE id=?",ident) if ident else None
+    if ident and not old:raise notice("Departamento no disponible.",404)
+    if method=="DELETE" and old:
+        if references_department(db,old):
+            raise notice("Departamento vinculado a usuarios, cursos, clasificaciones o historial. Reasigna las referencias antes de eliminar.",409)
+        db.run("DELETE FROM iam_departments WHERE id=?",ident)
+        return
+    if not ((method=="POST" and not ident) or (method=="PUT" and old)):
+        raise notice("Método inválido.",405)
+    name=iam.string(data,"nombre",100,notice)
+    desc=iam.string(data,"descripcion",1000,notice,False)
+    active=flag(data,"activo",notice);c=color(data,notice)
+    leader=data.get("responsable")
+    if leader is not None and (type(leader) is not int or not db.one("SELECT id FROM users WHERE id=? AND active=1 AND password<>'disabled'",leader)):
+        raise notice("Selecciona un responsable activo.")
+    if db.one("SELECT id FROM iam_departments WHERE normalized=? AND id<>?",name.casefold(),ident or 0):
+        raise notice("El departamento ya existe.",409)
+    if old:
+        if name!=old["name"] and references_department(db,old):
+            raise notice("No se cambia el nombre de un departamento referenciado. Crea el nuevo departamento y reasigna los registros.",409)
+        if not active and (db.one("SELECT id FROM users WHERE department_id=? AND active=1",ident) or db.one("SELECT code FROM classification_catalog WHERE area_id=? AND archived=0",ident) or db.one("SELECT c.issue FROM issue_class c JOIN issues i ON i.id=c.issue WHERE LOWER(c.area)=LOWER(?) AND i.state NOT IN ('Resuelta','Cerrada')",old["name"])):
+            raise notice("Reasigna usuarios, clasificaciones y tickets abiertos antes de desactivar.",409)
+        db.run("UPDATE iam_departments SET name=?,normalized=?,description=?,color=?,leader=?,active=? WHERE id=?",name,name.casefold(),desc,c,leader,active,ident)
+    else:
+        db.run("INSERT INTO iam_departments(name,normalized,description,color,leader,active) VALUES(?,?,?,?,?,?)",name,name.casefold(),desc,c,leader,active)
+
+def priority(db,method,data,notice):
+    import iam
+    oldname=data.get("original","")
+    if not isinstance(oldname,str):raise notice("Prioridad inválida.")
+    old=db.one("SELECT * FROM iam_priority_config WHERE name=?",oldname) if oldname else None
+    if oldname and not old:raise notice("Prioridad no disponible.",404)
+    used=bool(old and (db.one("SELECT id FROM issues WHERE priority=?",oldname) or db.one("SELECT code FROM classification_catalog WHERE priority=?",oldname)))
+    if method=="DELETE":
+        if not old or oldname in STANDARD or old["is_default"] or used:
+            raise notice("No se elimina una prioridad base, predeterminada o con historial.",409)
+        db.run("DELETE FROM iam_priority_config WHERE name=?",oldname);return
+    if not ((method=="POST" and not old) or (method=="PUT" and old)):raise notice("Método inválido.",405)
+    name=iam.string(data,"nombre",60,notice)
+    if old and name!=oldname and (used or oldname in STANDARD):raise notice("El nombre está protegido por el historial.",409)
+    if db.one("SELECT name FROM iam_priority_config WHERE LOWER(name)=LOWER(?) AND name<>?",name,oldname):raise notice("Prioridad duplicada.",409)
+    weight=data.get("peso")
+    if type(weight) is not int or not 1<=weight<=10000 or db.one("SELECT name FROM iam_priority_config WHERE weight=? AND name<>?",weight,oldname):
+        raise notice("El peso debe ser un entero único entre 1 y 10000.")
+    active=flag(data,"activo",notice);default=flag(data,"predeterminada",notice,False)
+    if default and not active or old and old["is_default"] and not default:
+        raise notice("Primero selecciona otra prioridad predeterminada.",409)
+    if not active and db.one("SELECT code FROM classification_catalog WHERE priority=? AND archived=0",oldname):
+        raise notice("Reasigna las clasificaciones activas antes de desactivar esta prioridad.",409)
+    val=data.get("sla_valor");unit=data.get("sla_unidad")
+    if val is None:unit=None
+    elif type(val) is not int or not 1<=val<=36500 or unit not in ("minutos","horas","días"):
+        raise notice("SLA inválido.")
+    c=color(data,notice)
+    if default:db.run("UPDATE iam_priority_config SET is_default=0")
+    if old:db.run("UPDATE iam_priority_config SET name=?,weight=?,color=?,sla_value=?,sla_unit=?,active=?,is_default=? WHERE name=?",name,weight,c,val,unit,active,default,oldname)
+    else:db.run("INSERT INTO iam_priority_config(name,weight,color,sla_value,sla_unit,active,is_default) VALUES(?,?,?,?,?,?,?)",name,weight,c,val,unit,active,default)
+
+def roles(db,method,data,notice):
+    import iam
+    name=iam.string(data,"nombre",60,notice)
+    old=db.one("SELECT * FROM iam_roles WHERE name=?",name)
+    if name=="Administrador":raise notice("El rol Administrador está protegido.",409)
+    used=bool(db.one("SELECT id FROM users WHERE role=?",name))
+    if method=="DELETE":
+        if not old or name in BUILTINS or used:raise notice("Reasigna los usuarios antes de eliminar; los roles base están protegidos.",409)
+        db.run("DELETE FROM iam_role_permissions WHERE role=?",name)
+        db.run("DELETE FROM iam_roles WHERE name=?",name);return
+    if not ((method=="POST" and not old) or (method=="PUT" and old)):raise notice("Rol duplicado o método inválido.",409)
+    if db.one("SELECT name FROM iam_roles WHERE LOWER(name)=LOWER(?) AND name<>?",name,name):raise notice("Rol duplicado.",409)
+    active=flag(data,"activo",notice)
+    if not active and (used or name in BUILTINS):raise notice("No se desactiva un rol base o con usuarios asociados.",409)
+    flags=data.get("permisos")
+    if not isinstance(flags,dict) or set(flags)!=set(operations.PERMISSIONS) or any(type(v) is not bool for v in flags.values()):
+        raise notice("Matriz de permisos inválida.")
+    desc=iam.string(data,"descripcion",1000,notice,False)
+    if old:db.run("UPDATE iam_roles SET description=?,active=? WHERE name=?",desc,active,name)
+    else:db.run("INSERT INTO iam_roles(name,description,active,global_access) VALUES(?,?,?,0)",name,desc,active)
+    for k,v in flags.items():
+        db.run("""INSERT INTO iam_role_permissions(role,module,action,allowed) VALUES(?,'operacion',?,?)
+            ON CONFLICT(role,module,action) DO UPDATE SET allowed=excluded.allowed""",name,k,int(v))
+    db.run("DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role=?)",name)
+
+def matrix(db,data,notice):
+    import iam
+    project=data.get("proyecto");changes=data.get("cambios")
+    if type(project) is not int or project not in iam.project_ids(db) or not isinstance(changes,list) or not 0<len(changes)<=200:
+        raise notice("Proyecto o lote inválido (máximo 200 cambios).")
+    ids=set()
+    for c in changes:
+        if not isinstance(c,dict) or type(c.get("uid")) is not int or type(c.get("asignado")) is not bool or type(c.get("anterior")) is not bool or c["uid"] in ids:
+            raise notice("Cambio de acceso inválido.")
+        ids.add(c["uid"])
+        u=iam.target(db,c["uid"],False,notice)
+        if u["role"]=="Administrador" or not u["active"]:raise notice("No se modifican accesos globales o cuentas suspendidas.",409)
+        exists=bool(db.one("SELECT uid FROM members WHERE project=? AND uid=?",project,u["id"]))
+        if exists!=c["anterior"]:raise notice("La asignación cambió. Actualiza la matriz.",409)
+    for c in changes:
+        if c["asignado"]:db.run("INSERT INTO members(project,uid) VALUES(?,?) ON CONFLICT DO NOTHING",project,c["uid"])
+        else:db.run("DELETE FROM members WHERE project=? AND uid=?",project,c["uid"])
+
+def api(db,env,path,method,data,actor,now,notice):
+    import iam
+    root="/api/admin/catalogos"
+    if path==root and method=="GET":return iam.reply(state(db,actor,now))
+    if path.startswith(root+"/departamentos"):departments(db,path,method,data,notice)
+    elif path==root+"/prioridades":priority(db,method,data,notice)
+    elif path==root+"/roles":roles(db,method,data,notice)
+    elif path==root+"/asignaciones" and method=="PUT":matrix(db,data,notice)
+    else:raise notice("Ruta de catálogo no disponible.",404)
+    env["desk.action"]="Administración de catálogos IAM"
+    return iam.reply(state(db,actor,now))

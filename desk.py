@@ -5,6 +5,7 @@ import incident_triage as triage
 import classification_catalog
 import closure_catalog
 import iam
+import iam_catalogs
 import sla_catalog
 import manual_catalog
 import academy
@@ -315,7 +316,7 @@ def portal(db, env, append_header):
     # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
     if user and not user["first_login"] and path in ("/clave","/reportar"):
         ctx["admin"]=user["role"]==ROLES[0]
-        ctx["permissions"]={**{"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":ctx["admin"],"slack":user["role"] in ROLES[:3]},**operations.overrides(db,user["id"])}
+        ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
     if path in ("/reportar","/incidencias/nueva"):
         if client and client not in CLIENTS and client != "general":
@@ -418,8 +419,10 @@ def portal(db, env, append_header):
         return redirect("/clave")
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
-    defaults={"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":admin,"slack":user["role"] in ROLES[:3]}
-    permissions={**defaults,**operations.overrides(db,uid)}
+    permissions=iam_catalogs.effective(db,uid,user["role"])
+    active_priorities=iam_catalogs.priorities(db)
+    ctx["priorities"]=active_priorities
+    ctx["default_priority"]=iam_catalogs.default_priority(db)
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
@@ -506,7 +509,7 @@ def portal(db, env, append_header):
              AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
             EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
             ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
-            AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
+            AND COALESCE(p.enabled,CASE WHEN u.role='Administrador' THEN 1 ELSE COALESCE((SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END) END)=1
             ORDER BY u.name,u.id""",now,uid,uid,uid)
         live = triage.presence(db,now)
         people = [dict(person,presence=live.get(person["id"],"offline"),
@@ -598,9 +601,9 @@ def portal(db, env, append_header):
             if form.get("action")=="hierarchy_seed":
                 sla_catalog.seed(db)
             elif form.get("action","").startswith("hierarchy_"):
-                sla_catalog.save(db,form,PRIORITIES,Notice)
+                sla_catalog.save(db,form,active_priorities,Notice)
             else:
-                classification_catalog.save(db, form, projects, staff, PRIORITIES, Notice)
+                classification_catalog.save(db, form, projects, staff, active_priorities, Notice)
             if env.get("HTTP_ACCEPT")=="application/json":
                 return iam.reply(sla_catalog.catalog_view(db))
             env["desk.action"] = "Archivar clasificación" if form.get("action") == "archive" else "Guardar clasificación"
@@ -755,7 +758,7 @@ def portal(db, env, append_header):
         if client in CLIENTS and project_key not in (None,client):
             raise Notice("El proyecto pertenece a otro cliente.")
         area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
-        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,assignee,now)
+        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),STATES[0],uid,assignee,now)
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
@@ -801,7 +804,7 @@ def portal(db, env, append_header):
         if not item or item["project"] not in allowed:
             raise Notice("Incidencia no disponible.",404)
         env["desk.action"]="Canalización rápida"
-        return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,PRIORITIES,uid,now,Notice)
+        return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,active_priorities,uid,now,Notice)
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
         iid = int(match[1])
@@ -847,7 +850,7 @@ def portal(db, env, append_header):
                 raise Notice("Escribe una respuesta para el cliente.")
             if manage:
                 state = choice(form,"state",STATES)
-                priority = choice(form,"priority",PRIORITIES)
+                priority = choice(form,"priority",(*active_priorities,item["priority"]))
                 assignee = number(form,"assignee") if form.get("assignee") else None
                 names = {x["id"]:x["name"] for x in team}
                 if assignee is not None and assignee not in names:
@@ -922,6 +925,8 @@ def portal(db, env, append_header):
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
                 WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
+        if item["priority"] not in active_priorities:
+            ctx["priorities"]=(*active_priorities,item["priority"])
         return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
@@ -929,6 +934,7 @@ def portal(db, env, append_header):
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
         filtered = [i for i in issues if (not query.get("clasificacion") or i["kind"] == query["clasificacion"]) and (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
         if path=="/incidencias":
+            ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
@@ -970,7 +976,7 @@ def portal(db, env, append_header):
                 ("Críticas activas",sum(i["priority"]=="Crítica" for i in active)),
                 ("Resueltas",dict(states)["Resuelta"]),("Cerradas",dict(states)["Cerrada"])]),
                 ("Incidencias por estado",states),("Prioridad de las abiertas",
-                    [(priority,sum(i["priority"]==priority for i in active)) for priority in PRIORITIES]),*stats]
+                    [(priority,sum(i["priority"]==priority for i in active)) for priority in iam_catalogs.priorities(db,False)]),*stats]
             if path=="/reportes/excel":
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
