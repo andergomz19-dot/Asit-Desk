@@ -1,4 +1,5 @@
 """Prueba de integración sobre una base SQLite temporal. Ejecutar desde la raíz."""
+import json
 import io
 import os
 import sys
@@ -58,7 +59,7 @@ def main():
         request("/incidencias/2",incident,status=400)
         request("/incidencias/1",incident,status=303)
         listing = request("/incidencias?clasificacion="+code)
-        assert "Prueba cliente 1" in listing and "Prueba cliente 2" not in listing
+        assert '<tr  data-id="1"' in listing and '<tr hidden data-id="2"' in listing
         assert f'data-kind="{code}"' in request("/?tab=programador",user=2)
         stamp = db.one("SELECT updated FROM issues WHERE id=1")["updated"]
         for elapsed, count in ((1799,0),(1800,1),(3600,1)):
@@ -73,6 +74,36 @@ def main():
         assert "NUR revisado" in request("/incidencias/1")
         assert code not in request("/clasificaciones")
         assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,stamp+3600))
+        def api(path, payload, user=1, csrf="token", status=200):
+            body=json.dumps(payload).encode()
+            env=dict(PATH_INFO=path, REQUEST_METHOD="POST", CONTENT_TYPE="application/json",
+                     CONTENT_LENGTH=str(len(body)), HTTP_COOKIE=f"desk={user}", HTTP_X_CSRFTOKEN=csrf)
+            env["wsgi.input"]=io.BytesIO(body)
+            result=[]
+            raw=b"".join(desk.application(env,lambda s,h:result.append(int(s.split()[0]))))
+            assert result==[status],(result,raw)
+            return json.loads(raw)
+
+        url="/incidencias/1/quick-update"
+        switch=dict(campo="area",valor="REDES",version=stamp)
+        api(url,switch,csrf="invalid",status=403)
+        api("/incidencias/2/quick-update",switch,user=2,status=404)
+        result=api(url,switch)
+        assert result["responsable"]=="" and result["area"]=="REDES"
+        api(url,switch,status=409)
+        api(url,dict(campo="responsable",valor="2",version=result["version"]),status=400)
+        result=api(url,dict(campo="area",valor="CAT",version=result["version"]))
+        result=api(url,dict(campo="responsable",valor="2",version=result["version"]))
+        api(url,dict(campo="estatus",valor="Resuelta",version=result["version"]))
+        assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==1
+        assert db.one("SELECT kind FROM issue_class WHERE issue=1")["kind"]==code
+        beat=dict(tab="00000000-0000-4000-8000-000000000002",age=0)
+        api("/api/presence/heartbeat",beat,user=2)
+        assert desk.triage.presence(db,int(time.time()))[2]=="online"
+        api("/api/presence/heartbeat",dict(beat,age=601),user=2)
+        assert desk.triage.presence(db,int(time.time()))[2]=="away"
+        request("/salir",{},user=2,status=303)
+        assert 2 not in desk.triage.presence(db,int(time.time()))
         db.conn.close()
 
 
