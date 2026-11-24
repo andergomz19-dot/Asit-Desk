@@ -96,6 +96,15 @@ with sync_playwright() as playwright:
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
                 menu = entry.locator("xpath=ancestor::nav")
                 assert not menu.inner_text().strip()
+                # Comprobar la carga y decodificación real de los dos atlas (7 celdas cuadradas).
+                for asset in ("modulos", "clientes"):
+                    dimensions = page.evaluate("""async asset => {
+                        const img = new Image();
+                        img.src = '/static/asit-hex-' + asset + '-v2.webp';
+                        await img.decode();
+                        return [img.naturalWidth, img.naturalHeight];
+                    }""", asset)
+                    assert dimensions[1] > 0 and dimensions[0] == dimensions[1] * 7, (asset, dimensions)
                 expect(entry.locator(".asit-hex-incidencias")).to_be_visible()
                 assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-hex-modulos-v2.webp')")
                 entry.focus()
@@ -123,7 +132,9 @@ with sync_playwright() as playwright:
                 if page.locator("html").get_attribute("data-theme") != theme:
                     page.locator("button[data-theme]").tap()
                 expect(page.locator("html")).to_have_attribute("data-theme", theme)
-                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True)
+                # Las capturas deben ser deterministas incluso con efectos luminosos.
+                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True,
+                                animations="disabled", timeout=60000)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator(".chat-bubble").tap()
         widget = page.locator(".asit-chat-widget")
