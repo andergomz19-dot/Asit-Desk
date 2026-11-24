@@ -48,6 +48,7 @@
     $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
     $('#empty').hidden=!!visible.length;
     $('#reset').hidden=!(active.length || q || group);
+    root.dispatchEvent(new Event('triage:filtered'));
   }
   $('#search').oninput=()=>{ clearTimeout(timer); timer=setTimeout(apply,150); };
   $('#erase').onclick=()=>{ $('#search').value=''; apply(); $('#search').focus(); };

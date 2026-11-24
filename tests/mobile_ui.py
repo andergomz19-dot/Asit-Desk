@@ -11,7 +11,7 @@ context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
     permissions=dict(reports=True, slack=True, manage=True), portal_widgets=True, admin=True,
     all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
-                     state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba",
+                     state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba", impact="Descripción de prueba\n<etiqueta> Texto literal.",
                      updated=1795450000, kind="Reportes", area="SISTEMAS",
                      client_key="pemex", project_name="Proyecto de prueba")],
     issues=[], states=["Nueva","En atención","En espera","Escalada","Resuelta","Cerrada"],
@@ -182,6 +182,16 @@ with sync_playwright() as playwright:
         page.goto("https://desk.test/incidencias")
         row=page.locator("tr[data-id]")
         expect(page.locator("th")).to_have_count(7)
+        expect(page.locator("#triage-filter-toggle")).to_have_attribute("aria-expanded","false")
+        page.locator("#triage-filter-toggle").tap()
+        expect(page.locator('[data-filter=area]')).to_be_visible()
+        row.locator(".triage-preview-trigger").tap()
+        expect(page.locator("#triage-preview")).to_be_visible()
+        expect(page.locator("#triage-preview-text")).to_contain_text("<etiqueta> Texto literal.")
+        expect(page.locator("#triage-preview-text etiqueta")).to_have_count(0)
+        page.locator("#triage-preview-close").tap()
+        expect(page.locator("#triage-preview")).to_be_hidden()
+        expect(page.locator("tr[data-id]")).to_have_count(1)
         row.locator("[data-cell=area]").tap()
         page.get_by_role("button",name="CAT",exact=True).tap()
         expect(row).to_have_attribute("data-area","SISTEMAS")
@@ -263,5 +273,24 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-export")).to_have_attribute("href",__import__("re").compile("estado=Nueva"))
         expect(page.locator("#bi-tickets a")).to_have_attribute("href","/incidencias/9")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block")
+        desktop.route("**/*",serve)
+        desktop.goto("https://desk.test/incidencias")
+        expect(desktop.locator("html")).to_have_attribute("data-theme","light")
+        assert desktop.locator("#triage-controls").evaluate("e=>e.getBoundingClientRect().height")<85
+        assert desktop.locator(".triage-scroll").evaluate("e=>e.getBoundingClientRect().top")<300
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        desktop.locator("tr[data-id] .subject").hover()
+        expect(desktop.locator("#triage-preview")).to_be_visible()
+        expect(desktop.locator("#triage-preview-text")).to_contain_text("Descripción de prueba")
+        desktop.keyboard.press("Escape")
+        expect(desktop.locator("#triage-preview")).to_be_hidden()
+        desktop.locator("button[data-theme]").click()
+        desktop.reload()
+        expect(desktop.locator("html")).to_have_attribute("data-theme","dark")
+        desktop.screenshot(path=f"screenshots/{engine}-incidencias-compacta-dark.png",animations="disabled",timeout=60000)
+        desktop.locator("button[data-theme]").click()
+        desktop.screenshot(path=f"screenshots/{engine}-incidencias-compacta-light.png",animations="disabled",timeout=60000)
+        desktop.close()
         browser.close()
 

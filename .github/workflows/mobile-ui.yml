@@ -41,3 +41,4 @@ jobs:
       - run: node --check static/academia_y_bi.js
       - run: node --check static/sla.js && node --check static/clasificaciones_sla.js && node --check static/bulk_users.js
       - run: node --check static/usuarios_admin.js
+      - run: node --check static/incidencias_preview.js && node --check static/incidencias_table.js && node --check static/theme-init.js
