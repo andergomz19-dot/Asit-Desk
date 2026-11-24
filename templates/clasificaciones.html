@@ -1,23 +1,23 @@
 {% extends 'base.html' %}
+{% block view_assets %}<link rel="stylesheet" href="/static/clasificaciones_sla.css"><script defer src="/static/clasificaciones_sla.js"></script>{% endblock %}
 {% block content %}
-<p class="eyebrow">Configuraciones</p><h1>Clasificaciones</h1><p><a class="primary" href="/clasificaciones/cierre">Catálogos de cierre · áreas y tipos de solución</a></p>
-{% if editing %}
-<section class="card narrow"><h2>{{ 'Modificar clasificación' if record else 'Nueva clasificación' }}</h2>
-<form method="post">{{ token() }}
-{% if record %}<input type="hidden" name="code" value="{{ record.code }}"><input type="hidden" name="revision" value="{{ record.revision }}">{% endif %}
-<label>Cliente<select required name="project"><option value="">Selecciona un proyecto</option>{% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if p.id == record.project }}>{{ p.name }}</option>{% endfor %}</select></label>
-<label>Nombre de la clasificación<input required maxlength="120" name="name" value="{{ record.name }}"></label>
-<label>Descripción<textarea required name="description" maxlength="4000">{{ record.description }}</textarea></label>
-<label>Prioridad predeterminada<select name="priority">{% for p in priorities %}<option {{ 'selected' if p == (record.priority or 'Media') }}>{{ p }}</option>{% endfor %}</select></label>
-<fieldset><legend>Tiempo de respuesta</legend><label>Cantidad<input required type="number" name="duration" min="1" max="999999" value="{{ record.duration or '' }}"></label><label>Unidad<select name="unit">{% for u in units %}<option {{ 'selected' if u == record.unit }}>{{ u }}</option>{% endfor %}</select></label></fieldset>
-<fieldset><legend>Áreas involucradas · selecciona al menos una</legend>{% for a in areas %}<label><input type="checkbox" name="area_{{ a }}" {{ 'checked' if a in record.areas }}>{{ a }}</label>{% endfor %}</fieldset>
-<fieldset><legend>Personas involucradas · selecciona al menos una</legend>{% for u in staff %}<label><input type="checkbox" name="person_{{ u.id }}" {{ 'checked' if u.id in record.people }}>{{ u.name }}</label>{% endfor %}</fieldset>
-<label>Alertas al responsable<select name="minutes">{% for m,label in intervals.items() %}<option value="{{ m }}" {{ 'selected' if m == record.minutes }}>{{ label }}</option>{% endfor %}</select></label>
-<button class="primary">Guardar clasificación</button> <a href="/clasificaciones">Cancelar</a>
-</form></section>
-{% else %}
-<div class="heading"><form class="filters" method="get"><label>Buscar por nombre, área o cliente<input name="q" value="{{ query }}"></label><button>Buscar</button></form><a class="primary" href="?nueva=1">Nueva clasificación</a></div>
-{% for area,items in groups.items() %}<section class="card"><h2>{{ area }}</h2>{% for c in items %}<article class="row"><strong>{{ c.name }}</strong><p>{{ c.client or 'Todos los clientes' }}{% if c.duration %} · {{ c.priority }} · {{ c.duration }} {{ c.unit }}{% endif %}</p>
-<a href="?editar={{ c.code|urlencode }}">Modificar</a>
-<details><summary>Eliminar</summary><form method="post">{{ token() }}<input type="hidden" name="action" value="archive"><input type="hidden" name="code" value="{{ c.code }}"><input type="hidden" name="revision" value="{{ c.revision }}"><label><input type="checkbox" name="confirm" value="yes" required>Retirar de nuevas asignaciones y conservar el historial</label><button>Confirmar eliminación</button></form></details></article>{% endfor %}</section>{% else %}<p>No hay clasificaciones que coincidan.</p>{% endfor %}
-{% endif %}{% endblock %}
+<section class="cls-page" id="cls-page">
+<header class="cls-header"><div><p class="cls-eyebrow">CONFIGURACIONES / CATÁLOGOS</p><h1>Clasificaciones</h1><a class="cls-link" href="/clasificaciones/cierre">Catálogos de cierre · áreas y tipos de solución</a><p>Área → Subárea / Track → clasificación de cierre y tiempo de respuesta.</p></div><div class="cls-actions"><button type="button" id="cls-seed">Cargar catálogo base por área</button><button class="primary" id="cls-new" type="button">＋ Nueva clasificación</button></div></header>
+<div id="cls-kpis" class="cls-kpis">{% set active=hierarchy.records|rejectattr('archived')|list %}<article><small>Clasificaciones activas</small><strong>{{active|length}}</strong></article><article><small>Áreas cubiertas</small><strong>{{active|selectattr('area_id')|map(attribute='area_id')|unique|list|length}}</strong></article><article><small>Con SLA activo</small><strong>{{active|selectattr('duration')|list|length}}</strong></article><article><small>Sin área por regularizar</small><strong>{{active|rejectattr('areas')|list|length}}</strong></article></div>
+<div class="cls-filters"><label>Buscar<input type="search" id="cls-search" placeholder="Nombre, área, track o cliente" value="{{query}}"></label><label>Área<select id="cls-area"></select></label><label>Subárea / Track<select id="cls-track"></select></label><label>Cliente<select id="cls-client"></select></label><label>Control de tiempo<select id="cls-mode"><option value="">Todos</option><option value="sla">Con SLA</option><option value="doc">Solo documental</option></select></label></div>
+<div class="cls-actions"><label><input type="checkbox" id="cls-inactive"> Mostrar inactivas</label><output id="cls-count"></output></div><p id="cls-status" role="status"></p>
+<div id="cls-groups">{% for area,items in groups.items() %}<details open class="cls-area"><summary>{{area}} · {{items|length}}</summary>{% for c in items %}<article class="cls-row"><strong>{{c.name}}</strong><small>{{c.client or 'Todos los clientes'}} · {{c.duration ~ ' ' ~ c.unit if c.duration else 'Documental al cierre'}}</small><a href="?editar={{c.code|urlencode}}">Modificar</a></article>{% endfor %}</details>{% endfor %}</div>
+<dialog id="cls-editor" aria-labelledby="cls-editor-title"><form id="cls-form"><header><h2 id="cls-editor-title">Nueva clasificación</h2><button type="button" data-close aria-label="Cerrar">×</button></header><div class="cls-body">
+<input name="code" type="hidden"><input name="revision" type="hidden"><input name="action" type="hidden" value="hierarchy_save">
+<label>Área responsable *<select name="area_id" required></select></label>
+<label>Subárea / Track<input name="subarea" maxlength="120" list="cls-tracks"><datalist id="cls-tracks"></datalist></label>
+<label>Nombre de la clasificación *<input name="name" maxlength="120" required></label>
+<label>Descripción / Guía de cierre<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+<label>Cliente aplicable<select name="project"><option value="">Todos los clientes</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>
+<label>Prioridad sugerida<select name="priority">{% for p in priorities %}<option>{{p}}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="sla" value="yes"> Requiere tiempo de respuesta (SLA)</label>
+<div id="cls-time" class="cls-time" hidden><label>Tiempo objetivo<input type="number" name="duration" min="1" max="999999" value="1"></label><label>Unidad<select name="unit">{% for u in units %}<option>{{u}}</option>{% endfor %}</select></label><label>Umbral amarillo (%)<input type="number" name="yellow_percent" min="1" max="99" value="35" required></label></div>
+<label>Frecuencia de alerta al responsable<select name="minutes">{% for m,label in intervals.items() %}<option value="{{m}}">{{label}}</option>{% endfor %}</select></label>
+<p class="cls-note">Se conservan las personas involucradas de clasificaciones anteriores. Los días equivalen a 24 horas.</p><p id="cls-error" role="alert"></p></div><footer><button type="button" data-close>Cancelar</button><button type="submit" class="primary">Guardar clasificación</button></footer></form></dialog>
+<script type="application/json" id="cls-data">{{hierarchy|tojson}}</script><input type="hidden" id="cls-token" value="{{csrf}}">
+</section>{% endblock %}
