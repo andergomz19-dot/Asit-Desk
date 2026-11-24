@@ -164,15 +164,25 @@
     const ctx=editor;
     if(!ctx || ctx.saving || save.disabled) return;
     const {row,key,staged}=ctx;
+    let closure={};
+    if(key==='estatus' && window.AsitClosure?.terminal(staged)) {
+      ctx.saving=true; save.disabled=true;
+      try {
+        closure=await window.AsitClosure.open(data.closure,data.closure_records[row.dataset.id],staged,row.dataset.client,row.dataset.responsable==='ninguno'?'':row.dataset.responsable);
+      } finally {ctx.saving=false;save.disabled=false;}
+      if(!closure)return;
+    }
     ctx.saving=true; save.disabled=true; row.setAttribute('aria-busy','true');
     $('#choices').inert=true; $('#pending').textContent='Guardando…';
     try {
       const r=await fetch('/incidencias/'+row.dataset.id+'/quick-update',{method:'POST',
         headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},
-        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version)})});
+        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version),...closure})});
       const result=await r.json();
       if(!r.ok) throw new Error(result.error||'Error al guardar.');
-      Object.assign(row.dataset,result,{responsable:result.responsable||'ninguno',priorityWeight:data.priorities.indexOf(result.prioridad)+1});
+      const {closure: savedClosure,...rowResult}=result;
+      Object.assign(row.dataset,rowResult,{responsable:result.responsable||'ninguno',priorityWeight:data.priorities.indexOf(result.prioridad)+1});
+      if(result.closure) data.closure_records[row.dataset.id]=result.closure;
       paint(row); close(); apply(); row.classList.remove('saved'); void row.offsetWidth; row.classList.add('saved');
       feedback.textContent=row.dataset.ticket+' · Cambio guardado.';
     } catch(err) {

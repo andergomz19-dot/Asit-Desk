@@ -1,0 +1,13 @@
+#closure-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:90dvh;overflow:auto;border:1px solid #64748b;border-top:4px solid #22c55e;border-radius:14px;padding:0;background:#142239;color:#f1f5f9;box-shadow:0 18px 65px #0008}
+[data-theme="light"] #closure-dialog{background:#fff;color:#142239}
+#closure-dialog::backdrop{background:#030712aa}
+#closure-dialog form{display:block;margin:0}
+#closure-dialog header,#closure-dialog footer{display:flex;gap:.6rem;padding:1rem;background:#20344e;color:#f1f5f9}
+#closure-dialog header{display:block}#closure-dialog header h2,#closure-dialog header p{margin:.2rem 0}
+#closure-dialog footer{justify-content:flex-end;position:sticky;bottom:0}
+#closure-dialog .closure-fields{display:grid;gap:.8rem;padding:1rem}
+#closure-dialog label{display:grid;gap:.3rem;font-weight:600}
+#closure-dialog select,#closure-dialog textarea{width:100%;box-sizing:border-box;color:inherit;background:#101b30;border:1px solid #64748b;border-radius:6px;padding:.6rem}
+[data-theme="light"] #closure-dialog select,[data-theme="light"] #closure-dialog textarea{background:#f8fafc;color:#142239}
+#closure-dialog #closure-error{color:#fb7185;padding:0 1rem;margin:0}
+#closure-dialog button.primary{background:#15803d;color:#fff}

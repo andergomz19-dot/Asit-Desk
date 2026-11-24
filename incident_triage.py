@@ -1,5 +1,6 @@
 """Presencia por sesión y actualización atómica de incidencias."""
 import json
+import closure_catalog
 import re
 from datetime import datetime, timezone
 
@@ -83,13 +84,16 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if area!=issue["area"]:
         db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
                   ON CONFLICT(issue) DO UPDATE SET area=excluded.area""",iid,issue["kind"],area)
-    if state!=issue["state"]:
+    if closure_catalog.needs(issue["state"],state):
+        closure_catalog.save(db,issue,form,state,uid,now,notice)
+    elif state!=issue["state"]:
         resolution(db,iid,uid,state)
     if changes:
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                      iid,uid,"\n".join(changes),now)
         db.run("INSERT INTO internal_events VALUES(?)",event["id"])
-    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority))
+    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,
+                         **({"closure":closure_catalog.existing(db,iid)} if closure_catalog.needs(issue["state"],state) else {})))
 
 
 def resolution(db,iid,uid,state):

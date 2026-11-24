@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block content %}
-<p class="eyebrow">Configuraciones</p><h1>Clasificaciones</h1>
+<p class="eyebrow">Configuraciones</p><h1>Clasificaciones</h1><p><a class="primary" href="/clasificaciones/cierre">Catálogos de cierre · áreas y tipos de solución</a></p>
 {% if editing %}
 <section class="card narrow"><h2>{{ 'Modificar clasificación' if record else 'Nueva clasificación' }}</h2>
 <form method="post">{{ token() }}
