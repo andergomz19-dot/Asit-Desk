@@ -143,13 +143,19 @@
     editor={row,key,button,staged:row.dataset[key],saving:false};
     button.setAttribute('aria-expanded','true'); $('#chooser-title').textContent=labels[key]+' · '+row.dataset.ticket;
     $('#pending').textContent=label(row,key); save.disabled=true;
-    choose(editor); dialog.show(); position(); ($('#choices button[aria-pressed=true]')||$('#dismiss')).focus({preventScroll:true});
+    choose(editor); dialog.showModal(); position(); ($('#choices button[aria-pressed=true]')||$('#dismiss')).focus({preventScroll:true});
     if(key==='responsable') refresh();
   });
   $('#dismiss').onclick=()=>{if(!editor?.saving) close();};
   document.addEventListener('pointerdown',e=>{if(editor && !editor.saving && !dialog.contains(e.target) && !e.target.closest('button[data-cell]')) close();});
   window.addEventListener('resize',position);
   document.addEventListener('scroll',position,true);
+  dialog.addEventListener('cancel',e=>{e.preventDefault();if(!editor?.saving) close();});
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog || editor?.saving) return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) close();
+  });
   dialog.addEventListener('keydown',e=>{
     if(e.key==='Escape' && !editor?.saving) {e.preventDefault();close();}
     if(e.key==='Enter' && !save.disabled && (e.target===save || e.target.getAttribute('aria-pressed')==='true')) {e.preventDefault();save.click();}

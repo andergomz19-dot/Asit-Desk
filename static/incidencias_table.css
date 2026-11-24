@@ -20,3 +20,5 @@
 .triage dialog{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(20rem,calc(100vw - 16px));max-height:min(27rem,80dvh);padding:0;border:1px solid var(--edge);border-radius:.8rem;background:var(--surface);color:var(--text)}
 .triage dialog[open]{display:flex;flex-direction:column}.chooser-head,.triage footer{justify-content:space-between;padding:.65rem;background:var(--head)}.triage #choices{overflow:auto;padding:.4rem}.triage #choices button{display:flex;align-items:center;gap:.5rem;width:100%;border:0;text-align:start;color:var(--text);background:transparent}
 .triage #choices button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--hover)}.triage #choices [aria-pressed=true]::after{content:'✓';margin-left:auto}.triage footer{position:sticky;bottom:0}.triage #feedback:empty{margin:0}
+
+.triage dialog::backdrop{background:transparent}
