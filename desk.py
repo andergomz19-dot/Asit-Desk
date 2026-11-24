@@ -271,7 +271,7 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         is_api = path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= 2048:
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))

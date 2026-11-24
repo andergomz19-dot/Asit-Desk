@@ -94,8 +94,18 @@ def main():
         api(url,dict(campo="responsable",valor="2",version=result["version"]),status=400)
         result=api(url,dict(campo="area",valor="CAT",version=result["version"]))
         result=api(url,dict(campo="responsable",valor="2",version=result["version"]))
-        api(url,dict(campo="estatus",valor="Resuelta",version=result["version"]))
+        payload=dict(campo="estatus",valor="Resuelta",version=result["version"])
+        api(url,payload,status=400)
+        assert db.one("SELECT state FROM issues WHERE id=1")["state"]!="Resuelta"
+        payload.update(closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
+                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.")
+        closed=api(url,payload)
+        assert closed["estatus"]=="Resuelta"
         assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==1
+        assert db.one("SELECT area_name FROM issue_closure WHERE issue=1")["area_name"]=="Sistemas"
+        api(url,dict(campo="estatus",valor="Cerrada",version=closed["version"]),status=400)
+        payload.update(valor="Cerrada",version=closed["version"])
+        assert api(url,payload)["estatus"]=="Cerrada"
         assert db.one("SELECT kind FROM issue_class WHERE issue=1")["kind"]==code
         beat=dict(tab="00000000-0000-4000-8000-000000000002",age=0)
         api("/api/presence/heartbeat",beat,user=2)

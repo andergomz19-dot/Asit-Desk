@@ -107,6 +107,7 @@
         list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
         ctx.staged=opt.id; $('#pending').textContent=opt.name;
         save.disabled=ctx.staged===ctx.row.dataset[ctx.key];
+        if(!save.disabled && ctx.key==='estatus' && window.AsitClosure?.terminal(ctx.staged)) save.click();
       };
       list.append(b);
     }
@@ -170,7 +171,7 @@
       try {
         closure=await window.AsitClosure.open(data.closure,data.closure_records[row.dataset.id],staged,row.dataset.client,row.dataset.responsable==='ninguno'?'':row.dataset.responsable);
       } finally {ctx.saving=false;save.disabled=false;}
-      if(!closure)return;
+      if(!closure){ctx.staged=row.dataset[key];choose(ctx);$('#pending').textContent=label(row,key);save.disabled=true;return;}
     }
     ctx.saving=true; save.disabled=true; row.setAttribute('aria-busy','true');
     $('#choices').inert=true; $('#pending').textContent='Guardando…';

@@ -20,7 +20,7 @@
 <p id="feedback" role="status"></p>
 <div class="triage-scroll" tabindex="0" aria-label="Tabla de incidencias"><table><thead><tr>{% for key,label in [('ticket','# de ticket'),('asunto','Asunto'),('area','Área'),('responsable','Responsable'),('estatus','Estatus'),('timestamp','Fecha y hora de creación'),('prioridad','Prioridad')] %}<th scope="col" aria-sort="none"><button data-sort="{{key}}">{{label}} <span aria-hidden="true">↕</span></button></th>{% endfor %}</tr></thead><tbody>
 {% for i in issues %}{% set folio=i.folio or ('INC-%04d'|format(i.id)) %}{% set date=created.get(i.id) %}
-<tr {{'hidden' if i.id not in visible_ids}} data-id="{{i.id}}" data-version="{{i.updated}}" data-project="{{i.project}}" data-client="{{i.client_key or project_client(i.project_name) or ''}}" data-kind="{{i.kind}}" data-ticket="{{folio}}" data-asunto="{{i.title}}" data-area="{{i.area}}" data-responsable="{{i.assignee or 'ninguno'}}" data-estatus="{{i.state}}" data-timestamp="{{date[0] if date else ''}}" data-prioridad="{{i.priority}}" data-priority-weight="{{priorities.index(i.priority)+1 if i.priority in priorities else 0}}">
+<tr {{'hidden' if i.id not in visible_ids}} data-id="{{i.id}}" data-version="{{i.updated}}" data-project="{{i.project}}" data-client="{{i.client_key or project_client(i.project_name) or ('project:' ~ i.project)}}" data-kind="{{i.kind}}" data-ticket="{{folio}}" data-asunto="{{i.title}}" data-area="{{i.area}}" data-responsable="{{i.assignee or 'ninguno'}}" data-estatus="{{i.state}}" data-timestamp="{{date[0] if date else ''}}" data-prioridad="{{i.priority}}" data-priority-weight="{{priorities.index(i.priority)+1 if i.priority in priorities else 0}}">
 <td><a class="folio" href="/incidencias/{{i.id}}">{{folio}}</a></td><td><strong class="subject" title="{{i.title}}">{{i.title}}</strong></td>
 {% for field,value in [('area',i.area or 'Sin área'),('responsable',i.assigned or 'Sin asignar'),('estatus',i.state),('timestamp',''),('prioridad',i.priority)] %}
 <td>{% if field=='timestamp' %}{% if date %}<time datetime="{{date[0]}}">{{date[1]|fecha}} hrs</time>{% else %}Sin registro{% endif %}{% else %}
@@ -28,5 +28,5 @@
 {% endif %}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div><p id="empty" {{'hidden' if issues}}>Sin incidencias que coincidan.</p>
 <dialog id="chooser" aria-labelledby="chooser-title"><div class="chooser-head"><strong id="chooser-title"></strong><button id="dismiss" aria-label="Cerrar">×</button></div><div id="choices"></div><footer><span id="pending"></span><button id="save" class="primary" disabled>Guardar ➔</button></footer></dialog>
-<script type="application/json" id="triage-data">{{dict(directory=directory,states=states,priorities=priorities,names=staff_names,csrf=csrf,closure=closure_data,closure_records=closure_records)|tojson}}</script>
+<script type="application/json" id="triage-data">{{dict(directory=directory,states=states,priorities=priorities,names=staff_names,csrf=csrf,closure=closure_data|default({}),closure_records=closure_records|default({}))|tojson}}</script>
 </section>{% if manage %}{% include "closure_dialog.html" %}{% endif %}{% endblock %}

@@ -83,11 +83,13 @@ def manage_option(db,form,notice):
     code=form.get("code","")
     action=form.get("action","")
     name=form.get("name","").strip()
+    if action!="add" and not code:
+        raise notice("Selecciona una opción del catálogo.")
     if category not in DEFAULTS or action not in ("add","rename","disable","enable"):
         raise notice("Acción de catálogo inválida.")
     if action in ("add","rename") and not 0<len(name)<=100:
         raise notice("Escribe un nombre de hasta 100 caracteres.")
-    if action in ("add","rename") and db.one("SELECT code FROM closure_options WHERE category=? AND normalized=? AND code<>?",category,name.casefold(),code):
+    if action in ("add","rename") and db.one("SELECT code FROM closure_options WHERE category=? AND normalized=? AND code<>?",category,name.casefold(),code if action=="rename" else ""):
         raise notice("Ya existe una opción con ese nombre.")
     if action=="add":
         db.run("INSERT INTO closure_options(code,category,name,normalized) VALUES(?,?,?,?)",uuid4().hex,category,name,name.casefold())
