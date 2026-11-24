@@ -7,6 +7,8 @@ import closure_catalog
 import iam
 import sla_catalog
 import manual_catalog
+import academy
+import bi
 import manuals
 import operations
 import notifications
@@ -125,6 +127,7 @@ def initialize():
             REFERENCES staff_messages, issue INTEGER NOT NULL REFERENCES issues)""")
         db.run("CREATE INDEX IF NOT EXISTS staff_messages_pair ON staff_messages(sender,recipient,id)")
         manual_catalog.install(db,ident)
+        academy.install(db)
         db.run("CREATE TABLE IF NOT EXISTS resolutions(issue INTEGER PRIMARY KEY REFERENCES issues,uid INTEGER NOT NULL REFERENCES users)")
         db.run("CREATE TABLE IF NOT EXISTS stats_migration(version INTEGER PRIMARY KEY)")
         if db.run("INSERT INTO stats_migration VALUES(1) ON CONFLICT DO NOTHING").rowcount:
@@ -279,7 +282,7 @@ def portal(db, env, append_header):
     iam_api=path.startswith("/api/admin/")
     if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = iam_api or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
             if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
@@ -389,7 +392,7 @@ def portal(db, env, append_header):
         new_session(row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
-        if iam_api:
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], user["role"] == ROLES[0]
@@ -410,7 +413,7 @@ def portal(db, env, append_header):
         new_session(uid)
         return redirect("/")
     if user["first_login"]:
-        if iam_api:
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
     if iam_api:
@@ -568,7 +571,7 @@ def portal(db, env, append_header):
         elif method!="GET":
             raise Notice("Selecciona un destinatario.")
         return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments,assignable=assignable)
-    if path in ("/reportes","/reportes/excel") and not permissions["reports"]:
+    if path in ("/reportes","/reportes/excel","/api/reportes/bi-data","/reportes/exportar-excel-bi") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
     args = () if admin else (uid,)
@@ -652,6 +655,15 @@ def portal(db, env, append_header):
             db.run("INSERT INTO project_clients VALUES(?,?) ON CONFLICT DO NOTHING",pid,client_key)
         db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
         return redirect(path)
+    if path in ("/api/reportes/bi-data","/reportes/exportar-excel-bi") and method=="GET":
+        data=bi.dataset(db,uid,admin,env,now,Notice)
+        if path.startswith("/api/"):
+            return iam.reply(data)
+        return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            ("Content-Disposition",'attachment; filename="ASIT_DESK_BI.xlsx"')],bi.workbook(data)
+    lesson=re.fullmatch(r"/api/academia/lecciones/([1-9][0-9]{0,8})/progreso",path)
+    if lesson and method=="POST":
+        return iam.reply(academy.progress(db,uid,admin,int(lesson[1]),form,now,Notice,PG))
     if path=="/manuales":
         if method=="POST":
             if not admin:
@@ -661,6 +673,7 @@ def portal(db, env, append_header):
             title=paths[0].split("/")[0] if folder else value(form,"title")
             gid=db.one("INSERT INTO manual_groups(name,shared) VALUES(?,0) RETURNING id",title)["id"]
             manual_catalog.audience(db,gid,form,staff,Notice)
+            academy.metadata(db,gid,form,Notice)
             for rel,(filename,data) in zip(paths,files):
                 try:
                     mime,preview=manuals.prepare(filename,data,Notice)
@@ -669,7 +682,7 @@ def portal(db, env, append_header):
                 mid=db.one("INSERT INTO manuals(title,filename,mime,content,preview) VALUES(?,?,?,?,?) RETURNING id",filename if folder else title,filename,mime,data,preview)["id"]
                 db.run("INSERT INTO manual_paths VALUES(?,?,?)",mid,gid,rel)
             return redirect(path)
-        return page("manuales.html",groups=manual_catalog.catalog(db,uid,admin),staff=staff,**ctx)
+        return page("manuales.html",academy=academy.catalog(db,uid,admin),academy_areas=academy.areas(db),compliance=academy.compliance(db) if admin else [],staff=staff,**ctx)
     access=re.fullmatch(r"/manuales/acceso/(-?[1-9][0-9]*)",path)
     if access and method=="POST":
         if not admin:
@@ -689,6 +702,8 @@ def portal(db, env, append_header):
         if not db.one("SELECT id FROM manual_groups WHERE id=?",gid):
             raise Notice("Carpeta no disponible.",404)
         manual_catalog.audience(db,gid,form,staff,Notice)
+        if "academy_area" in form:
+            academy.metadata(db,gid,form,Notice)
         return redirect("/manuales")
     route=re.fullmatch(r"/manuales/([1-9][0-9]*)/(ver|descargar)",path)
     if route and method=="GET":
@@ -958,7 +973,7 @@ def portal(db, env, append_header):
                 ) a JOIN users u ON u.id=a.uid
                 WHERE (?=0 OR a.uid=?) ORDER BY a.stamp DESC, a.id DESC LIMIT 101 OFFSET ?""",
                 int(selected or 0),int(selected or 0),offset)
-            return page("reportes.html",**ctx,series=series,activity=activity[:100],users=users,
+            return page("reportes.html",**ctx,bi=bi.dataset(db,uid,admin,env,now,Notice),series=series,activity=activity[:100],users=users,
                         selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
         dashboard_people=[]
         reopened_count=0
@@ -980,8 +995,10 @@ def portal(db, env, append_header):
 def application(env, start_response):
     path = env.get("PATH_INFO","/")
     form_targets = "'self' https://login.microsoftonline.com" if path == "/outlook" else "'self'"
-    headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","DENY"),("Referrer-Policy","same-origin"),
-               ("Content-Security-Policy",f"default-src 'self'; frame-ancestors 'none'; form-action {form_targets}; base-uri 'none'")]
+    frame=bool(re.fullmatch(r"/manuales/[1-9][0-9]*/ver",path))
+    ancestors="'self'" if frame else "'none'"
+    headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","SAMEORIGIN" if frame else "DENY"),("Referrer-Policy","same-origin"),
+               ("Content-Security-Policy",f"default-src 'self'; frame-ancestors {ancestors}; form-action {form_targets}; base-uri 'none'")]
     if path=="/service-worker.js" and env.get("REQUEST_METHOD")=="GET":
         start_response("200 OK",headers+[("Content-Type","text/javascript; charset=utf-8"),("Cache-Control","no-cache")])
         return [(ROOT/"static"/"service-worker.js").read_bytes()]
@@ -997,8 +1014,8 @@ def application(env, start_response):
             code, extra, body = portal(db,env,headers.append)
             actor=env.get("desk.actor")
             method=env["REQUEST_METHOD"]
-            if actor and path not in ("/api/presence/heartbeat","/api/admin/usuarios/bulk-preview") and ((method in ("POST","PUT","PATCH","DELETE") and code in (200,303) and (path!="/login" or code==303))
-                          or (method=="GET" and code==200 and (path.endswith("/descargar") or path=="/reportes/excel"))):
+            if actor and not path.startswith("/api/academia/") and path not in ("/api/presence/heartbeat","/api/admin/usuarios/bulk-preview") and ((method in ("POST","PUT","PATCH","DELETE") and code in (200,303) and (path!="/login" or code==303))
+                          or (method=="GET" and code==200 and (path.endswith("/descargar") or path in ("/reportes/excel","/reportes/exportar-excel-bi")))):
                 action=env.get("desk.action") or ("Descarga" if method=="GET" else {
                     "/login":"Inicio de sesión","/salir":"Cierre de sesión",
                     "/clave":"Cambio de contraseña","/slack":"Mensaje en Slack",

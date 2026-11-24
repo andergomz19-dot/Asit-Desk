@@ -29,6 +29,32 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path in ("/manuales","/api/academia/lecciones/101/progreso"):
+        complete=path.startswith("/api/")
+        course=dict(id=8,title="Curso de prueba",area="Sistemas",minutes=12,mandatory=True,readers=[],shared=True,
+            lessons=[dict(id=101,title="Guía de trabajo",module="01 Introducción",path="Guía.xlsx",format="office",completed=complete,seconds_seen=0,study_seconds=0,updated=1 if complete else None)],
+            total=1,done=int(complete),percent=100 if complete else 0,started=complete,formats=["office"])
+        data=dict(courses=[course],summary=dict(percent=course["percent"],completed=int(complete),started=0,minutes=0,resume=None))
+        if complete:
+            if route.request.post_data_json.get("completed"):
+                route.fulfill(json=data)
+            else:
+                course["done"]=course["percent"]=data["summary"]["percent"]=data["summary"]["completed"]=0
+                course["lessons"][0]["completed"]=False
+                route.fulfill(json=data)
+        else:
+            route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
+    elif path in ("/reportes","/api/reportes/bi-data"):
+        from urllib.parse import parse_qs
+        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente="",area="",responsable="",prioridad="",estado="",sla="",drill_date="",drill_type="")
+        filters.update({k:v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
+        data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["p:7","Proyecto prueba"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
+            charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["Proyecto prueba"],ids=["p:7"],values=[1]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
+            ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
+        if path.startswith("/api/"):
+            route.fulfill(json=data)
+        else:
+            route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,**context),content_type="text/html")
     elif path == "/usuarios":
         data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
                   departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
@@ -160,6 +186,28 @@ with sync_playwright() as playwright:
         page.locator('#iam-password [name="modo_password"][value="manual"]').check()
         expect(page.locator("#iam-password [data-manual]")).to_be_visible()
         page.locator("#iam-password [data-close]").first.tap()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto("https://desk.test/manuales")
+        expect(page.locator("#acad-courses .acad-course")).to_have_count(1)
+        page.get_by_role("button",name="Iniciar curso",exact=True).tap()
+        expect(page.locator("#acad-classroom")).to_be_visible()
+        expect(page.get_by_role("link",name="Descargar material")).to_be_visible()
+        page.locator("#acad-done").tap()
+        expect(page.locator("#acad-done")).to_have_text("Lección completada")
+        page.locator("#acad-close").tap()
+        expect(page.locator("#acad-global-label")).to_have_text("100% completado")
+        page.get_by_role("button",name="+ Publicar manual",exact=True).tap()
+        expect(page.locator("#acad-publish")).to_be_visible()
+        page.locator("#acad-publish-close").tap()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto("https://desk.test/reportes")
+        expect(page.locator("#bi-chart-states")).to_be_visible()
+        assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
+        page.locator(".bi-states .bi-chart-data summary").tap()
+        page.locator("#bi-alt-states button").first.tap()
+        expect(page.locator("#bi-drill")).to_contain_text("Nueva")
+        expect(page.locator("#bi-export")).to_have_attribute("href",__import__("re").compile("estado=Nueva"))
+        expect(page.locator("#bi-tickets a")).to_have_attribute("href","/incidencias/9")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser.close()
 
