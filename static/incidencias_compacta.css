@@ -11,11 +11,10 @@
 .triage-bar h2{font-size:.99rem;margin:0;font-weight:750}
 .triage-summary #count{font-size:.76rem;padding:.24rem .5rem;white-space:nowrap}
 .triage-summary button{padding:.25rem .55rem;font-size:.76rem;min-height:30px}
-#triage-filter-toggle{display:none}
-#triage-controls{grid-template-columns:minmax(0,1.7fr) repeat(4,minmax(0,1fr));gap:.35rem .45rem;align-items:end;margin-bottom:.55rem}
+#triage-controls{grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem .8rem;align-items:end;margin:0}
 .triage-extra{display:contents}
-#triage-controls label{margin:0;min-width:0;font-size:.72rem;line-height:1.2;font-weight:650}
-#triage-controls :is(input,select){margin:.18rem 0 0;padding:.34rem .4rem;min-height:33px;font-size:.8rem;border-radius:.35rem}
+#triage-controls label{margin:0;min-width:0;font-size:.82rem;line-height:1.2;font-weight:650}
+#triage-controls :is(input,select){margin:.18rem 0 0;padding:.34rem .4rem;min-height:40px;font-size:.86rem;border-radius:.35rem}
 .triage-search{position:relative;gap:0}
 #triage-controls #search{width:100%;padding-right:1.85rem}
 #triage-controls #erase{position:absolute;right:3px;bottom:3px;width:26px;height:26px;padding:0;border:0;background:transparent;font-size:1rem;line-height:1}
@@ -53,6 +52,21 @@
 .triage-preview-body{padding:.6rem .75rem;overflow:auto;overscroll-behavior:contain;min-height:0}
 .triage-preview-body small{display:block;font-size:.72rem;font-weight:750;margin-bottom:.25rem}
 .triage-preview-body p{margin:0;color:inherit;font-size:.83rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
-@media(min-width:1600px){#triage-controls{grid-template-columns:minmax(185px,1.7fr) repeat(8,minmax(0,1fr))}}
-@media(max-width:1100px){#triage-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:700px){.layout main:has(#triage){padding:.5rem}#triage{padding:.5rem}#triage-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.triage-search-field{grid-column:1/-1}#triage-filter-toggle{display:inline-block}#triage-controls[data-collapsed=true] .triage-extra{display:none}.triage-summary{gap:.25rem}#triage .triage-scroll{max-height:65dvh}#triage-controls :is(input,select){min-height:38px}#triage .triage-preview-trigger{width:32px;height:32px}}
+
+.triage-actions{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.triage-actions #open-filters{display:inline-flex;align-items:center;gap:.35rem;padding:.44rem .75rem;font-size:.86rem;min-height:36px;white-space:nowrap}
+#filter-count{display:inline-grid;place-items:center;min-width:1.25rem;height:1.25rem;padding:0 .22rem;border-radius:1rem;background:#2563eb;color:white;font-size:.72rem}
+#filter-count[hidden]{display:none}
+#triage #filters-modal{position:fixed;inset:0;margin:auto;width:min(760px,calc(100vw - 24px));max-width:none;max-height:min(85dvh,680px);padding:0;border-radius:.9rem;border:1px solid var(--edge);background:var(--surface);color:var(--text);box-shadow:0 20px 60px #0005;overflow:hidden}
+#triage #filters-modal[open]{display:flex}
+#triage #filters-modal::backdrop{background:#0f172a88;backdrop-filter:blur(2px)}
+.filters-shell{display:flex;flex-direction:column;width:100%;min-height:0;max-height:inherit}
+.filters-head,.filters-foot{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.75rem 1rem;flex:none}
+.filters-head{border-bottom:1px solid var(--edge);background:var(--head)}
+.filters-head h2{margin:0;font-size:1.1rem}.filters-head small{display:block;font-size:.75rem;margin-top:.2rem}
+.filters-head #close-filters{padding:.25rem .65rem;font-size:1.2rem}
+.filters-body{padding:.85rem 1rem;overflow:auto;min-height:0;overscroll-behavior:contain}
+.filters-foot{border-top:1px solid var(--edge);justify-content:flex-end;flex-wrap:wrap}
+.filters-foot button{font-size:.83rem;padding:.5rem .75rem}
+@media(max-width:700px){.layout main:has(#triage){padding:.5rem}#triage{padding:.5rem}#triage-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.triage-search-field{grid-column:1/-1}.triage-summary{gap:.25rem}#triage .triage-preview-trigger{width:32px;height:32px}.filters-head,.filters-body,.filters-foot{padding:.65rem}.filters-foot button{font-size:.78rem;padding:.45rem .6rem}}
+@media(max-width:360px){#triage-controls{grid-template-columns:1fr}}

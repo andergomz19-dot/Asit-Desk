@@ -1,18 +1,14 @@
 (() => {
 'use strict';
 const root=document.querySelector('#triage');if(!root)return;
-const $=q=>root.querySelector(q),table=$('.triage-scroll'),controls=$('#triage-controls'),toggle=$('#triage-filter-toggle'),panel=$('#triage-preview'),chooser=$('#chooser');
-const mobile=matchMedia('(max-width:700px)');let collapsed=mobile.matches;
-function syncFilters(){controls.dataset.collapsed=String(collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.textContent=collapsed?'Mostrar filtros':'Ocultar filtros';fit();}
-toggle.addEventListener('click',()=>{collapsed=!collapsed;syncFilters();});
-mobile.addEventListener('change',e=>{collapsed=e.matches;syncFilters();});
+const $=q=>root.querySelector(q),table=$('.triage-scroll'),panel=$('#triage-preview'),chooser=$('#chooser'),filterModal=$('#filters-modal');
 function fit(){
- if(mobile.matches){table.style.removeProperty('max-height');return;}
  const top=table.getBoundingClientRect().top+scrollY;
- table.style.maxHeight=Math.max(240,innerHeight-top-12)+'px';
+ table.style.maxHeight=Math.max(200,innerHeight-top-12)+'px';
 }
-const observer=new ResizeObserver(fit);observer.observe(controls);observer.observe($('.triage-bar'));observer.observe(document.querySelector('.triage-heading'));window.addEventListener('resize',fit);
-syncFilters();
+const observer=new ResizeObserver(fit);
+observer.observe($('.triage-bar'));observer.observe(document.querySelector('.triage-heading'));observer.observe($('#feedback'));
+window.addEventListener('resize',fit);fit();
  // Escape from the scroll container so the preview is not clipped.
  document.body.append(panel);
  const closeButton=panel.querySelector('#triage-preview-close'),body=panel.querySelector('.triage-preview-body'),text=panel.querySelector('#triage-preview-text');
@@ -32,7 +28,7 @@ syncFilters();
  panel.style.left=left+'px';panel.style.top=Math.max(8,Math.min(innerHeight-h-8,top))+'px';
  }
  function open(row,origin,pin=false){
- if(chooser.open||row.hidden)return;
+ if(chooser.open||filterModal.open||row.hidden)return;
  clearTimeout(showTimer);clearTimeout(hideTimer);
  if(current&&current!==row)current.querySelector('.triage-preview-trigger')?.setAttribute('aria-expanded','false');
  current=row;anchor=origin||row.querySelector('.triage-subject');pinned=pin;
@@ -44,7 +40,7 @@ syncFilters();
  }
  function later(){clearTimeout(showTimer);clearTimeout(hideTimer);if(!pinned)hideTimer=setTimeout(()=>hide(),180);}
  table.addEventListener('pointerover',e=>{
- if(e.pointerType!=='mouse'||pinned||chooser.open)return;
+ if(e.pointerType!=='mouse'||pinned||chooser.open||filterModal.open)return;
  const row=e.target.closest('tr[data-id]');if(!row)return;
  clearTimeout(hideTimer);if(row===current||row.contains(e.relatedTarget))return;
  clearTimeout(showTimer);showTimer=setTimeout(()=>open(row,e.target.closest('td')||row),350);
