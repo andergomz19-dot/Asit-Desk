@@ -103,7 +103,7 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                      iid,uid,"\n".join(changes),now)
         db.run("INSERT INTO internal_events VALUES(?)",event["id"])
-    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,kind=kind,sla=clock,
+    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,kind=kind,sla=sla_catalog.view_clock(clock,area,state,now),
                          **({"closure":dict(closure_catalog.existing(db,iid),classification=clock.get("classification_close",""))} if closure_catalog.needs(issue["state"],state) else {})))
 
 

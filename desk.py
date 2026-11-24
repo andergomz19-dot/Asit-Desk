@@ -875,7 +875,7 @@ def portal(db, env, append_header):
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             WHERE o.issue=? ORDER BY o.id""",iid) if manage and mail else []
         ctx["deliveries"]=pending
-        ctx["sla"]=sla_catalog.snapshot(db,iid)
+        ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
             ctx.update(closure_data=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{item["project"]})),
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
@@ -907,7 +907,7 @@ def portal(db, env, append_header):
                 ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
                         directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,
-                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,(i["id"] for i in issues)))
+                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
             teams.setdefault(member["project"],[]).append(member)

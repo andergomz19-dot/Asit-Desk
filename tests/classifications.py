@@ -62,8 +62,9 @@ def main():
         assert '<tr  data-id="1"' in listing and '<tr hidden data-id="2"' in listing
         assert f'data-kind="{code}"' in request("/?tab=programador",user=2)
         stamp = db.one("SELECT updated FROM issues WHERE id=1")["updated"]
+        assigned_at=db.one("SELECT area_assigned_at FROM issue_sla WHERE issue=1")["area_assigned_at"]
         for elapsed, count in ((1799,0),(1800,1),(3600,1)):
-            rows = desk.notifications.feed(db,2,False,True,True,stamp+elapsed)
+            rows = desk.notifications.feed(db,2,False,True,True,assigned_at+elapsed)
             notices = [r for r in rows if r["kind"]=="reminder"]
             assert len(notices)==count and (not count or notices[0]["stamp"]==stamp+elapsed)
         update = dict(form,code=code,revision="1",name="NUR revisado")
@@ -73,7 +74,7 @@ def main():
         desk.initialize()
         assert "NUR revisado" in request("/incidencias/1")
         assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
-        assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,stamp+3600))
+        assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,assigned_at+3600))
         def api(path, payload, user=1, csrf="token", status=200):
             body=json.dumps(payload).encode()
             env=dict(PATH_INFO=path, REQUEST_METHOD="POST", CONTENT_TYPE="application/json",

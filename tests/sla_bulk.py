@@ -44,6 +44,11 @@ def main():
         switch=json.loads(call(url,"POST",dict(campo="area",valor="Redes Personas Morales",version=now)))
         assert switch["sla"]["area_assigned_at"] and switch["sla"]["sla_due_at"] is None
         start=switch["sla"]["area_assigned_at"]
+        sample=dict(area_assigned_at=100,sla_due_at=100+86400,yellow_percent=35)
+        assert sla_catalog.evaluate(sample,"Redes","Nueva",100)["tone"]=="green"
+        assert sla_catalog.evaluate(sample,"Redes","Nueva",100+int(86400*.65))["tone"]=="yellow"
+        assert sla_catalog.evaluate(sample,"Redes","Nueva",100+86400)["tone"]=="red"
+        assert sla_catalog.evaluate(dict(sample,sla_completed_at=110),"Redes","Cerrada",999999)["tone"]=="green"
         select=json.loads(call(url,"POST",dict(campo="kind",valor="official-sla-16",version=switch["version"])))
         assert select["sla"]["sla_due_at"]==start+3*86400
         version=select["version"]

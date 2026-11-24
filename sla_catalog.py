@@ -59,6 +59,8 @@ def all_records(db):
         item=dict(row)
         item["areas"]=json.loads(item["areas"])
         item["people"]=json.loads(item["people"])
+        item["requiere_sla"]=item["duration"]>0
+        item["sla_horas"]=duration_seconds(item)/3600
         result.append(item)
     return result
 
@@ -186,9 +188,41 @@ def choices(db,projects):
     return [dict(code=r["code"],name=r["name"],subarea=r["subarea"],areas=r["areas"],project=r["project"],duration=r["duration"],unit=r["unit"])
         for r in all_records(db) if not r["archived"] and (r["project"] is None or r["project"] in projects)]
 
-def clocks(db,ids):
-    ids=set(ids)
-    return {r["issue"]:dict(r) for r in db.rows("SELECT * FROM issue_sla") if r["issue"] in ids}
+def human_duration(seconds):
+    minutes=abs(int(seconds))//60
+    days,rem=divmod(minutes,1440)
+    hours,mins=divmod(rem,60)
+    return f"{days}d {hours}h" if days else f"{hours}h {mins}m" if hours else f"{mins}m"
+
+def evaluate(clock,area,state,now):
+    start=clock.get("area_assigned_at")
+    due=clock.get("sla_due_at")
+    completed=clock.get("sla_completed_at")
+    if not area:
+        return dict(tone="neutral",label="Pendiente de área",remaining_seconds=None)
+    if start is None:
+        return dict(tone="neutral",label="Sin fecha SLA registrada",remaining_seconds=None)
+    if due is None:
+        return dict(tone="neutral",label="Sin SLA" if clock.get("kind") else "Sin SLA / por clasificar",remaining_seconds=None)
+    closed=state in TERMINAL and completed is not None
+    remaining=due-(completed if closed else now)
+    if closed:
+        tone="green" if remaining>=0 else "red"
+        label="Cumplido en tiempo" if remaining>=0 else "Fuera de SLA +"+human_duration(remaining)
+    elif remaining<=0:
+        tone="red";label="Vencido "+human_duration(remaining)
+    else:
+        total=max(1,due-start)
+        tone="yellow" if remaining/total<=clock.get("yellow_percent",35)/100 or total==86400 and remaining<=14400 else "green"
+        label=human_duration(remaining)+" restantes"
+    return dict(tone=tone,label=label,remaining_seconds=remaining)
+
+def view_clock(clock,area,state,now):
+    return dict(clock,server_now=now,display=evaluate(clock,area,state,now))
+
+def clocks(db,issues,now):
+    by_id={r["issue"]:dict(r) for r in db.rows("SELECT * FROM issue_sla")}
+    return {i["id"]:view_clock(by_id.get(i["id"],{}),i["area"],i["state"],now) for i in issues}
 
 def catalog_view(db):
     return dict(records=all_records(db),departments=[dict(r) for r in db.rows("SELECT id,name FROM iam_departments WHERE active=1 ORDER BY name")])

@@ -21,7 +21,8 @@
     select('request_type',catalog.request_types.map(x=>[x,x]),record.request_type);
     select('client',Object.entries(catalog.clients),record.client||client);
     select('resolver',catalog.people.map(x=>[x.id,x.name]),record.resolver||assignee||catalog.actor);
-    select('area',catalog.areas.map(x=>[x.code,x.name]),record.area_code);
+    const areaMatch=catalog.areas.find(a=>String(a.name).toLowerCase()===String(area||'').toLowerCase()||(area==='CAT'&&a.name==='Atención a Clientes (CAT)'));
+    select('area',catalog.areas.map(x=>[x.code,x.name]),record.area_code||areaMatch?.code);
     select('solution',catalog.solutions.map(x=>[x.code,x.name]),record.solution_code);
     const field=form.elements.namedItem('closure_classification');
     const norm=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
