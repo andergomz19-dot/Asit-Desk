@@ -1,6 +1,7 @@
 """Presencia por sesión y actualización atómica de incidencias."""
 import json
 import closure_catalog
+import sla_catalog
 import re
 from datetime import datetime, timezone
 
@@ -29,7 +30,7 @@ def directory(db, uid, admin, now):
                       ON u.id=m.uid WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
-    areas = {a.casefold():a for a in AREAS}
+    areas = {a.casefold():a for a in (*AREAS,*sla_catalog.area_names(db))}
     by_area = {}
     for row in rows:
         department = row["department"].strip()
@@ -46,16 +47,25 @@ def response(data):
 
 def update(db, issue, form, directory, states, priorities, uid, now, notice):
     field, value = form.get("campo"), form.get("valor")
-    if field not in ("area","responsable","estatus","prioridad") or not isinstance(value,str):
+    if field not in ("area","responsable","estatus","prioridad","kind") or not isinstance(value,str):
         raise notice("Campo u opción inválida.")
     iid, project = issue["id"],str(issue["project"])
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
+    kind=issue["kind"]
     changes = []
     if field == "area":
         if value not in directory["areas"]:
             raise notice("Selecciona un área registrada.")
         changes.append(f"Área: {area or 'Sin área'} → {value}")
         area = value
+        if area!=issue["area"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,issue["project"],area)):
+            kind=""
+            changes.append("Clasificación anterior retirada al cambiar de área.")
+    if field=="kind":
+        if value and not any(r["code"]==value for r in sla_catalog.available(db,issue["project"],area)):
+            raise notice("Selecciona una clasificación activa de esta área.")
+        kind=value
+        changes.append("Clasificación: "+(next((r["name"] for r in sla_catalog.available(db,issue["project"],area) if r["code"]==kind),None) or "Sin clasificar"))
     if field in ("area","responsable"):
         eligible = {u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==project}
         if field=="responsable" and (not area or (value and value not in eligible)):
@@ -81,9 +91,10 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if not db.run("""UPDATE issues SET state=?,priority=?,assignee=?,updated=?
                      WHERE id=? AND updated=?""",state,priority,assignee,version,iid,issue["updated"]).rowcount:
         raise notice("Cambió la incidencia. Actualiza la bandeja.",409)
-    if area!=issue["area"]:
+    if (area,kind)!=(issue["area"],issue["kind"]):
         db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
-                  ON CONFLICT(issue) DO UPDATE SET area=excluded.area""",iid,issue["kind"],area)
+                  ON CONFLICT(issue) DO UPDATE SET area=excluded.area,kind=excluded.kind""",iid,kind,area)
+    clock=sla_catalog.update(db,issue,area,kind,state,uid,now,notice,form.get("closure_classification",""))
     if closure_catalog.needs(issue["state"],state):
         closure_catalog.save(db,issue,form,state,uid,now,notice)
     elif state!=issue["state"]:
@@ -92,8 +103,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                      iid,uid,"\n".join(changes),now)
         db.run("INSERT INTO internal_events VALUES(?)",event["id"])
-    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,
-                         **({"closure":closure_catalog.existing(db,iid)} if closure_catalog.needs(issue["state"],state) else {})))
+    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,kind=kind,sla=clock,
+                         **({"closure":dict(closure_catalog.existing(db,iid),classification=clock.get("classification_close",""))} if closure_catalog.needs(issue["state"],state) else {})))
 
 
 def resolution(db,iid,uid,state):

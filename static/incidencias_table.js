@@ -7,11 +7,12 @@
   const tbody = $('tbody'), rows = [...tbody.querySelectorAll('tr[data-id]')];
   const filters = [...root.querySelectorAll('[data-filter]')];
   const dialog = $('#chooser'), save = $('#save'), feedback = $('#feedback');
-  const labels = {area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad'};
+  const labels = {area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad',kind:'Clasificación'};
   const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
   const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   let sortKey = '', direction = 1, editor = null, timer;
   function label(row,key) {
+    if(key==='kind')return data.kind_names?.[row.dataset.kind]||row.dataset.kind||'Clasificar';
     if (key==='responsable') return data.names[row.dataset.responsable] || 'Sin asignar';
     return row.dataset[key] || (key==='area' ? 'Sin área' : '');
   }
@@ -91,6 +92,10 @@
       return [{id:'ninguno',name:'Sin asignar'},...(data.directory.users[row.dataset.area]||[])
         .filter(u=>u.project===row.dataset.project)];
     }
+    if(key==='kind'){
+      const norm=s=>String(s||'').toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
+      return [{id:'',name:'Sin clasificación'},...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
+    }
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:data.priorities;
     return values.map(name=>({id:name,name}));
   }
@@ -169,7 +174,7 @@
     if(key==='estatus' && window.AsitClosure?.terminal(staged)) {
       ctx.saving=true; save.disabled=true;
       try {
-        closure=await window.AsitClosure.open(data.closure,data.closure_records[row.dataset.id],staged,row.dataset.client,row.dataset.responsable==='ninguno'?'':row.dataset.responsable);
+        closure=await window.AsitClosure.open(data.closure,data.closure_records[row.dataset.id],staged,row.dataset.client,row.dataset.responsable==='ninguno'?'':row.dataset.responsable,row.dataset.area,row.dataset.project,row.dataset.kind);
       } finally {ctx.saving=false;save.disabled=false;}
       if(!closure){ctx.staged=row.dataset[key];choose(ctx);$('#pending').textContent=label(row,key);save.disabled=true;return;}
     }
@@ -181,7 +186,8 @@
         body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version),...closure})});
       const result=await r.json();
       if(!r.ok) throw new Error(result.error||'Error al guardar.');
-      const {closure: savedClosure,...rowResult}=result;
+      const {closure: savedClosure,sla,...rowResult}=result;
+      if(sla)window.AsitSla?.update(row.querySelector('[data-sla]'),sla,result.area,result.estatus);
       Object.assign(row.dataset,rowResult,{responsable:result.responsable||'ninguno',priorityWeight:data.priorities.indexOf(result.prioridad)+1});
       if(result.closure) data.closure_records[row.dataset.id]=result.closure;
       paint(row); close(); apply(); row.classList.remove('saved'); void row.offsetWidth; row.classList.add('saved');

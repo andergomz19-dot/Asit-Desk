@@ -5,6 +5,7 @@ import incident_triage as triage
 import classification_catalog
 import closure_catalog
 import iam
+import sla_catalog
 import manual_catalog
 import manuals
 import operations
@@ -153,6 +154,8 @@ def initialize():
                 raise ValueError("Configura ADMIN_RFC y una contraseña temporal de al menos 12 caracteres")
             db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
         iam.install(db,PG,ident,ROLES,PRIORITIES)
+        sla_catalog.install(db,PG,ident,workflow.AREAS)
+        sla_catalog.seed(db)
         db.conn.commit()
     finally:
         db.conn.close()
@@ -585,7 +588,14 @@ def portal(db, env, append_header):
         if method == "POST":
             if PG:
                 db.one("SELECT pg_advisory_xact_lock(71833423)")
-            classification_catalog.save(db, form, projects, staff, PRIORITIES, Notice)
+            if form.get("action")=="hierarchy_seed":
+                sla_catalog.seed(db)
+            elif form.get("action","").startswith("hierarchy_"):
+                sla_catalog.save(db,form,PRIORITIES,Notice)
+            else:
+                classification_catalog.save(db, form, projects, staff, PRIORITIES, Notice)
+            if env.get("HTTP_ACCEPT")=="application/json":
+                return iam.reply(sla_catalog.catalog_view(db))
             env["desk.action"] = "Archivar clasificación" if form.get("action") == "archive" else "Guardar clasificación"
             return redirect(path)
         params = parse_qs(env.get("QUERY_STRING",""))
@@ -603,7 +613,8 @@ def portal(db, env, append_header):
                     groups.setdefault(area, []).append(c)
         return page("clasificaciones.html", **ctx, groups=dict(sorted(groups.items())), query=query,
                     record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=workflow.AREAS,
-                    units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS)
+                    units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS,
+                    hierarchy=sla_catalog.catalog_view(db))
     if path in ("/outlook","/outlook/regreso"):
         if not admin:
             raise Notice("Solo administración puede conectar el buzón.",403)
@@ -813,7 +824,7 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if kind not in ("",*kinds) or area not in ("",classification["area"],*workflow.AREAS):
+                if kind not in ("",*kinds) or area not in ("",classification["area"],*sla_catalog.area_names(db),*workflow.AREAS):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
@@ -824,6 +835,7 @@ def portal(db, env, append_header):
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
+                sla_catalog.update(db,item,area,kind,state,uid,now,Notice,form.get("closure_classification",""))
                 if closure_catalog.needs(item["state"],state):
                     closure_catalog.save(db,item,form,state,uid,now,Notice)
                 elif state!=item["state"]:
@@ -861,13 +873,15 @@ def portal(db, env, append_header):
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             WHERE o.issue=? ORDER BY o.id""",iid) if manage and mail else []
         ctx["deliveries"]=pending
+        ctx["sla"]=sla_catalog.snapshot(db,iid)
         if manage:
-            ctx.update(closure_data=closure_catalog.directory(db,uid),closure_record=closure_catalog.existing(db,iid))
+            ctx.update(closure_data=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{item["project"]})),
+                       closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if params.get("borrador")==["1"] else {}
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
-            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*workflow.AREAS,*([classification["area"]] if classification["area"] else [])])))
+            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*sla_catalog.area_names(db),*workflow.AREAS,*([classification["area"]] if classification["area"] else [])])))
         suggested = None
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
@@ -884,14 +898,14 @@ def portal(db, env, append_header):
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:
-                ctx["closure_data"]=closure_catalog.directory(db,uid)
+                ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
                 ids={i["id"] for i in issues}
-                ctx["closure_records"]={str(r["issue"]):dict(r) for r in db.rows("SELECT * FROM issue_closure") if r["issue"] in ids}
+                ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows("SELECT * FROM issue_closure") if r["issue"] in ids}
             else:
                 ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
                         directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,
-                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now))
+                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,(i["id"] for i in issues)))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
             teams.setdefault(member["project"],[]).append(member)
@@ -987,7 +1001,7 @@ def application(env, start_response):
             db.conn.commit()
         except Notice as err:
             db.conn.rollback()
-            if path.endswith("/quick-update") or path.startswith("/api/"):
+            if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json"):
                 code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
             else:
                 code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()

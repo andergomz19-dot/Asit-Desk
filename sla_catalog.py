@@ -62,11 +62,15 @@ def all_records(db):
         result.append(item)
     return result
 
+def normalized_area(value):
+    value=value.casefold().strip()
+    return "cat" if value=="atención a clientes (cat)" else value
+
 def available(db,project,area):
     if not area:
         return []
     return [r for r in all_records(db) if not r["archived"] and r["project"] in (None,project)
-            and area.casefold() in {a.casefold() for a in r["areas"]}]
+            and normalized_area(area) in {normalized_area(a) for a in r["areas"]}]
 
 def duration_seconds(row):
     return row["duration"]*{"minutos":60,"horas":3600,"días":86400}.get(row["unit"],0) if row else 0
@@ -89,6 +93,8 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
     closure=next((r for r in rows if r["code"]==close_code),None)
     if terminal and state!=old_state and not closure:
         raise notice("Selecciona una clasificación de cierre activa del área actual.")
+    if old_state in TERMINAL and terminal and (changed_area or changed_kind):
+        raise notice("Reabre la incidencia antes de cambiar su área o clasificación.")
     if not (changed_area or changed_kind or state!=old_state):
         return old
     # No inventar fecha de asignación de incidencias anteriores a la migración.
@@ -96,7 +102,7 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
         start=now if area else None
     else:
         start=old.get("area_assigned_at")
-    if old_state in TERMINAL and terminal and not changed_area and not changed_kind:
+    if old_state in TERMINAL and terminal:
         due=old.get("sla_due_at")
         end=old.get("sla_completed_at") or now
         percent=old.get("yellow_percent",35)
@@ -121,7 +127,7 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
         resolved=resolved or now
     record=dict(issue=issue["id"],area=area,kind=kind,area_assigned_at=start,
         sla_due_at=due,sla_completed_at=end,yellow_percent=percent,
-        classification_close=close_code or old.get("classification_close"),resolved_at=resolved)
+        classification_close=None if reopening else close_code or old.get("classification_close"),resolved_at=resolved)
     db.run("""INSERT INTO issue_sla(issue,area,kind,area_assigned_at,sla_due_at,sla_completed_at,yellow_percent,classification_close,resolved_at)
         VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(issue) DO UPDATE SET area=excluded.area,kind=excluded.kind,
         area_assigned_at=excluded.area_assigned_at,sla_due_at=excluded.sla_due_at,sla_completed_at=excluded.sla_completed_at,
@@ -166,7 +172,7 @@ def save(db,form,priorities,notice):
         or not 1<=yellow<=99 or minutes not in (0,30,60,120,240,1440)):
         raise notice("Tiempo o frecuencia no válidos.")
     if db.one("""SELECT code FROM classification_catalog WHERE normalized=? AND area_id=? AND archived=0 AND code<>?
-        AND (project=? OR (project IS NULL AND ? IS NULL))""",name.casefold(),dep["id"],code,project,project):
+        AND (project=? OR (project IS NULL AND CAST(? AS INTEGER) IS NULL))""",name.casefold(),dep["id"],code,project,project):
         raise notice("Ya existe esa clasificación para el área y cliente.",409)
     values=(project,name,name.casefold(),description,form["priority"],duration,unit,json.dumps([dep["name"]]),dep["id"],track,yellow,minutes)
     if old:
@@ -175,3 +181,14 @@ def save(db,form,priorities,notice):
     else:
         db.run("""INSERT INTO classification_catalog(project,name,normalized,description,priority,duration,unit,areas,area_id,subarea,yellow_percent,minutes,code)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",*values,uuid4().hex)
+
+def choices(db,projects):
+    return [dict(code=r["code"],name=r["name"],subarea=r["subarea"],areas=r["areas"],project=r["project"],duration=r["duration"],unit=r["unit"])
+        for r in all_records(db) if not r["archived"] and (r["project"] is None or r["project"] in projects)]
+
+def clocks(db,ids):
+    ids=set(ids)
+    return {r["issue"]:dict(r) for r in db.rows("SELECT * FROM issue_sla") if r["issue"] in ids}
+
+def catalog_view(db):
+    return dict(records=all_records(db),departments=[dict(r) for r in db.rows("SELECT id,name FROM iam_departments WHERE active=1 ORDER BY name")])
