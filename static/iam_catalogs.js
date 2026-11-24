@@ -58,7 +58,7 @@ function matrix(){
  const original=u.projects.includes(Number(project)),global=u.role==='Administrador',box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active;box.setAttribute('aria-label','Acceso de '+u.name);
  box.onchange=()=>{if(box.checked===original)changes.delete(u.id);else changes.set(u.id,{uid:u.id,asignado:box.checked,anterior:original});updateCount();};
  const label=el('label');label.append(box,el('span',global?'Acceso global por rol':u.active?'Asignado':'Cuenta suspendida'));
- row(b,[u.name,u.department_name||u.department,u.role,u.active?'Activa':'Suspendida',label]);
+ row(b,[u.name,u.department_name||u.department||(global?'Todas las áreas':'Sin departamento'),u.role,u.active?'Activa':'Suspendida',label]);
  }updateCount();}
  select.onchange=()=>{if(changes.size&&!confirm('¿Descartar cambios sin guardar?')){select.value=project;return;}changes.clear();project=select.value;fill();};query.oninput=fill;
  host.append(wrap,actions(count,submit));fill();

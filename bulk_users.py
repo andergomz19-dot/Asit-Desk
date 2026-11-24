@@ -73,7 +73,7 @@ def layout(db,env,notice):
             if col=="F" or not vals:
                 continue
             wb.defined_names.add(DefinedName(dest,attr_text="'Catálogos Válidos'!$"+source+"$2:$"+source+"$"+str(len(vals)+1)))
-            rule=DataValidation(type="list",formula1="="+dest,allow_blank=False,showErrorMessage=True)
+            rule=DataValidation(type="list",formula1="="+dest,allow_blank=col=="D",showErrorMessage=True)
             rule.error="Selecciona un valor del catálogo."
             ws.add_data_validation(rule);rule.add(col+"2:"+col+str(MAX_ROWS+2))
         raw=workbook_bytes(wb);mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -158,7 +158,9 @@ def preview(db,rows,actor,notice):
         email=row["correo_electronico"]
         if email and (len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email)):
             errors.append("Correo inválido.")
-        if not 0<len(row["departamento"])<=100:
+        if role=="Administrador" and not dep:
+            pass
+        elif not 0<len(row["departamento"])<=100:
             errors.append("Departamento obligatorio.")
         elif dep not in deps:
             if dep in all_deps:
@@ -208,7 +210,7 @@ def commit(db,env,data,actor,now,notice):
         raise notice("Confirma expresamente los accesos globales de administrador.")
     created=updated=0;initial=[]
     for r in rows:
-        dep=iam.department(db,r["departamento"])
+        dep={"id":None,"name":"","active":1} if r["role"]=="Administrador" and not r["departamento"] else iam.department(db,r["departamento"])
         if not dep["active"]:
             raise notice("El departamento dejó de estar activo.",409)
         if r["existing_id"]:

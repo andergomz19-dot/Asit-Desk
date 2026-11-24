@@ -57,7 +57,7 @@ def install(db,pg,ident,roles,priorities):
     for name,definition in (("department_id","INTEGER REFERENCES iam_departments(id)"),("active","INTEGER NOT NULL DEFAULT 1"),("deactivated_at","BIGINT"),("email","TEXT NOT NULL DEFAULT ''")):
         if name not in cols:
             db.run("ALTER TABLE users ADD COLUMN "+name+" "+definition)
-    for row in db.rows("SELECT id,department FROM users WHERE department_id IS NULL AND password<>'disabled' ORDER BY id"):
+    for row in db.rows("SELECT id,department FROM users WHERE department_id IS NULL AND password<>'disabled' AND (role<>'Administrador' OR TRIM(department)<>'') ORDER BY id"):
         dep=department(db,row["department"].strip() or "Sin departamento")
         db.run("UPDATE users SET department_id=? WHERE id=?",dep["id"],row["id"])
     for index,name in enumerate(priorities,1):
@@ -156,7 +156,9 @@ def profile(db,data,uid,notice):
     if not isinstance(role,str) or role not in iam_catalogs.active_roles(db):
         raise notice("Rol inválido.")
     dep=data.get("departamento_id")
-    if type(dep) is not int or not (d:=db.one("SELECT id,name FROM iam_departments WHERE id=? AND active=1",dep)):
+    if role=="Administrador" and dep is None:
+        d={"id":None,"name":""}
+    elif type(dep) is not int or not (d:=db.one("SELECT id,name FROM iam_departments WHERE id=? AND active=1",dep)):
         raise notice("Selecciona un departamento activo.")
     settings=data.get("permisos",{})
     if not isinstance(settings,dict) or any(k not in operations.PERMISSIONS or v not in ("inherit","0","1") for k,v in settings.items()):
