@@ -53,8 +53,8 @@
     $('#empty').hidden=!!visible.length;
     const count=committed.filter(v=>v.trim()).length;
     $('#reset').hidden=!count;
-    $('#filter-count').hidden=!count;
-    $('#filter-count').textContent=String(count);
+    filterButton.querySelector('#filter-count').hidden=!count;
+    filterButton.querySelector('#filter-count').textContent=String(count);
     filterButton.setAttribute('aria-label',count?'Filtros ('+count+' activos)':'Filtros');
     root.dispatchEvent(new Event('triage:filtered'));
   }
