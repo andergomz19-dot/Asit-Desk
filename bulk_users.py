@@ -11,6 +11,7 @@ from collections import Counter
 from urllib.parse import parse_qs
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.defined_name import DefinedName
@@ -108,7 +109,7 @@ def parse(data,notice):
                 wb.close()
         else:
             raise ValueError()
-    except (ValueError,UnicodeError,binascii.Error,zipfile.BadZipFile,csv.Error,KeyError,TypeError,OSError):
+    except (ValueError,UnicodeError,binascii.Error,zipfile.BadZipFile,csv.Error,KeyError,TypeError,OSError,InvalidFileException):
         raise notice("Archivo inválido. Usa el layout .xlsx o CSV UTF-8 sin fórmulas en los campos de datos.")
     head=next((i for i,row in enumerate(source[:10]) if tuple(str(x or "").strip() for x in row[:8])==HEADERS),None)
     if head is None:

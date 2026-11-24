@@ -150,5 +150,6 @@ root.addEventListener('click',async e=>{
 });
 const url=new URL(location.href);url.searchParams.set('tab','usuarios');history.replaceState(null,'',url);
 const edit=url.searchParams.get('editar');if(edit&&byId(edit))openUser(byId(edit));apply();
+root.addEventListener('iam:refresh',()=>refresh().catch(e=>toast(e.message,true)));
 setInterval(()=>{if(!busy&&!drawer.open&&!pwd.open&&!cred.open&&!document.hidden)refresh().catch(()=>{});},30000);
 })();

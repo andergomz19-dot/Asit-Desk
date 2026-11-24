@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script>{% endblock %}
 {% block content %}
 <section class="iam-page" id="iam" aria-labelledby="iam-title">
 <header class="iam-header"><div><p class="iam-eyebrow">ADMINISTRACIÓN / SEGURIDAD</p><h1 id="iam-title">Gestión de Usuarios, Accesos y Catálogos</h1><p>Administra cuentas, accesos y credenciales desde un solo lugar.</p></div><button class="iam-primary" type="button" id="iam-new">＋ Nuevo usuario</button></header>
@@ -30,6 +30,7 @@
 <td><div class="iam-actions"><button type="button" data-action="edit" title="Editar perfil y accesos" aria-label="Editar {{u.name}}">Editar</button><button type="button" data-action="clients" title="Asignar clientes" aria-label="Clientes de {{u.name}}">Clientes</button><button type="button" data-action="password" title="Cambiar contraseña" aria-label="Contraseña de {{u.name}}">Clave</button><button type="button" data-action="status" {{'disabled' if u.id==iam.actor}}>{{'Reactivar' if u.status=='baja' else 'Suspender'}}</button><button type="button" data-action="delete" class="iam-danger" {{'disabled' if u.id==iam.actor}}>Eliminar</button></div></td>
 </tr>{% endfor %}</tbody></table></div><p id="iam-empty" hidden>No se encontraron usuarios con esos filtros.</p>
 </section></div>
+{% include "bulk_users.html" %}
 <div id="iam-toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="iam-data">{{iam|tojson}}</script><input type="hidden" id="iam-csrf" value="{{csrf}}">
 <dialog id="iam-drawer" class="iam-drawer" aria-labelledby="iam-drawer-title"><form id="iam-user-form"><header><div><p class="iam-eyebrow">IDENTIDAD Y ACCESO</p><h2 id="iam-drawer-title">Nuevo usuario</h2></div><button type="button" data-close aria-label="Cerrar">×</button></header><div class="iam-body">
