@@ -1,5 +1,6 @@
 """Recepción pública y conversación compartida por incidencia."""
 from clients import intake_project
+from iam_catalogs import default_priority
 import hashlib
 import json
 import logging
@@ -37,7 +38,7 @@ def dispatch(db, now, issue=None, agent=None):
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
         AND u.first_login=0 AND u.password<>'disabled' AND u.active=1 AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
-        AND COALESCE(perm.enabled, CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
+        AND COALESCE(perm.enabled, CASE WHEN u.role='Administrador' THEN 1 ELSE COALESCE((SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END) END)=1
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
         AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id))
         """ + "".join(" AND "+f for f in filters) + """
@@ -74,7 +75,7 @@ def create(db, name, title, impact, session, now, pid=None):
         project = "Mesa de ayuda pública"
         pid = intake_project(db,"public",project,"Solicitudes del formulario público",owner)
     iid = db.one("""INSERT INTO issues(project,title,impact,priority,state,reporter,updated)
-                    VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id""",pid,title,impact,uid,now)["id"]
+                    VALUES(?,?,?,?,'Nueva',?,?) RETURNING id""",pid,title,impact,default_priority(db),uid,now)["id"]
     code = secrets.token_urlsafe(24)
     db.run("INSERT INTO public_reports VALUES(?,?,?)",iid,hashlib.sha256(code.encode()).hexdigest(),name)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Solicitud pública registrada.",now)

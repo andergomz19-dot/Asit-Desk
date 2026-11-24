@@ -41,6 +41,7 @@ async function refresh(){
  for(const id of ['iam-filter-dept','iam-filter-role','iam-filter-client']){
   const el=$('#'+id),v=el.value;el.replaceChildren(...doc.querySelector('#'+id).childNodes);el.value=v;if(el.selectedIndex<0)el.selectedIndex=0;
  }
+ form.elements.rol.replaceChildren(...Object.entries(state.roles).map(([k,v])=>new Option(v,k)));
  apply();
 }
 const inputs=['#iam-search','#iam-filter-dept','#iam-filter-role','#iam-filter-client','#iam-filter-status'];
@@ -148,7 +149,7 @@ root.addEventListener('click',async e=>{
   }
  }catch(err){toast(err.message,true);}finally{busy=false;}
 });
-const url=new URL(location.href);url.searchParams.set('tab','usuarios');history.replaceState(null,'',url);
+const url=new URL(location.href);if(!url.searchParams.has('tab')){url.searchParams.set('tab','usuarios');history.replaceState(null,'',url);}
 const edit=url.searchParams.get('editar');if(edit&&byId(edit))openUser(byId(edit));apply();
 root.addEventListener('iam:refresh',()=>refresh().catch(e=>toast(e.message,true)));
 setInterval(()=>{if(!busy&&!drawer.open&&!pwd.open&&!cred.open&&!document.hidden)refresh().catch(()=>{});},30000);

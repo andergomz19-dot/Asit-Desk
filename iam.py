@@ -8,6 +8,7 @@ import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
 import incident_triage
 import operations
+import iam_catalogs
 
 COLORS=("#2563eb","#0d9488","#7c3aed","#ea580c","#be185d","#0369a1")
 ROLES={"Administrador":"Administrador","Supervisor":"Supervisor / Coordinador","Agente":"Agente / Técnico especialista","Usuario":"Usuario"}
@@ -94,7 +95,7 @@ def public_state(db,uid,now):
             projects=assigned.get(r["id"],[]),overrides=overrides.get(r["id"],{}),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
         people.append(p)
-    return dict(users=people,departments=departments,projects=projects,roles=ROLES,
+    return dict(users=people,departments=departments,projects=projects,roles=iam_catalogs.active_roles(db),
         permissions=operations.PERMISSIONS,actor=uid,kpis=dict(
         active=sum(p["status"]=="activo" for p in people),
         online=sum(p["active"] and p["presence"]=="online" for p in people),
@@ -152,7 +153,7 @@ def profile(db,data,uid,notice):
     if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
         raise notice("Correo electrónico inválido.")
     role=data.get("rol")
-    if not isinstance(role,str) or role not in ROLES:
+    if not isinstance(role,str) or role not in iam_catalogs.active_roles(db):
         raise notice("Rol inválido.")
     dep=data.get("departamento_id")
     if type(dep) is not int or not (d:=db.one("SELECT id,name FROM iam_departments WHERE id=? AND active=1",dep)):
@@ -230,6 +231,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
         if path.endswith("bulk-preview"):
             return reply(bulk_users.preview(db,bulk_users.parse(data,notice),actor,notice))
         return bulk_users.commit(db,env,data,actor,now,notice)
+    if path.startswith("/api/admin/catalogos"):
+        return iam_catalogs.api(db,env,path,method,data,actor,now,notice)
     if path=="/api/admin/departamentos" and method=="POST":
         name=string(data,"nombre",100,notice)
         if db.one("SELECT id FROM iam_departments WHERE normalized=?",name.casefold()):

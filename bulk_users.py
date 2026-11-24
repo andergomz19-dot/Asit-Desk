@@ -142,7 +142,7 @@ def preview(db,rows,actor,notice):
     for item in rows:
         row=dict(item)
         row["rfc"]=row["rfc"].upper()
-        role=ROLES.get(row["rol"].casefold(),"")
+        role=next((r for r in roles if r.casefold()==row["rol"].casefold()),ROLES.get(row["rol"].casefold(),""))
         dep=row["departamento"].casefold()
         clients=[x.strip() for x in row["clientes_asignados"].split(",") if x.strip()]
         status=row["estatus_cuenta"].lower() or "activo"
@@ -165,7 +165,7 @@ def preview(db,rows,actor,notice):
                 errors.append("Departamento desactivado.")
             else:
                 warnings.append("Se creará el departamento.")
-        if role not in roles or role not in iam.ROLES:
+        if role not in roles:
             errors.append("Rol no disponible.")
         if any(x.casefold() not in by_name for x in clients):
             errors.append("Uno o más clientes no existen.")

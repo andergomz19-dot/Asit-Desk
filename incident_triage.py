@@ -32,11 +32,12 @@ def directory(db, uid, admin, now):
                       WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
-    areas = {a.casefold():a for a in (*AREAS,*sla_catalog.area_names(db))}
+    inactive={r["normalized"] for r in db.rows("SELECT normalized FROM iam_departments WHERE active=0")}
+    areas = {a.casefold():a for a in (*AREAS,*sla_catalog.area_names(db)) if a.casefold() not in inactive}
     by_area = {}
     for row in rows:
         department = row["department"].strip()
-        if department:
+        if department and department.casefold() not in inactive:
             area = areas.setdefault(department.casefold(),department)
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline")))
@@ -102,7 +103,7 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         changes.append(f"Estado: {state} → {value}")
         state=value
     if field=="prioridad":
-        if value not in priorities:
+        if value not in priorities and value!=priority:
             raise notice("Prioridad inválida.")
         changes.append(f"Prioridad: {priority} → {value}")
         priority=value
@@ -115,7 +116,7 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if (area,kind)!=(issue["area"],issue["kind"]):
         db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
                   ON CONFLICT(issue) DO UPDATE SET area=excluded.area,kind=excluded.kind""",iid,kind,area)
-    clock=sla_catalog.update(db,issue,area,kind,state,uid,now,notice,form.get("closure_classification",""))
+    clock=sla_catalog.update(db,dict(issue,priority=priority),area,kind,state,uid,now,notice,form.get("closure_classification",""))
     if closure_catalog.needs(issue["state"],state):
         closure_catalog.save(db,issue,form,state,uid,now,notice)
     elif state!=issue["state"]:

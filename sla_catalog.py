@@ -115,6 +115,12 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
         if not kind and not policy and len(durations)==1 and rows:
             policy=rows[0]
         seconds=duration_seconds(policy)
+        # Prioridad como respaldo únicamente si no hay política de área/clasificación.
+        # Nunca sustituye una clasificación documental ni reinicia un SLA vigente.
+        if area and not rows and not kind and not policy:
+            fallback=db.one("SELECT sla_value,sla_unit FROM iam_priority_config WHERE name=? AND active=1",issue.get("priority") or "")
+            if fallback and fallback["sla_value"]:
+                seconds=fallback["sla_value"]*{"minutos":60,"horas":3600,"días":86400}.get(fallback["sla_unit"],0)
         if changed_area or changed_kind or reopening or (terminal and not old.get("sla_due_at") and not kind and closure):
             due=start+seconds if start is not None and seconds else None
             percent=policy["yellow_percent"] if policy else 35

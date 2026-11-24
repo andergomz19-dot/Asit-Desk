@@ -58,12 +58,16 @@ def serve(route):
             route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,**context),content_type="text/html")
-    elif path == "/usuarios":
+    elif path in ("/usuarios","/api/admin/catalogos"):
         data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
                   departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
                   roles={"Administrador":"Administrador","Usuario":"Usuario"},permissions={"manage":"Gestionar incidencias"},
                   actor=1,kpis=dict(active=1,online=1,temporary=0,inactive=0,departments=1,clients=1))
-        route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
+        if path.startswith("/api/"):
+            data["users"][0]["active"]=1
+            route.fulfill(json=dict(directory=data,departments=[dict(id=1,name="Sistemas",description="",leader_name=None,color="#2563eb",members=1,tickets=0,active=1)],priorities=[dict(name="Media",weight=2,color="#ca8a04",active=1,is_default=1,sla_value=None,sla_unit=None)],roles=[dict(name="Administrador",members=1,description="",permissions={"manage":True},active=1)],permissions=data["permissions"]))
+        else:
+            route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
                   directory=dict(users={},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado")),
@@ -219,6 +223,17 @@ with sync_playwright() as playwright:
         expect(page.locator("#iam-password [data-manual]")).to_be_visible()
         page.locator("#iam-password [data-close]").first.tap()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("tab",name="Departamentos",exact=True).tap()
+        expect(page.locator("#catalog-content")).to_contain_text("Sistemas")
+        page.get_by_role("tab",name="Prioridades y SLA",exact=True).tap()
+        expect(page.locator("#catalog-content")).to_contain_text("Media")
+        page.get_by_role("tab",name="Roles y permisos",exact=True).tap()
+        expect(page.locator("#catalog-content")).to_contain_text("Reservado al administrador" if False else "Administración de seguridad")
+        page.get_by_role("tab",name="Usuario ↔ Clientes",exact=True).tap()
+        expect(page.locator("#catalog-content")).to_contain_text("Acceso global por rol")
+        assert "tab=clientes" in page.url
+        page.get_by_role("tab",name="Directorio de usuarios",exact=True).tap()
+        expect(page.locator("#iam-directory")).to_be_visible()
         page.goto("https://desk.test/manuales")
         expect(page.locator("#acad-title .asit-hex-academy")).to_be_visible()
         expect(page.locator("#acad-courses .acad-course")).to_have_count(1)
