@@ -10,6 +10,10 @@ jobs:
     container: mcr.microsoft.com/playwright/python:v1.55.0-noble
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm pack chart.js@4.4.3 --ignore-scripts && tar -xzf chart.js-4.4.3.tgz && cp package/dist/chart.umd.js static/chart.umd.js
       - run: pip install Jinja2==3.1.6 playwright==1.55.0
       - run: python tests/mobile_ui.py
       - uses: actions/upload-artifact@v4
@@ -29,5 +33,7 @@ jobs:
       - run: python tests/iam.py
       - run: python tests/classifications.py
       - run: python tests/sla_bulk.py
+      - run: python tests/academy_bi.py
+      - run: node --check static/academia_y_bi.js
       - run: node --check static/sla.js && node --check static/clasificaciones_sla.js && node --check static/bulk_users.js
       - run: node --check static/usuarios_admin.js

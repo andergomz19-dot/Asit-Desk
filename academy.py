@@ -63,6 +63,10 @@ def catalog(db,uid,admin):
     courses=sorted(groups.values(),key=lambda c:(not c["mandatory"],natural(c["title"])))
     lessons=[l for c in courses for l in c["lessons"]]
     latest=max((l for l in lessons if l["updated"] is not None and not l["completed"]),key=lambda l:l["updated"],default=None)
+    if latest is None:
+        recent=max((c for c in courses if c["started"] and c["done"]<c["total"]),key=lambda c:max(l["updated"] or 0 for l in c["lessons"]),default=None)
+        if recent:
+            latest=next((l for l in recent["lessons"] if not l["completed"]),None)
     summary=dict(percent=round(100*sum(l["completed"] for l in lessons)/len(lessons)) if lessons else 0,
         completed=sum(c["done"]==c["total"] for c in courses),
         started=sum(c["started"] and c["done"]<c["total"] for c in courses),
@@ -81,7 +85,7 @@ def progress(db,uid,admin,mid,data,now,notice,pg):
     # Acotar el tiempo reportado al transcurrido en servidor; no equivale a una certificación.
     increment=min(study,max(0,now-old["updated"])) if old else 0
     completed=int(done or bool(old and old["completed"]))
-    seen=max(seconds,old["seconds_seen"] if old else 0)
+    seen=seconds if "seconds_seen" in data else (old["seconds_seen"] if old else 0)
     total=(old["study_seconds"] if old else 0)+increment
     completed_at=(old["completed_at"] if old else None) or (now if completed else None)
     db.run("""INSERT INTO progreso_capacitacion(uid,lesson,completed,seconds_seen,study_seconds,updated,completed_at)

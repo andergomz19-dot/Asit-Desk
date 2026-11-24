@@ -76,7 +76,7 @@ if(academy){
   const url='/manuales/'+lesson.id+'/ver',download='/manuales/'+lesson.id+'/descargar';
   if(lesson.format==='video'){
    video=node('video');video.controls=true;video.preload='metadata';video.src=url;video.setAttribute('playsinline','');
-   const resume=lesson.seconds_seen;video.addEventListener('loadedmetadata',()=>{if(Number.isFinite(video?.duration)&&resume>0&&resume<video.duration)video.currentTime=resume;},{once:true});
+   const resume=lesson.seconds_seen,player=video;player.addEventListener('loadedmetadata',()=>{if(video===player&&Number.isFinite(player.duration)&&resume>0&&resume<player.duration)player.currentTime=resume;},{once:true});
    video.addEventListener('pause',()=>{if(room.open&&lesson?.id===id)persist();});host.append(video);
   }else if(lesson.format==='pdf'){
    const frame=node('iframe');frame.title=lesson.title;frame.src=url;host.append(frame);
@@ -230,7 +230,7 @@ if(bi){
    charts[key]=new Chart($('#bi-chart-'+key),{...config,options});
   }
  }
- function render(){sync();kpis();ranking();tickets();graphs();$('#bi-status').textContent=data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada; excluidas del periodo.':'';}
+ function render(){sync();kpis();ranking();tickets();graphs();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
   const q=new URLSearchParams(Object.entries(filters).filter(([,v])=>v));

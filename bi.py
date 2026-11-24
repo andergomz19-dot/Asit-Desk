@@ -45,7 +45,7 @@ def records(db,uid,admin,now):
     args=() if admin else (uid,)
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
-        u.name AS assigned,r.uid AS resolver,v.name AS resolved_by,
+        u.name AS assigned,u.department AS assigned_area,r.uid AS resolver,v.name AS resolved_by,v.department AS resolver_area,
         s.area_assigned_at,s.sla_due_at,s.sla_completed_at,s.yellow_percent,s.resolved_at,s.kind,
         e.created
         FROM issues i JOIN projects p ON p.id=i.project
@@ -67,7 +67,9 @@ def records(db,uid,admin,now):
     out=[]
     for r in rows:
         t=dict(r);terminal=t["state"] in TERMINAL
-        t["client"]=CLIENTS.get(t["client_key"] or project_client(t["project_name"]),t["project_name"])
+        key=t["client_key"] or project_client(t["project_name"])
+        t["client"]=CLIENTS.get(key,t["project_name"])
+        t["client_group"]="c:"+key if key in CLIENTS else "p:"+str(t["project"])
         t["area"]=t["area"] or "Sin área"
         t["assigned"]=t["assigned"] or "Sin asignar"
         t["resolved"]=t["resolved_at"] or history.get(t["id"]) if terminal else None
@@ -83,9 +85,9 @@ def records(db,uid,admin,now):
 
 def selected(rows,f):
     return [r for r in rows if
-        (not f["cliente"] or f["cliente"]==str(r["project"])) and
+        (not f["cliente"] or f["cliente"] in (str(r["project"]),"p:"+str(r["project"]),r["client_group"])) and
         (not f["area"] or f["area"]==r["area"]) and
-        (not f["responsable"] or f["responsable"]==str(r["assignee"] or 0) or f["responsable"]==str(r["resolver"] or 0)) and
+        (not f["responsable"] or f["responsable"]==str(r["assignee"] or 0) or (r["resolver"] is not None and f["responsable"]==str(r["resolver"]))) and
         (not f["prioridad"] or f["prioridad"]==r["priority"]) and
         (not f["estado"] or f["estado"]==r["state"]) and
         (not f["sla"] or f["sla"]==r["tone"])]
@@ -109,16 +111,16 @@ def metrics(rows):
 
 def ranking(rows):
     people={}
-    def person(key,name):
-        return people.setdefault(key,dict(name=name,assigned=0,resolved=0,times=[],sla=[]))
+    def person(key,name,area):
+        return people.setdefault(key,dict(name=name,area=area or "Sin departamento",assigned=0,resolved=0,times=[],sla=[]))
     for r in rows:
         if r["assignee"]:
-            person(r["assignee"],r["assigned"])["assigned"]+=1
+            person(r["assignee"],r["assigned"],r["assigned_area"])["assigned"]+=1
         if r["state"] in TERMINAL and r["resolver"]:
-            p=person(r["resolver"],r["resolved_by"] or "Sin nombre");p["resolved"]+=1
+            p=person(r["resolver"],r["resolved_by"] or "Sin nombre",r["resolver_area"]);p["resolved"]+=1
             if r["mttr"] is not None:p["times"].append(r["mttr"])
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
-    return sorted([dict(id=k,name=p["name"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
+    return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
 def dataset(db,uid,admin,env,now,notice):
     f,start,end=filters(env,now,notice)
@@ -129,7 +131,7 @@ def dataset(db,uid,admin,env,now,notice):
     previous=cohort(scoped,start-timedelta(days=span),start-timedelta(days=1))
     if f["drill_date"]:
         d=date.fromisoformat(f["drill_date"])
-        current=[r for r in current if day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==d]
+        current=[r for r in scoped if start<=d<=end and day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==d]
         previous=[]
     m=metrics(current);prev=metrics(previous)
     kpis=[]
@@ -139,16 +141,20 @@ def dataset(db,uid,admin,env,now,notice):
         relative=None if delta is None or not b else round(delta*100/b,1)
         kpis.append(dict(key=k,label=label,value=v,delta=delta,relative=relative))
     days=[start+timedelta(days=i) for i in range(span)]
-    created=Counter(day(r["created"]) for r in current)
-    resolved=Counter(day(r["resolved"]) for r in current if r["resolved"] is not None)
-    projects=Counter((r["project"],r["project_name"]) for r in current)
+    trend_rows=current if f["drill_date"] else scoped
+    created=Counter(day(r["created"]) for r in trend_rows if r["created"] is not None)
+    resolved=Counter(day(r["resolved"]) for r in trend_rows if r["resolved"] is not None)
+    projects=Counter((r["client_group"],r["client"]) for r in current)
     areas=sorted({r["area"] for r in current})
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
-    options=dict(clientes=sorted({(str(r["project"]),r["project_name"]) for r in all_rows},key=lambda x:x[1]),
+    project_scope="" if admin else " WHERE id IN (SELECT project FROM members WHERE uid=?)"
+    project_options={("p:"+str(r["id"]),r["name"]+" · Proyecto") for r in db.rows("SELECT id,name FROM projects"+project_scope,*(() if admin else (uid,)))}
+    client_options={(r["client_group"],r["client"]) for r in all_rows if r["client_group"].startswith("c:")}
+    options=dict(clientes=sorted(project_options|client_options,key=lambda x:x[1]),
         areas=sorted({r["area"] for r in all_rows}),prioridades=sorted({r["priority"] for r in all_rows}),
         responsables=sorted({(str(r["assignee"] or 0),r["assigned"]) for r in all_rows}|{(str(r["resolver"]),r["resolved_by"]) for r in all_rows if r["resolver"]},key=lambda x:x[1] or ""))
-    detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat(),resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"],x["id"]),reverse=True)]
-    return dict(filters=f,kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
+    detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
+    return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[p[1] for p,n in projects.most_common()],ids=[str(p[0]) for p,n in projects.most_common()],values=[n for p,n in projects.most_common()]),
@@ -172,7 +178,7 @@ def workbook(data):
     for k,v in data["filters"].items():
         ws.append([k,v]);ws.cell(ws.max_row,2).data_type="s"
     ws.append(["Tickets con SLA evaluable",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
-    fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
+    fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
     keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr")
     fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","MTTR (h)"),[tuple(r[k] for k in keys) for r in data["tickets"]])
     out=io.BytesIO();wb.save(out);return out.getvalue()
