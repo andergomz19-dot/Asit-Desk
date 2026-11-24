@@ -10,7 +10,7 @@ def feed(db, uid, admin, manage, direct, now):
         FROM staff_messages d JOIN users u ON u.id=d.sender
         LEFT JOIN user_permissions p ON p.uid=u.id AND p.permission='slack'
         WHERE d.recipient=? AND ?=1
-        AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
+        AND (u.role='Administrador' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
         UNION ALL
         SELECT e.id,e.stamp,'issue',i.id,COALESCE(f.folio,i.title)
         FROM events e JOIN issues i ON i.id=e.issue LEFT JOIN issue_folios f ON f.issue=i.id

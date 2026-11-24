@@ -38,7 +38,7 @@ def dispatch(db, now, issue=None, agent=None):
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
         AND u.first_login=0 AND u.password<>'disabled' AND u.active=1 AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
-        AND COALESCE(perm.enabled, CASE WHEN u.role='Administrador' THEN 1 ELSE COALESCE((SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END) END)=1
+        AND (u.role='Administrador' OR COALESCE(perm.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
         AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id))
         """ + "".join(" AND "+f for f in filters) + """

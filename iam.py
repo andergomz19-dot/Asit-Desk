@@ -92,7 +92,7 @@ def public_state(db,uid,now):
         p=dict(r)
         p.update(department_tone=COLORS.index(r["department_color"]) if r["department_color"] in COLORS else 0,
             status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
-            projects=assigned.get(r["id"],[]),overrides=overrides.get(r["id"],{}),
+            projects=assigned.get(r["id"],[]),overrides={} if r["role"]=="Administrador" else overrides.get(r["id"],{}),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
         people.append(p)
     return dict(users=people,departments=departments,projects=projects,roles=iam_catalogs.active_roles(db),
@@ -163,7 +163,7 @@ def profile(db,data,uid,notice):
     settings=data.get("permisos",{})
     if not isinstance(settings,dict) or any(k not in operations.PERMISSIONS or v not in ("inherit","0","1") for k,v in settings.items()):
         raise notice("Permisos individuales inválidos.")
-    return name,rfc,email,role,d,wanted_projects(db,data,notice),settings
+    return name,rfc,email,role,d,wanted_projects(db,data,notice),{} if role=="Administrador" else settings
 
 def assign(db,uid,wanted):
     current={r["project"] for r in db.rows("SELECT project FROM members WHERE uid=?",uid)} & project_ids(db)
