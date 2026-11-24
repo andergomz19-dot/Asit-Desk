@@ -1,0 +1,47 @@
+/* Iconos originales ASIT Hex V2: dos atlas WebP transparentes, 7 celdas por atlas.
+   Se animan los iconos, no las tarjetas ni los objetivos de clic. */
+.asit-hex{--hex-size:44px;--hex-position:0%;--hex-glow-primary:rgba(184,255,28,.55);--hex-glow-secondary:rgba(0,224,255,.45);display:inline-block;flex:none;width:var(--hex-size);height:var(--hex-size);vertical-align:middle;background-repeat:no-repeat;background-size:700% 100%;background-position:var(--hex-position) center;filter:drop-shadow(0 2px 3px rgb(0 0 0 / 22%));transition:transform .28s cubic-bezier(.22,1,.36,1),filter .28s ease;pointer-events:none}
+.asit-hex-modulos{background-image:url('/static/asit-hex-modulos-v2.webp')}
+.asit-hex-clientes{background-image:url('/static/asit-hex-clientes-v2.webp')}
+.asit-hex-inicio{--hex-position:0%}
+.asit-hex-ayuda{--hex-position:16.666666666666668%}
+.asit-hex-incidencias{--hex-position:33.333333333333336%}
+.asit-hex-academy{--hex-position:50%}
+.asit-hex-bi{--hex-position:66.66666666666667%}
+.asit-hex-tareas{--hex-position:83.33333333333333%}
+.asit-hex-configuracion{--hex-position:100%}
+.asit-hex-pemex{--hex-position:0%}
+.asit-hex-bancomext{--hex-position:16.666666666666668%}
+.asit-hex-bienestar{--hex-position:33.333333333333336%}
+.asit-hex-banrural{--hex-position:50%}
+.asit-hex-nafin{--hex-position:66.66666666666667%}
+.asit-hex-lyf{--hex-position:83.33333333333333%}
+.asit-hex-cnbv{--hex-position:100%}
+.asit-hex-pemex{--hex-glow-primary:rgba(239,51,64,.62);--hex-glow-secondary:rgba(0,214,143,.5)}
+.asit-hex-bancomext{--hex-glow-primary:rgba(0,219,132,.62);--hex-glow-secondary:rgba(0,204,255,.5)}
+.asit-hex-bienestar{--hex-glow-primary:rgba(234,187,92,.62);--hex-glow-secondary:rgba(20,205,148,.5)}
+.asit-hex-banrural{--hex-glow-primary:rgba(255,126,28,.62);--hex-glow-secondary:rgba(52,235,152,.5)}
+.asit-hex-nafin{--hex-glow-primary:rgba(0,198,255,.65);--hex-glow-secondary:rgba(147,88,255,.52)}
+.asit-hex-lyf{--hex-glow-primary:rgba(255,72,56,.62);--hex-glow-secondary:rgba(250,204,21,.52)}
+.asit-hex-cnbv{--hex-glow-primary:rgba(20,228,212,.62);--hex-glow-secondary:rgba(99,102,241,.52)}
+.asit-hex-configuracion{--hex-glow-primary:rgba(168,85,247,.68);--hex-glow-secondary:rgba(6,214,242,.55)}
+.layout>.module-menu .asit-hex{--hex-size:40px}
+.client-directory .logo-pad .asit-hex{--hex-size:76px}
+.project-card-top .asit-hex{--hex-size:58px}
+.client-badge .asit-hex{--hex-size:34px}
+.asit-chat-header-title .asit-hex,.chat-bubble .asit-hex{--hex-size:36px}
+.asit-hex-heading{display:flex;align-items:center;gap:.5rem;min-width:0}
+.asit-hex-heading .asit-hex{--hex-size:48px}
+.asit-hex-heading>span:last-child{min-width:0;overflow-wrap:anywhere}
+[data-theme="light"] .asit-hex{filter:drop-shadow(0 2px 3px rgb(15 23 42 / 25%))}
+.module-menu [aria-current="page"] .asit-hex{filter:drop-shadow(0 0 6px var(--hex-glow-secondary)) brightness(1.12)}
+@media (hover:hover) and (pointer:fine){
+ :is(a,button,summary):hover .asit-hex{transform:translateY(-2px) scale(1.06);filter:drop-shadow(0 0 7px var(--hex-glow-primary)) drop-shadow(0 0 4px var(--hex-glow-secondary)) brightness(1.08)}
+ :is(a,button):hover .asit-hex-configuracion{animation:asit-hex-gear .5s ease both}
+ :is(a,button):hover .asit-hex-tareas{animation:asit-hex-pop .45s ease both}
+}
+:is(a,button,summary):focus-visible .asit-hex{filter:drop-shadow(0 0 6px var(--hex-glow-secondary)) brightness(1.08)}
+@keyframes asit-hex-gear{0%{transform:rotate(0)}60%{transform:rotate(14deg) scale(1.05)}100%{transform:rotate(8deg) scale(1.04)}}
+@keyframes asit-hex-pop{0%{transform:scale(1)}45%{transform:scale(1.12) translateY(-2px)}100%{transform:scale(1.04)}}
+@media(prefers-reduced-motion:reduce){.asit-hex{animation:none!important;transition:none!important;transform:none!important}}
+@media(max-width:550px){.asit-hex-heading .asit-hex{--hex-size:38px}.project-card-top .asit-hex{--hex-size:48px}}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block view_assets %}<link rel="stylesheet" href="/static/incidencias_table.css"><link rel="stylesheet" href="/static/closure_form.css"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js"></script><script defer src="/static/incidencias_table.js"></script>{% endblock %}
 {% block content %}
-<div class="heading"><div><p class="eyebrow">Mesa de servicio</p><h1>Incidencias</h1></div>{% if permissions.create %}<a class="primary" href="/incidencias/nueva">＋ Nueva incidencia</a>{% endif %}</div>
+<div class="heading"><div><p class="eyebrow">Mesa de servicio</p><h1 class="asit-hex-heading">{{hex('incidencias')}}<span>Incidencias</span></h1></div>{% if permissions.create %}<a class="primary" href="/incidencias/nueva">＋ Nueva incidencia</a>{% endif %}</div>
 <section class="card triage" id="triage">
 <h2>Bandeja de incidencias</h2>
 <div class="triage-controls">
