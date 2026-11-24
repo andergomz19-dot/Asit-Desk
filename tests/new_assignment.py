@@ -16,7 +16,7 @@ def main():
         import desk
         desk.initialize()
         db=desk.DB()
-        db.run("UPDATE users SET first_login=0,department='Redes Personas Morales' WHERE id=1")
+        db.run("UPDATE users SET first_login=0,department='',department_id=NULL WHERE id=1")
         def user(rfc,name,area,role,active=1):
             return db.one("INSERT INTO users(rfc,name,department,role,password,first_login,active) VALUES(?,?,?,?, 'test',0,?) RETURNING id",rfc,name,area,role,active)["id"]
         tech=user("TEST000101ABC","Técnico válido","Redes Personas Morales","Agente")
@@ -58,6 +58,11 @@ def main():
         global_id=int(h["Location"].split("/")[-1])
         assert db.one("SELECT assignee FROM issues WHERE id=?",global_id)["assignee"]==1
         assert b'Admin global' in call(h["Location"],cookie="tech")[0]
+        directory=desk.triage.directory(db,tech,False,now)
+        for area in directory["areas"]:
+            assert any(u["id"]=="1" and u["project"]==str(pid) and u["global_access"] for u in directory["users"][area])
+        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Comodín en otra área"),cookie="tech",status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==1
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
             call(data=dict(data,**change),cookie="tech",status=400)

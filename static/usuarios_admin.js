@@ -9,7 +9,7 @@ const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLo
 const cmp=new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
 const byId=id=>state.users.find(u=>u.id===Number(id));
 const names=u=>u.role==='Administrador'?'Acceso global '+state.projects.map(p=>p.name).join(' '):state.projects.filter(p=>u.projects.includes(p.id)).map(p=>p.name).join(' ');
-const dept=u=>u.department_name||u.department;
+const dept=u=>u.department_name||u.department||(u.role==='Administrador'?'Global · Todas las áreas':'Sin departamento');
 const toast=(message,error=false)=>{const el=$('#iam-toast');el.textContent=message;el.classList.toggle('error',error);el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,6500);};
 async function api(path,method,data) {
  const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRFToken':csrf,Accept:'application/json'},body:JSON.stringify(data)});
@@ -24,7 +24,7 @@ function apply(){
  rows.sort((a,b)=>direction*cmp(value(byId(a.dataset.id)),value(byId(b.dataset.id))));
  for(const row of rows){
   const u=byId(row.dataset.id);if(!u)continue;
-  row.hidden=!(norm([u.name,u.rfc,u.email,dept(u),names(u)].join(' ')).includes(q)&&(!d||String(u.department_id)===d)&&(!r||u.role===r)&&(!c||u.role==='Administrador'||u.projects.includes(Number(c)))&&(!s||u.status===s));
+  row.hidden=!(norm([u.name,u.rfc,u.email,dept(u),names(u)].join(' ')).includes(q)&&(!d||(d==='global'?u.role==='Administrador'&&u.department_id==null:String(u.department_id)===d))&&(!r||u.role===r)&&(!c||u.role==='Administrador'||u.projects.includes(Number(c)))&&(!s||u.status===s));
   if(!row.hidden)n++;$('#iam-rows').append(row);
  }
  $('#iam-count').textContent=n+' de '+state.users.length+' usuarios';$('#iam-empty').hidden=n>0;
@@ -74,6 +74,11 @@ function projects(selected){
 }
 function globalAccess(){
  const admin=form.elements.rol.value==='Administrador';
+ const dep=form.elements.departamento_id;
+ dep.required=!admin;
+ if(dep.options.length)dep.options[0].textContent=admin?'Sin departamento · Todas las áreas':'Seleccionar…';
+ $('#iam-dept-label').textContent=admin?'Departamento (opcional)':'Departamento *';
+ $('#iam-dept-hint').hidden=!admin;
  $('#iam-global').textContent=admin?'Acceso global por rol. No requiere asignaciones individuales.':'Selecciona los proyectos a los que tendrá acceso.';
  if(admin&&!wasGlobal)explicitProjects=all('#iam-projects input:checked').map(x=>Number(x.value));
  for(const x of all('#iam-projects input')){if(admin)x.checked=true;else if(wasGlobal)x.checked=explicitProjects.includes(Number(x.value));x.disabled=admin;}
@@ -100,7 +105,7 @@ $('#iam-new').onclick=()=>openUser(null);form.elements.rfc.oninput=()=>form.elem
 $('#iam-project-search').oninput=e=>{for(const label of all('#iam-projects label'))label.hidden=!norm(label.textContent).includes(norm(e.target.value));};
 $('#iam-select-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=true);
 $('#iam-clear-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=false);
-$('#iam-add-dept').onclick=async()=>{const nombre=prompt('Nombre del nuevo departamento');if(!nombre?.trim()||busy)return;busy=true;try{const r=await api('/api/admin/departamentos','POST',{nombre});state.departments.push(r.department);departments(r.department.id);toast('Departamento creado.');}catch(e){form.querySelector('.iam-error').textContent=e.message;}finally{busy=false;}};
+$('#iam-add-dept').onclick=async()=>{const nombre=prompt('Nombre del nuevo departamento');if(!nombre?.trim()||busy)return;busy=true;try{const r=await api('/api/admin/departamentos','POST',{nombre});state.departments.push(r.department);departments(r.department.id);globalAccess();toast('Departamento creado.');}catch(e){form.querySelector('.iam-error').textContent=e.message;}finally{busy=false;}};
 function showCredentials(result){
  relogin=!!result.relogin;$('#iam-secret').textContent='RFC: '+result.rfc+'\nContraseña temporal: '+result.temp_password;$('#iam-copy-status').textContent='';cred.showModal();
 }
@@ -115,7 +120,7 @@ form.addEventListener('submit',async e=>{
   const id=target?.id, projects=checkedProjects();
   let payload={proyectos_ids:projects};
   if(mode!=='clients'){
-   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:Number(form.elements.departamento_id.value),rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
+   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
    if(!id)Object.assign(payload,passwordValue(form));
   }
   const r=await api('/api/admin/usuarios'+(id?'/'+id:'')+(mode==='clients'?'/clientes':''),id?'PUT':'POST',payload);

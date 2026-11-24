@@ -97,6 +97,12 @@ def main():
         skipped=json.loads(call(base+"bulk-commit","POST",dict(p,fingerprint=second["fingerprint"],duplicate_policy="skip")))
         assert skipped["created"]==0 and not skipped["reports"]
         assert db.one("SELECT password FROM users WHERE id=?",row["id"])["password"]==row["password"]
+        admin_payload=payload([("Admin comodín","GLOB000101ABC","","","Administrador","","activo","temporal")])
+        admin_preview=json.loads(call(base+"bulk-preview","POST",admin_payload))
+        assert admin_preview["summary"]["ready"]==1
+        admin_commit=dict(admin_payload,fingerprint=admin_preview["fingerprint"],duplicate_policy="skip",confirm_admin=True)
+        assert json.loads(call(base+"bulk-commit","POST",admin_commit))["created"]==1
+        assert db.one("SELECT department_id FROM users WHERE rfc='GLOB000101ABC'")["department_id"] is None
         db.conn.close()
         print("SLA y carga masiva: semilla, reloj, cierre, layout, previsualización, validación y persistencia aprobados.")
 if __name__=="__main__":

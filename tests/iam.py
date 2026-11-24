@@ -66,6 +66,15 @@ def main():
         result=call(api+"/"+str(target)+"/password","POST",{"modo_password":"manual","password":"ManualPrueba123","password_confirm":"ManualPrueba123","must_change_password":False,"revoke_sessions":True})
         assert result["temp_password"] is None
         assert desk.iam.verify_password(db.one("SELECT password FROM users WHERE id=?",target)["password"],"ManualPrueba123")
+        # Administrador sin departamento: alta, edición y migración idempotente.
+        global_payload=dict(payload,rfc="GLOB000101ABC",nombre_completo="Admin comodín",rol="Administrador",departamento_id=None,proyectos_ids=[],permisos={})
+        glob=call(api,"POST",global_payload)["id"]
+        assert db.one("SELECT department_id,department FROM users WHERE id=?",glob)["department_id"] is None
+        assert db.one("SELECT department FROM users WHERE id=?",glob)["department"]==""
+        call(api+"/"+str(glob),"PUT",dict(global_payload,departamento_id=dep))
+        call(api+"/"+str(glob),"PUT",global_payload)
+        call(api+"/"+str(glob),"PUT",dict(global_payload,rol="Agente"),expected=400)
+        call(api,"POST",dict(payload,rfc="NODE000101ABC",departamento_id=None),expected=400)
         # A credential-less test user with no historical references can be deleted.
         other=call(api,"POST",dict(payload,rfc="OTRO000101ABC",nombre_completo="Sin historial",proyectos_ids=[]))
         call(api+"/"+str(other["id"]),"DELETE",{"confirm":"OTRO000101ABC"})
@@ -73,6 +82,7 @@ def main():
         # Validate that running the additive migration again preserves the same departments and users.
         desk.initialize()
         assert db.one("SELECT department_id FROM users WHERE id=?",target)["department_id"]==dep
+        assert db.one("SELECT department_id FROM users WHERE id=?",glob)["department_id"] is None
         db.conn.close()
         print("IAM: alta, permisos, hash legado y nuevo, suspensión, historial, reset y eliminación verificados")
 if __name__=="__main__":

@@ -27,7 +27,7 @@ def presence(db, now):
 def directory(db, uid, admin, now):
     scope = "" if admin else " AND p.id IN (SELECT project FROM members WHERE uid=?)"
     # Administradores tienen acceso global, sin necesidad de membresías duplicadas.
-    rows = db.rows("""SELECT u.id,u.name,u.department,p.id AS project FROM projects p JOIN users u
+    rows = db.rows("""SELECT u.id,u.name,u.department,u.role,p.id AS project FROM projects p JOIN users u
                       ON (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id))
                       WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
@@ -37,10 +37,15 @@ def directory(db, uid, admin, now):
     by_area = {}
     for row in rows:
         department = row["department"].strip()
-        if department and department.casefold() not in inactive:
-            area = areas.setdefault(department.casefold(),department)
+        if row["role"]!="Administrador" and department and department.casefold() not in inactive:
+            areas.setdefault(department.casefold(),department)
+    for row in rows:
+        department = row["department"].strip()
+        global_user=row["role"]=="Administrador"
+        eligible_areas=list(areas.values()) if global_user else [areas[department.casefold()]] if department.casefold() in areas else []
+        for area in eligible_areas:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
-                project=str(row["project"]),presence=states.get(row["id"],"offline")))
+                project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=global_user))
     return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS)
 
 
