@@ -146,13 +146,13 @@ def initialize():
         triage.install(db)
         classification_catalog.install(db)
         closure_catalog.install(db)
-        iam.install(db,PG,ident,ROLES,PRIORITIES)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
             if not RFC.fullmatch(rfc) or len(pwd) < 12:
                 raise ValueError("Configura ADMIN_RFC y una contraseña temporal de al menos 12 caracteres")
             db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
+        iam.install(db,PG,ident,ROLES,PRIORITIES)
         db.conn.commit()
     finally:
         db.conn.close()
