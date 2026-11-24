@@ -1,11 +1,12 @@
 """Clasificación de cierre y catálogos administrables, sin modificar el folio ni la asignación."""
 from uuid import uuid4
 from clients import CLIENTS
+import sla_catalog
 
 TERMINAL = ("Resuelta", "Cerrada")
 REQUEST_TYPES = ("INTERNA", "CLIENTE", "DERECHOHABIENTE", "PROVEEDOR")
 DEFAULTS = {
-    "area": ("Sistemas", "Redes Personas Físicas", "Redes Personas Morales", "Redes Farmacia"),
+    "area": ("Sistemas", "Redes Personas Físicas", "Redes Personas Morales", "Redes Farmacia", "Atención a Clientes (CAT)"),
     "solution": ("Configuración", "Corrección de error", "Restablecimiento de servicio", "Asesoría", "Gestión administrativa", "Otra"),
 }
 
@@ -75,6 +76,10 @@ def save(db,issue,form,state,uid,now,notice):
         iid,request_type,client,person["id"],person["name"],area,area_obj["name"],solution,solution_obj["name"],description,state,uid,now)
     db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET uid=excluded.uid",iid,person["id"])
     summary="Clasificación de cierre · "+state+"\nTipo: "+request_type+"\nCliente: "+directory_data["clients"][client]+"\nResolvió: "+person["name"]+"\nÁrea: "+area_obj["name"]+"\nTipo de solución: "+solution_obj["name"]+"\nSolución: "+description
+    code=form.get("closure_classification","")
+    documented=db.one("SELECT name,subarea FROM classification_catalog WHERE code=?",code) if code else None
+    if documented:
+        summary+="\nClasificación documental: "+documented["name"]+(" · "+documented["subarea"] if documented["subarea"] else "")
     event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,summary,now)
     db.run("INSERT INTO internal_events VALUES(?)",event["id"])
 

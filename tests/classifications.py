@@ -46,7 +46,7 @@ def main():
 
         request("/clasificaciones", user=2, status=403)
         assert "Sin área asignada" in request("/clasificaciones")
-        assert "Personas involucradas" in request("/clasificaciones?nueva=1")
+        assert "Subárea / Track" in request("/clasificaciones?nueva=1")
         form = dict(project="1",name="Prueba NUR",description="Revisión",priority="Alta",
                     duration="2",unit="horas",area_CAT="on",person_2="on",minutes="30")
         request("/clasificaciones",dict(form,duration="0"),status=400)
@@ -62,18 +62,19 @@ def main():
         assert '<tr  data-id="1"' in listing and '<tr hidden data-id="2"' in listing
         assert f'data-kind="{code}"' in request("/?tab=programador",user=2)
         stamp = db.one("SELECT updated FROM issues WHERE id=1")["updated"]
+        assigned_at=db.one("SELECT area_assigned_at FROM issue_sla WHERE issue=1")["area_assigned_at"]
         for elapsed, count in ((1799,0),(1800,1),(3600,1)):
-            rows = desk.notifications.feed(db,2,False,True,True,stamp+elapsed)
+            rows = desk.notifications.feed(db,2,False,True,True,assigned_at+elapsed)
             notices = [r for r in rows if r["kind"]=="reminder"]
-            assert len(notices)==count and (not count or notices[0]["stamp"]==stamp+elapsed)
+            assert len(notices)==count and (not count or notices[0]["stamp"]==assigned_at+(elapsed//1800)*1800), (elapsed, notices)
         update = dict(form,code=code,revision="1",name="NUR revisado")
         request("/clasificaciones",update,status=303)
         request("/clasificaciones",update,status=409)
         request("/clasificaciones",dict(action="archive",confirm="yes",code=code,revision="2"),status=303)
         desk.initialize()
         assert "NUR revisado" in request("/incidencias/1")
-        assert code not in request("/clasificaciones")
-        assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,stamp+3600))
+        assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
+        assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,assigned_at+3600))
         def api(path, payload, user=1, csrf="token", status=200):
             body=json.dumps(payload).encode()
             env=dict(PATH_INFO=path, REQUEST_METHOD="POST", CONTENT_TYPE="application/json",
@@ -98,7 +99,7 @@ def main():
         api(url,payload,status=400)
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]!="Resuelta"
         payload.update(closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
-                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.")
+                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.",closure_classification="official-sla-13")
         closed=api(url,payload)
         assert closed["estatus"]=="Resuelta"
         assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==1
@@ -106,7 +107,8 @@ def main():
         api(url,dict(campo="estatus",valor="Cerrada",version=closed["version"]),status=400)
         payload.update(valor="Cerrada",version=closed["version"])
         assert api(url,payload)["estatus"]=="Cerrada"
-        assert db.one("SELECT kind FROM issue_class WHERE issue=1")["kind"]==code
+        assert db.one("SELECT classification_close FROM issue_sla WHERE issue=1")["classification_close"]=="official-sla-13"
+        assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
         beat=dict(tab="00000000-0000-4000-8000-000000000002",age=0)
         api("/api/presence/heartbeat",beat,user=2)
         assert desk.triage.presence(db,int(time.time()))[2]=="online"

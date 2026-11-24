@@ -215,6 +215,9 @@ def api(db,env,path,method,data,user,now,pg,notice):
     actor=user["id"]
     if user["role"]!="Administrador":
         raise notice("Solo administración puede gestionar usuarios.",403)
+    if method=="GET" and path=="/api/admin/usuarios/layout-template":
+        import bulk_users
+        return bulk_users.layout(db,env,notice)
     if method=="GET" and path=="/api/admin/usuarios":
         return reply(public_state(db,actor,now))
     if pg:
@@ -222,6 +225,11 @@ def api(db,env,path,method,data,user,now,pg,notice):
         fresh=db.one("SELECT role,active FROM users WHERE id=?",actor)
         if not fresh or not fresh["active"] or fresh["role"]!="Administrador":
             raise notice("Acceso administrativo revocado.",403)
+    if method=="POST" and path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit"):
+        import bulk_users
+        if path.endswith("bulk-preview"):
+            return reply(bulk_users.preview(db,bulk_users.parse(data,notice),actor,notice))
+        return bulk_users.commit(db,env,data,actor,now,notice)
     if path=="/api/admin/departamentos" and method=="POST":
         name=string(data,"nombre",100,notice)
         if db.one("SELECT id FROM iam_departments WHERE normalized=?",name.casefold()):

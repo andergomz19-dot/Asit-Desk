@@ -22,12 +22,13 @@ def feed(db, uid, admin, manage, direct, now):
         WHERE ((?=1 AND i.assignee=? AND c.speaker LIKE ?) OR
                (i.reporter=? AND c.speaker NOT LIKE ?))""" + access + """
         UNION ALL
-        SELECT i.id,i.updated+((?-i.updated)/(c.minutes*60))*(c.minutes*60),
+        SELECT i.id,COALESCE(s.area_assigned_at,i.updated)+((?-COALESCE(s.area_assigned_at,i.updated))/(c.minutes*60))*(c.minutes*60),
                'reminder',i.id,COALESCE(f.folio,i.title)
         FROM issues i JOIN issue_class ic ON ic.issue=i.id JOIN classification_catalog c ON c.code=ic.kind
         LEFT JOIN issue_folios f ON f.issue=i.id
+        LEFT JOIN issue_sla s ON s.issue=i.id
         WHERE i.assignee=? AND i.state NOT IN ('Resuelta','Cerrada') AND c.archived=0
-        AND c.minutes>0 AND i.updated+c.minutes*60<=?
+        AND c.minutes>0 AND COALESCE(s.area_assigned_at,i.updated)+c.minutes*60<=?
         AND (c.project IS NULL OR c.project=i.project)""" + access + """
         ) entries ORDER BY stamp DESC,id DESC LIMIT 51""",
         uid,int(direct),uid,uid,uid,int(manage),*scope_args,
