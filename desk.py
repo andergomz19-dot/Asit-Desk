@@ -826,6 +826,8 @@ def portal(db, env, append_header):
                 area=form.get("area",classification["area"])
                 if kind not in ("",*kinds) or area not in ("",classification["area"],*sla_catalog.area_names(db),*workflow.AREAS):
                     raise Notice("Revisa el tipo y área seleccionados.")
+                if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
+                    kind=""
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
                         DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)

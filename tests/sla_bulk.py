@@ -1,0 +1,98 @@
+"""Pruebas de integración de SLA y carga masiva, exclusivamente en BD temporal."""
+import base64
+import csv
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345")
+        import desk
+        import bulk_users
+        import sla_catalog
+        from openpyxl import load_workbook
+        desk.initialize()
+        db=desk.DB()
+        assert len([r for r in sla_catalog.all_records(db) if r["code"].startswith("official-sla-")])==24
+        assert sla_catalog.seed(db)==0
+        db.run("UPDATE users SET first_login=0 WHERE id=1")
+        now=int(time.time())
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"token",now+7200)
+        db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente prueba','',1)")
+        pid=db.one("SELECT id FROM projects WHERE name='Cliente prueba'")["id"]
+        db.run("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',1,?)",pid,"Prueba SLA","Prueba",now)
+        iid=db.one("SELECT id FROM issues WHERE title='Prueba SLA'")["id"]
+        db.conn.commit()
+        def call(path,method="GET",payload=None,status=200,csrf="token"):
+            route,_,query=path.partition("?")
+            body=json.dumps(payload).encode() if payload is not None else b""
+            env=dict(PATH_INFO=route,QUERY_STRING=query,REQUEST_METHOD=method,CONTENT_TYPE="application/json",CONTENT_LENGTH=str(len(body)),HTTP_COOKIE="desk=admin",HTTP_X_CSRFTOKEN=csrf)
+            env["wsgi.input"]=io.BytesIO(body)
+            got=[]
+            raw=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
+            assert got==[status],(path,got,raw[:500])
+            return raw
+        url="/incidencias/"+str(iid)+"/quick-update"
+        switch=json.loads(call(url,"POST",dict(campo="area",valor="Redes Personas Morales",version=now)))
+        assert switch["sla"]["area_assigned_at"] and switch["sla"]["sla_due_at"] is None
+        start=switch["sla"]["area_assigned_at"]
+        select=json.loads(call(url,"POST",dict(campo="kind",valor="official-sla-16",version=switch["version"])))
+        assert select["sla"]["sla_due_at"]==start+3*86400
+        version=select["version"]
+        priority=json.loads(call(url,"POST",dict(campo="prioridad",valor="Alta",version=version)))
+        assert priority["sla"]["area_assigned_at"]==start and priority["sla"]["sla_due_at"]==start+3*86400
+        closure=dict(campo="estatus",valor="Resuelta",version=priority["version"],
+            closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
+            closure_area="area-2",closure_solution="solution-0",closure_description="Solución verificada.",closure_classification="official-sla-1")
+        call(url,"POST",closure,status=400)
+        closure["closure_classification"]="official-sla-16"
+        closed=json.loads(call(url,"POST",closure))
+        assert closed["sla"]["sla_completed_at"] and closed["sla"]["classification_close"]=="official-sla-16"
+        frozen=closed["sla"]["sla_completed_at"]
+        closure.update(valor="Cerrada",version=closed["version"])
+        final=json.loads(call(url,"POST",closure))
+        assert final["sla"]["sla_completed_at"]==frozen
+        assert b"data-sla" in call("/incidencias") and b"data-sla" in call("/incidencias/"+str(iid))
+        assert b"Carga masiva de usuarios" in call("/usuarios")
+        base="/api/admin/usuarios/"
+        book=load_workbook(io.BytesIO(call(base+"layout-template?format=xlsx")))
+        assert "Catálogos Válidos" in book.sheetnames
+        assert tuple(c.value for c in book["Carga_Usuarios"][1])==bulk_users.HEADERS
+        assert call(base+"layout-template?format=csv").startswith(b"\xef\xbb\xbf")
+        def payload(rows):
+            s=io.StringIO();w=csv.writer(s);w.writerow(bulk_users.HEADERS);w.writerows(rows)
+            return dict(filename="test.csv",file=base64.b64encode(s.getvalue().encode("utf-8-sig")).decode())
+        p=payload([("Usuario prueba","TEST000101ABC","","Redes Farmacia","Técnico","Cliente prueba","activo","temporal"),
+                   ("Fila inválida","MAL","","Redes Farmacia","Usuario","No existe","activo","temporal")])
+        count=db.one("SELECT COUNT(*) AS n FROM users")["n"]
+        call(base+"bulk-preview","POST",p,status=403,csrf="malo")
+        prev=json.loads(call(base+"bulk-preview","POST",p))
+        assert prev["summary"]["ready"]==1 and prev["summary"]["errors"]==1
+        assert db.one("SELECT COUNT(*) AS n FROM users")["n"]==count
+        commit=dict(p,fingerprint=prev["fingerprint"],duplicate_policy="skip")
+        call(base+"bulk-commit","POST",dict(commit,fingerprint="incorrecto"),status=409)
+        result=json.loads(call(base+"bulk-commit","POST",commit))
+        assert result["created"]==1 and result["skipped"]==1
+        row=db.one("SELECT id,first_login,password,role FROM users WHERE rfc='TEST000101ABC'")
+        assert row["first_login"] and row["role"]=="Agente"
+        assert db.one("SELECT project FROM members WHERE uid=?",row["id"])["project"]==pid
+        report=load_workbook(io.BytesIO(base64.b64decode(result["reports"]["xlsx"])),read_only=True)
+        raw=report.active["E2"].value
+        assert desk.iam.verify_password(row["password"],raw) and raw!=row["password"]
+        second=json.loads(call(base+"bulk-preview","POST",p))
+        assert second["rows"][0]["existing_id"]==row["id"]
+        skipped=json.loads(call(base+"bulk-commit","POST",dict(p,fingerprint=second["fingerprint"],duplicate_policy="skip")))
+        assert skipped["created"]==0 and not skipped["reports"]
+        assert db.one("SELECT password FROM users WHERE id=?",row["id"])["password"]==row["password"]
+        db.conn.close()
+        print("SLA y carga masiva: semilla, reloj, cierre, layout, previsualización, validación y persistencia aprobados.")
+if __name__=="__main__":
+    main()

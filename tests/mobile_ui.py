@@ -141,6 +141,7 @@ with sync_playwright() as playwright:
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/usuarios")
+        expect(page.locator("#bulk-users")).to_be_visible()
         expect(page.locator("#iam-rows tr")).to_have_count(1)
         page.locator("#iam-search").fill("no existe")
         expect(page.locator("#iam-empty")).to_be_visible()

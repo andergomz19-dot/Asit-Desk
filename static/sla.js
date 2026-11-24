@@ -5,7 +5,7 @@ function duration(seconds){let m=Math.floor(Math.abs(seconds)/60),d=Math.floor(m
 const date=n=>n==null?'Sin registro':new Date(n*1000).toLocaleString('es-MX',{timeZone:'America/Mexico_City'});
 function draw(el){
  const c=JSON.parse(el.dataset.clock||'{}'),start=c.area_assigned_at,due=c.sla_due_at,end=c.sla_completed_at;
- let color='neutral',text=el.dataset.area?'Sin SLA':'Pendiente de área',remaining=null;
+ let color='neutral',text=el.dataset.area?(c.kind?'Sin SLA':'Sin SLA / por clasificar'):'Pendiente de área',remaining=null;
  if(start!=null&&due!=null){
   const closed=terminal(el.dataset.state)&&end!=null;
   remaining=due-(closed?end:Date.now()/1000);

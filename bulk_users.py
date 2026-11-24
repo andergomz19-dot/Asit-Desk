@@ -121,6 +121,8 @@ def parse(data,notice):
             continue
         if cells[1].upper()==EXAMPLE_RFC and cells[0].startswith("EJEMPLO"):
             continue
+        if cells[1].upper()=="MESL910415AB2" and cells[0]=="Laura Patricia Méndez Soto" and cells[2] in ("laura.mendez@asitdesk.mx","laura.mendez@empresa.com"):
+            continue
         rows.append(dict(zip(KEYS,cells),row=index))
         if len(rows)>MAX_ROWS:
             raise notice("Importa hasta 100 usuarios por archivo.")

@@ -28,4 +28,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python tests/iam.py
       - run: python tests/classifications.py
+      - run: python tests/sla_bulk.py
+      - run: node --check static/sla.js && node --check static/clasificaciones_sla.js && node --check static/bulk_users.js
       - run: node --check static/usuarios_admin.js

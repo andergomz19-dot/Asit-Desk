@@ -46,7 +46,7 @@ def main():
 
         request("/clasificaciones", user=2, status=403)
         assert "Sin área asignada" in request("/clasificaciones")
-        assert "Personas involucradas" in request("/clasificaciones?nueva=1")
+        assert "Subárea / Track" in request("/clasificaciones?nueva=1")
         form = dict(project="1",name="Prueba NUR",description="Revisión",priority="Alta",
                     duration="2",unit="horas",area_CAT="on",person_2="on",minutes="30")
         request("/clasificaciones",dict(form,duration="0"),status=400)
@@ -72,7 +72,7 @@ def main():
         request("/clasificaciones",dict(action="archive",confirm="yes",code=code,revision="2"),status=303)
         desk.initialize()
         assert "NUR revisado" in request("/incidencias/1")
-        assert code not in request("/clasificaciones")
+        assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
         assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,stamp+3600))
         def api(path, payload, user=1, csrf="token", status=200):
             body=json.dumps(payload).encode()
@@ -98,7 +98,7 @@ def main():
         api(url,payload,status=400)
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]!="Resuelta"
         payload.update(closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
-                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.")
+                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.",closure_classification="official-sla-13")
         closed=api(url,payload)
         assert closed["estatus"]=="Resuelta"
         assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==1
@@ -106,7 +106,8 @@ def main():
         api(url,dict(campo="estatus",valor="Cerrada",version=closed["version"]),status=400)
         payload.update(valor="Cerrada",version=closed["version"])
         assert api(url,payload)["estatus"]=="Cerrada"
-        assert db.one("SELECT kind FROM issue_class WHERE issue=1")["kind"]==code
+        assert db.one("SELECT classification_close FROM issue_sla WHERE issue=1")["classification_close"]=="official-sla-13"
+        assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
         beat=dict(tab="00000000-0000-4000-8000-000000000002",age=0)
         api("/api/presence/heartbeat",beat,user=2)
         assert desk.triage.presence(db,int(time.time()))[2]=="online"

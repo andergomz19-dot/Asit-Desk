@@ -109,11 +109,11 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
     else:
         # A falta de clasificación, solo aplicar política de área cuando es inequívoca.
         durations={duration_seconds(r) for r in rows}
-        policy=selected
-        if not kind and len(durations)==1 and rows:
+        policy=selected or (closure if not kind else None)
+        if not kind and not policy and len(durations)==1 and rows:
             policy=rows[0]
         seconds=duration_seconds(policy)
-        if changed_area or changed_kind or reopening:
+        if changed_area or changed_kind or reopening or (terminal and not old.get("sla_due_at") and not kind and closure):
             due=start+seconds if start is not None and seconds else None
             percent=policy["yellow_percent"] if policy else 35
         else:
