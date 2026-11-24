@@ -741,20 +741,32 @@ def portal(db, env, append_header):
     if path == "/incidencias/nueva":
         if not permissions["create"]:
             raise Notice("No tienes permiso para crear incidencias internas.",403)
+        directory=triage.directory(db,uid,admin,now) if permissions["manage"] else {"areas":[],"users":{},"labels":{}}
         if method == "GET":
-            return page("nueva.html", **ctx)
+            # Solo incluir responsables de proyectos activos que el actor puede seleccionar.
+            directory["users"]={a:[u for u in people if int(u["project"]) in allowed] for a,people in directory["users"].items()}
+            return page("nueva.html", **ctx,assignment_directory=directory,
+                        assignment_kinds=sla_catalog.choices(db,allowed) if permissions["manage"] else [])
         project = number(form,"project")
         if project not in allowed:
             raise Notice("Acceso restringido al proyecto.",403)
-        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,now)
-        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         selected_project = next(p for p in projects if p["id"] == project)
         project_key = selected_project["client_key"] or project_client(selected_project["name"])
+        if client in CLIENTS and project_key not in (None,client):
+            raise Notice("El proyecto pertenece a otro cliente.")
+        area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
+        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",PRIORITIES),STATES[0],uid,assignee,now)
+        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
-            if project_key not in (None, client):
-                raise Notice("El proyecto pertenece a otro cliente.")
             db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
+        if area:
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",row["id"],kind,area)
+            sla_catalog.update(db,dict(id=row["id"],project=project,state=STATES[0],area="",kind=""),area,kind,STATES[0],uid,now,Notice)
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                         row["id"],uid,"Área: Sin área → "+area+"\nResponsable: Sin asignar → "+(assigned_name or "Sin asignar")+
+                         ("\nClasificación: "+kind_name if kind_name else ""),now)
+            db.run("INSERT INTO internal_events VALUES(?)",event["id"])
         save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
     allowed.update(p["id"] for p in db.rows("SELECT p.id FROM projects p"+scope,*args))
@@ -796,7 +808,9 @@ def portal(db, env, append_header):
         item = db.one(issue_query+" WHERE i.id=?",iid)
         if not item or item["project"] not in allowed:
             raise Notice("Incidencia no disponible.",404)
-        team = db.rows("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.uid WHERE m.project=? AND ((u.active=1 AND u.password<>'disabled') OR u.id=?) ORDER BY u.name", item["project"],item["assignee"])
+        team = db.rows("""SELECT u.id,u.name FROM users u WHERE
+            (u.active=1 AND u.password<>'disabled' AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
+            OR u.id=? ORDER BY u.name""",item["project"],item["assignee"])
         manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
