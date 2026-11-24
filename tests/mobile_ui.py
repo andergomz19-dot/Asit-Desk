@@ -29,6 +29,9 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path == "/incidencias/nueva":
+        directory=dict(areas=["Sistemas","Redes Farmacia"],users={"Sistemas":[dict(id="1",name="Ana Prueba",project="7",presence="offline"),dict(id="2",name="Otro proyecto",project="8",presence="online")]},labels=dict(offline="Desconectado",online="En línea"))
+        route.fulfill(body=templates.get_template("nueva.html").render(path=path,selected_client="pemex",project_client=lambda x:None,assignment_directory=directory,assignment_kinds=[dict(code="prueba",name="Guía",subarea="",project=7,areas=["Sistemas"],duration=2,unit="horas")],csrf="test",**context),content_type="text/html")
     elif path in ("/manuales","/api/academia/lecciones/101/progreso"):
         complete=path.startswith("/api/")
         course=dict(id=8,title="Curso de prueba",area="Sistemas",minutes=12,mandatory=True,readers=[],shared=True,
@@ -186,6 +189,20 @@ with sync_playwright() as playwright:
         page.get_by_role("button",name="Limpiar filtros").tap()
         page.locator("#group").select_option("area")
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
+        expect(page.locator("#new-assignee")).to_be_disabled()
+        page.locator("#new-area").select_option("Sistemas")
+        expect(page.locator("#new-assignee option")).to_have_count(2)
+        expect(page.locator("#new-assignee option").nth(1)).to_have_text("Ana Prueba · Desconectado")
+        page.locator("#new-assignee").select_option("1")
+        page.locator("#new-kind").select_option("prueba")
+        expect(page.locator("#new-sla-status")).to_contain_text("2 horas")
+        page.locator("#new-area").select_option("Redes Farmacia")
+        expect(page.locator("#new-assignee")).to_be_disabled()
+        expect(page.locator("#new-assignee")).to_have_value("")
+        expect(page.locator("#new-kind")).to_be_disabled()
+        expect(page.locator("#new-assignment-status")).to_contain_text("No hay usuarios")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/usuarios")
         expect(page.locator("#bulk-users")).to_be_visible()

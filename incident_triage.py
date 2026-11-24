@@ -25,9 +25,11 @@ def presence(db, now):
 
 
 def directory(db, uid, admin, now):
-    scope = "" if admin else " AND m.project IN (SELECT project FROM members WHERE uid=?)"
-    rows = db.rows("""SELECT u.id,u.name,u.department,m.project FROM members m JOIN users u
-                      ON u.id=m.uid WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
+    scope = "" if admin else " AND p.id IN (SELECT project FROM members WHERE uid=?)"
+    # Administradores tienen acceso global, sin necesidad de membresías duplicadas.
+    rows = db.rows("""SELECT u.id,u.name,u.department,p.id AS project FROM projects p JOIN users u
+                      ON (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id))
+                      WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
     areas = {a.casefold():a for a in (*AREAS,*sla_catalog.area_names(db))}
@@ -39,6 +41,25 @@ def directory(db, uid, admin, now):
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline")))
     return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS)
+
+
+def initial_assignment(db,form,project,directory,manage,notice):
+    area,kind,assignee=(form.get(k,"") for k in ("area","kind","assignee"))
+    if not all(isinstance(v,str) for v in (area,kind,assignee)):
+        raise notice("Canalización inválida.")
+    if (area or kind or assignee) and not manage:
+        raise notice("No tienes permiso para asignar incidencias.",403)
+    if area and area not in directory["areas"]:
+        raise notice("Selecciona un área registrada.")
+    if (kind or assignee) and not area:
+        raise notice("Selecciona un área antes de canalizar.")
+    eligible={u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==str(project)}
+    if assignee and assignee not in eligible:
+        raise notice("Selecciona una persona activa del área con acceso al proyecto.")
+    selected=next((r for r in sla_catalog.available(db,project,area) if r["code"]==kind),None) if kind else None
+    if kind and not selected:
+        raise notice("La clasificación no pertenece al área y proyecto.")
+    return area,kind,int(assignee) if assignee else None,eligible.get(assignee),selected["name"] if selected else None
 
 
 def response(data):
