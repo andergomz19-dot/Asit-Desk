@@ -309,6 +309,10 @@ def portal(db, env, append_header):
         raise Notice("Método no disponible.", 405)
     env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(str(form.get("action","")))
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
+    # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
+    if user and not user["first_login"] and path in ("/clave","/reportar"):
+        ctx["admin"]=user["role"]==ROLES[0]
+        ctx["permissions"]={**{"create":True,"manage":user["role"] in ROLES[:3],"reports":True,"audit":ctx["admin"],"slack":user["role"] in ROLES[:3]},**operations.overrides(db,user["id"])}
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
     if path in ("/reportar","/incidencias/nueva"):
         if client and client not in CLIENTS and client != "general":
