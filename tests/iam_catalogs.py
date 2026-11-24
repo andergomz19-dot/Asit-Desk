@@ -65,9 +65,25 @@ def main():
         call(base+"/departamentos/"+str(dep),"PUT",dict(d,activo=False),expected=409)
         call(base+"/asignaciones","PUT",dict(proyecto=pid,cambios=[dict(uid=u,anterior=True,asignado=False)]))
         assert not db.one("SELECT uid FROM members WHERE uid=? AND project=?",u,pid)
+        # Administrador elimina incluso áreas base o referenciadas, sin borrar historial.
+        cat=next(x for x in call(base)["departments"] if x["name"]=="CAT")
+        call(base+"/departamentos/"+str(cat["id"]),"DELETE",{"confirm":"CAT"},cookie="user",expected=403)
+        call(base+"/departamentos/"+str(cat["id"]),"DELETE",{"confirm":"CAT"})
+        assert "CAT" not in desk.triage.directory(db,1,True,now)["areas"]
+        assert not any(x["id"]==cat["id"] for x in call(base)["departments"])
+        linked=call(base+"/departamentos/"+str(dep),"DELETE",{"confirm":d["nombre"]})
+        assert not any(x["id"]==dep for x in linked["departments"])
+        assert db.one("SELECT department_id FROM users WHERE id=?",u)["department_id"]==dep
+        assert db.one("SELECT area,sla_due_at FROM issue_sla WHERE issue=?",iid)["sla_due_at"]==now+7200
         db.conn.close()
         desk.initialize()
         db=desk.DB()
+        assert not any(x["id"] in (cat["id"],dep) for x in call(base)["departments"])
+        assert db.one("SELECT deleted,active FROM iam_departments WHERE id=?",cat["id"])["deleted"]==1
+        assert "CAT" not in desk.triage.directory(db,1,True,now)["areas"]
+        restored=call(base+"/departamentos","POST",dict(d,nombre="CAT"))
+        assert any(x["id"]==cat["id"] and x["active"] for x in restored["departments"])
+        assert "CAT" in desk.triage.directory(db,1,True,now)["areas"]
         assert desk.iam_catalogs.default_priority(db)=="Urgente prueba"
         assert desk.iam_catalogs.role_flags(db,role["nombre"])["reports"]
         db.conn.close()

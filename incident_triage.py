@@ -33,7 +33,7 @@ def directory(db, uid, admin, now):
                    *(() if admin else (uid,)))
     states = presence(db,now)
     inactive={r["normalized"] for r in db.rows("SELECT normalized FROM iam_departments WHERE active=0")}
-    areas = {a.casefold():a for a in (*AREAS,*sla_catalog.area_names(db)) if a.casefold() not in inactive}
+    areas = {a.casefold():a for a in sla_catalog.area_names(db) if a.casefold() not in inactive}
     by_area = {}
     for row in rows:
         department = row["department"].strip()

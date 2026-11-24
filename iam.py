@@ -38,11 +38,17 @@ def department(db,name):
            name,normal,COLORS[sum(ord(x) for x in normal)%len(COLORS)])
     return dict(db.one("SELECT * FROM iam_departments WHERE normalized=?",normal))
 
+def sla_columns(db,pg,table):
+    return {r["column_name"] for r in db.rows("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?",table)} if pg else {r["name"] for r in db.rows("PRAGMA table_info("+table+")")}
+
 def install(db,pg,ident,roles,priorities):
     db.run(f"""CREATE TABLE IF NOT EXISTS iam_departments(
         id {ident}, name TEXT NOT NULL, normalized TEXT UNIQUE NOT NULL,
         description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#2563eb',
         leader INTEGER REFERENCES users(id), active INTEGER NOT NULL DEFAULT 1)""")
+    # Tombstone: se conserva la clave histórica y se evita recrear áreas borradas por las semillas.
+    if "deleted" not in sla_columns(db,pg,"iam_departments"):
+        db.run("ALTER TABLE iam_departments ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
     db.run("""CREATE TABLE IF NOT EXISTS iam_priority_config(
         name TEXT PRIMARY KEY, weight INTEGER NOT NULL UNIQUE, color TEXT NOT NULL,
         sla_value INTEGER, sla_unit TEXT, active INTEGER NOT NULL DEFAULT 1,
@@ -73,7 +79,7 @@ def project_ids(db):
     return {r["id"] for r in db.rows("SELECT id FROM projects WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=projects.id)")}
 
 def public_state(db,uid,now):
-    departments=[dict(r) for r in db.rows("SELECT id,name,color,active FROM iam_departments ORDER BY name")]
+    departments=[dict(r) for r in db.rows("SELECT id,name,color,active FROM iam_departments WHERE deleted=0 ORDER BY name")]
     projects=[dict(r) for r in db.rows("SELECT id,name FROM projects WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=projects.id) ORDER BY name")]
     allowed={p["id"] for p in projects}
     assigned={}
@@ -237,8 +243,11 @@ def api(db,env,path,method,data,user,now,pg,notice):
         return iam_catalogs.api(db,env,path,method,data,actor,now,notice)
     if path=="/api/admin/departamentos" and method=="POST":
         name=string(data,"nombre",100,notice)
-        if db.one("SELECT id FROM iam_departments WHERE normalized=?",name.casefold()):
+        existing=db.one("SELECT id,deleted FROM iam_departments WHERE normalized=?",name.casefold())
+        if existing and not existing["deleted"]:
             raise notice("El departamento ya existe.",409)
+        if existing:
+            db.run("UPDATE iam_departments SET deleted=0,active=1 WHERE id=?",existing["id"])
         dep=department(db,name)
         env["desk.action"]="Alta de departamento"
         return reply({"ok":True,"department":{k:dep[k] for k in ("id","name","color","active")}})

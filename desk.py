@@ -624,7 +624,7 @@ def portal(db, env, append_header):
                 for area in areas:
                     groups.setdefault(area, []).append(c)
         return page("clasificaciones.html", **ctx, groups=dict(sorted(groups.items())), query=query,
-                    record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=workflow.AREAS,
+                    record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=sla_catalog.area_names(db),
                     units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS,
                     hierarchy=sla_catalog.catalog_view(db))
     if path in ("/outlook","/outlook/regreso"):
