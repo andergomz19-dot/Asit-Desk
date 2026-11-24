@@ -1,5 +1,6 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
 from clients import assign_folio, intake_project, project_client
+from iam_catalogs import default_priority
 from outlook import MAILBOX, token as delegated_token
 import hashlib
 import base64
@@ -73,8 +74,8 @@ def receive(db, message):
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
-        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id",
-                     pid, subject[:200], body, uid, now)["id"]
+        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,'Nueva',?,?) RETURNING id",
+                     pid, subject[:200], body, default_priority(db), uid, now)["id"]
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
         client = project_client(subject)

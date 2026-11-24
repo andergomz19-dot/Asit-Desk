@@ -422,6 +422,8 @@ def portal(db, env, append_header):
     permissions=iam_catalogs.effective(db,uid,user["role"])
     active_priorities=iam_catalogs.priorities(db)
     ctx["priorities"]=active_priorities
+    ctx["priority_colors"]={r["name"]:r["color"] for r in db.rows("SELECT name,color FROM iam_priority_config")}
+    ctx["active_priorities"]=active_priorities
     ctx["default_priority"]=iam_catalogs.default_priority(db)
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
@@ -765,7 +767,7 @@ def portal(db, env, append_header):
             db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
         if area:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",row["id"],kind,area)
-            sla_catalog.update(db,dict(id=row["id"],project=project,state=STATES[0],area="",kind=""),area,kind,STATES[0],uid,now,Notice)
+            sla_catalog.update(db,dict(id=row["id"],project=project,state=STATES[0],area="",kind="",priority=form["priority"]),area,kind,STATES[0],uid,now,Notice)
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                          row["id"],uid,"Área: Sin área → "+area+"\nResponsable: Sin asignar → "+(assigned_name or "Sin asignar")+
                          ("\nClasificación: "+kind_name if kind_name else ""),now)
@@ -860,7 +862,7 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if kind not in ("",*kinds) or area not in ("",classification["area"],*sla_catalog.area_names(db),*workflow.AREAS):
+                if kind not in ("",*kinds) or area not in ("",classification["area"],*triage.directory(db,uid,admin,now)["areas"]):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
@@ -873,7 +875,7 @@ def portal(db, env, append_header):
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
-                sla_catalog.update(db,item,area,kind,state,uid,now,Notice,form.get("closure_classification",""))
+                sla_catalog.update(db,dict(item,priority=priority),area,kind,state,uid,now,Notice,form.get("closure_classification",""))
                 if closure_catalog.needs(item["state"],state):
                     closure_catalog.save(db,item,form,state,uid,now,Notice)
                 elif state!=item["state"]:
@@ -919,7 +921,7 @@ def portal(db, env, append_header):
         loaded=draft if params.get("borrador")==["1"] else {}
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
-            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*sla_catalog.area_names(db),*workflow.AREAS,*([classification["area"]] if classification["area"] else [])])))
+            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
         suggested = None
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m

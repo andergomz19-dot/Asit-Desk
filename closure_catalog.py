@@ -42,7 +42,7 @@ def client_options(db):
 
 def directory(db, uid):
     people=[dict(x) for x in db.rows("""SELECT id,name FROM users
-        WHERE password<>'disabled' AND active=1 AND (role IN ('Administrador','Supervisor','Agente') OR id=?)
+        WHERE password<>'disabled' AND active=1 AND (id=? OR COALESCE((SELECT p.enabled FROM user_permissions p WHERE p.uid=users.id AND p.permission='manage'),CASE WHEN role='Administrador' THEN 1 ELSE COALESCE((SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=users.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN role IN ('Supervisor','Agente') THEN 1 ELSE 0 END) END)=1)
         ORDER BY name,id""",uid)]
     return dict(request_types=REQUEST_TYPES, clients=client_options(db), people=people,
         areas=[x for x in options(db) if x["category"]=="area"],

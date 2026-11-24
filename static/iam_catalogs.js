@@ -5,7 +5,7 @@ const $=s=>root.querySelector(s),panel=$('#iam-catalog-panel');if(!panel)return;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
 const tabs={usuarios:'Directorio de usuarios',departamentos:'Departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Usuario ↔ Clientes'};
-const descriptions={departamentos:'Catálogo compartido con incidencias y usuarios. Las referencias históricas se protegen.',prioridades:'Orden, color, estado, prioridad predeterminada y objetivo SLA. El SLA de clasificación conserva precedencia.',roles:'Permisos efectivos del servidor. Los permisos individuales conservan precedencia. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
+const descriptions={departamentos:'Catálogo compartido con incidencias y usuarios. Las referencias históricas se protegen.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. Los permisos individuales conservan precedencia. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
 const csrf=$('#iam-csrf').value, dialog=$('#catalog-dialog'),form=$('#catalog-form'),host=$('#catalog-content'),status=$('#catalog-status');
 let data=null,tab='usuarios',role='',project='',changes=new Map(),busy=false,serial=0;
 function say(s,error=false){status.textContent=s;status.classList.toggle('error',error);}
@@ -18,7 +18,7 @@ function table(headers){const wrap=el('div');wrap.className='iam-table-wrap';con
 function row(body,values){const tr=body.insertRow();for(const v of values){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v??'—';}return tr;}
 function actions(...items){const d=el('div');d.className='iam-actions';d.append(...items);return d;}
 function badge(v){const s=el('span',v?'Activo':'Inactivo');s.className=v?'catalog-active':'catalog-inactive';return s;}
-function swatch(v){const s=el('span',v);s.className='catalog-color';s.style.color=v;return s;}
+function swatch(v){const s=el('span',v);s.className='catalog-color';const sample=el('input');sample.type='color';sample.value=v;sample.disabled=true;sample.setAttribute('aria-label','Muestra de color '+v);s.prepend(sample);return s;}
 function remove(path,payload){if(confirm('¿Eliminar este registro? Se protegerán las referencias existentes.'))save(path,'DELETE',payload);}
 async function save(path,method,payload){
  if(busy)return;busy=true;try{data=await api(path,method,payload);changes.clear();if(dialog.open)dialog.close();render();say('Cambios guardados.');root.dispatchEvent(new Event('iam:refresh'));}catch(e){say(e.message,true);if(dialog.open)$('#catalog-error').textContent=e.message;}finally{busy=false;}
@@ -102,9 +102,9 @@ function activate(next){
  const dir=next==='usuarios';$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;
  $('#iam-directory-tab').setAttribute('aria-selected',String(dir));for(const b of root.querySelectorAll('[data-catalog-tab]'))b.setAttribute('aria-selected',String(b.dataset.catalogTab===next));
  const url=new URL(location.href);url.searchParams.set('tab',next);history.replaceState(null,'',url);
- if(!dir)load();
+ if(!dir){data=null;host.replaceChildren();$('#catalog-new').hidden=true;load();}
 }
 $('#iam-directory-tab').onclick=()=>activate('usuarios');for(const b of root.querySelectorAll('[data-catalog-tab]'))b.onclick=()=>activate(b.dataset.catalogTab);
-$('#catalog-new').onclick=()=>edit();$('#catalog-close').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+$('#catalog-new').onclick=()=>{if(data&&!busy)edit();};$('#catalog-close').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 activate(new URL(location.href).searchParams.get('tab')||'usuarios');
 })();

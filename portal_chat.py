@@ -1,5 +1,6 @@
 """Recepción pública y conversación compartida por incidencia."""
 from clients import intake_project
+from iam_catalogs import default_priority
 import hashlib
 import json
 import logging
@@ -74,7 +75,7 @@ def create(db, name, title, impact, session, now, pid=None):
         project = "Mesa de ayuda pública"
         pid = intake_project(db,"public",project,"Solicitudes del formulario público",owner)
     iid = db.one("""INSERT INTO issues(project,title,impact,priority,state,reporter,updated)
-                    VALUES(?,?,?,'Media','Nueva',?,?) RETURNING id""",pid,title,impact,uid,now)["id"]
+                    VALUES(?,?,?,?,'Nueva',?,?) RETURNING id""",pid,title,impact,default_priority(db),uid,now)["id"]
     code = secrets.token_urlsafe(24)
     db.run("INSERT INTO public_reports VALUES(?,?,?)",iid,hashlib.sha256(code.encode()).hexdigest(),name)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Solicitud pública registrada.",now)

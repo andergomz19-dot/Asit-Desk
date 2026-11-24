@@ -1,0 +1,75 @@
+"""Integración Fase 2: catálogos, ACL efectivos, SLA y matriz transaccional."""
+import io,json,os,sys,tempfile,time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None);os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345")
+        import desk
+        desk.initialize()
+        db=desk.DB()
+        now=int(time.time())
+        db.run("UPDATE users SET first_login=0 WHERE id=1")
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"csrf",now+7200)
+        pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto IAM 2','',1) RETURNING id")["id"]
+        db.conn.commit()
+        def call(path,method="GET",payload=None,cookie="admin",csrf="csrf",expected=200):
+            body=json.dumps(payload or {}).encode() if method!="GET" else b""
+            env=dict(PATH_INFO=path,REQUEST_METHOD=method,QUERY_STRING="",CONTENT_LENGTH=str(len(body)),HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN=csrf,CONTENT_TYPE="application/json")
+            env["wsgi.input"]=io.BytesIO(body);result=[]
+            raw=b"".join(desk.application(env,lambda s,h:result.append(int(s.split()[0]))))
+            assert result==[expected],(path,result,raw[:500])
+            return json.loads(raw) if path.startswith("/api/admin/") else raw
+        base="/api/admin/catalogos"
+        d=dict(nombre="Área prueba",descripcion="Operación",color="#2563eb",responsable=1,activo=True)
+        call(base+"/departamentos","POST",d,csrf="malo",expected=403)
+        state=call(base+"/departamentos","POST",d)
+        dep=next(x["id"] for x in state["departments"] if x["name"]=="Área prueba")
+        call(base+"/departamentos","POST",d,expected=409)
+        call(base+"/departamentos/"+str(dep),"PUT",dict(d,descripcion="Editada"))
+        flags=dict(create=False,manage=False,reports=False,audit=False,slack=False)
+        role=dict(nombre="Consulta limitada",descripcion="Prueba",activo=True,permisos=flags)
+        call(base+"/roles","POST",role)
+        call(base+"/roles","PUT",dict(role,nombre="Administrador"),expected=409)
+        u=call("/api/admin/usuarios","POST",dict(nombre_completo="Perfil prueba",rfc="TEST000101ABC",email="",rol=role["nombre"],departamento_id=dep,proyectos_ids=[],modo_password="temporal",estatus_cuenta="activo",permisos={}))["id"]
+        db.run("UPDATE users SET first_login=0 WHERE id=?",u)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200)
+        db.conn.commit()
+        call(base,cookie="user",expected=403)
+        call("/reportes",cookie="user",expected=403)
+        call("/incidencias/nueva",cookie="user",expected=403)
+        call(base+"/roles","DELETE",{"nombre":role["nombre"]},expected=409)
+        call(base+"/departamentos/"+str(dep),"DELETE",{},expected=409)
+        matrix=dict(proyecto=pid,cambios=[dict(uid=u,anterior=False,asignado=True)])
+        call(base+"/asignaciones","PUT",matrix)
+        assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",u,pid)
+        call(base+"/asignaciones","PUT",matrix,expected=409)
+        call(base+"/asignaciones","PUT",dict(proyecto=pid,cambios=[dict(uid=u,anterior=True,asignado=False),dict(uid=1,anterior=False,asignado=True)]),expected=409)
+        assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",u,pid)
+        call(base+"/roles","PUT",dict(role,permisos=dict(flags,reports=True,create=True)))
+        assert not db.one("SELECT uid FROM sessions WHERE uid=?",u)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200);db.conn.commit()
+        assert b"Centro Ejecutivo BI" in call("/reportes",cookie="user")
+        priority=dict(nombre="Urgente prueba",original="",peso=5,color="#dc2626",activo=True,predeterminada=True,sla_valor=2,sla_unidad="horas")
+        call(base+"/prioridades","POST",priority)
+        assert desk.iam_catalogs.default_priority(db)=="Urgente prueba"
+        assert "Urgente prueba" in desk.iam_catalogs.priorities(db)
+        iid=db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?, 'SLA','',?,'Nueva',1,?) RETURNING id",pid,"Urgente prueba",now)["id"]
+        clock=desk.sla_catalog.update(db,dict(id=iid,project=pid,area="",kind="",state="Nueva",priority="Urgente prueba"),"Área prueba","","Nueva",1,now,desk.Notice)
+        assert clock["sla_due_at"]==now+7200
+        db.conn.commit()
+        call(base+"/prioridades","DELETE",{"original":"Urgente prueba"},expected=409)
+        call(base+"/prioridades","PUT",dict(priority,original="Urgente prueba",activo=False),expected=409)
+        call(base+"/departamentos/"+str(dep),"PUT",dict(d,activo=False),expected=409)
+        call(base+"/asignaciones","PUT",dict(proyecto=pid,cambios=[dict(uid=u,anterior=True,asignado=False)]))
+        assert not db.one("SELECT uid FROM members WHERE uid=? AND project=?",u,pid)
+        db.conn.close()
+        desk.initialize()
+        db=desk.DB()
+        assert desk.iam_catalogs.default_priority(db)=="Urgente prueba"
+        assert desk.iam_catalogs.role_flags(db,role["nombre"])["reports"]
+        db.conn.close()
+        print("IAM Fase 2: CRUD, ACL, sesiones, protección histórica, matriz y prioridad SLA verificados.")
+if __name__=="__main__":main()

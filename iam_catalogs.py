@@ -78,7 +78,8 @@ def departments(db,path,method,data,notice):
     old=db.one("SELECT * FROM iam_departments WHERE id=?",ident) if ident else None
     if ident and not old:raise notice("Departamento no disponible.",404)
     if method=="DELETE" and old:
-        if references_department(db,old):
+        import workflow
+        if old["normalized"] in {a.casefold() for a in workflow.AREAS} or references_department(db,old):
             raise notice("Departamento vinculado a usuarios, cursos, clasificaciones o historial. Reasigna las referencias antes de eliminar.",409)
         db.run("DELETE FROM iam_departments WHERE id=?",ident)
         return
