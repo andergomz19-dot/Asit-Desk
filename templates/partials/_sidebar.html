@@ -1,5 +1,5 @@
 {% macro item(url,label,icon) %}
-<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if path == url or (url != '/' and (path|default('')).startswith(url ~ '/')) %}aria-current="page"{% endif %}>{% if icon == 'tareas' %}<img class="menu-art" src="/static/nav-tareas.webp" alt="">{% else %}{{icon3d(icon)}}{% endif %}</a>
+<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if path == url or (url != '/' and (path|default('')).startswith(url ~ '/')) %}aria-current="page"{% endif %}>{{icon3d(icon)}}</a>
 {% endmacro %}
 <nav class="module-menu" aria-label="Navegación principal">
   {% if not user.first_login %}
@@ -11,6 +11,6 @@
     {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
     {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
   {% endif %}
-  <a href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar'] %}aria-current="page"{% endif %}><img class="menu-art" src="/static/nav-configuracion.webp" alt=""></a>
+  <a href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
 
 </nav>
