@@ -1,6 +1,7 @@
 """ASIT DESK · portal WSGI para PostgreSQL y SQLite local."""
 import hashlib
 import hmac
+import incident_triage as triage
 import classification_catalog
 import manual_catalog
 import manuals
@@ -140,6 +141,7 @@ def initialize():
         maildesk.install(db, ident)
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
+        triage.install(db)
         classification_catalog.install(db)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
@@ -265,7 +267,20 @@ def portal(db, env, append_header):
     form, files = {}, []
     if method == "POST":
         length = int(env.get("CONTENT_LENGTH") or 0)
-        if env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
+        is_api = path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        if is_api:
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= 2048:
+                raise Notice("Se requiere un objeto JSON válido.",400)
+            try:
+                form = json.loads(env["wsgi.input"].read(length))
+            except (UnicodeError,ValueError):
+                raise Notice("JSON inválido.")
+            if not isinstance(form,dict):
+                raise Notice("Se requiere un objeto JSON.")
+            form["csrf"]=env.get("HTTP_X_CSRFTOKEN","")
+            if not user or user["first_login"]:
+                raise Notice("Inicia sesión para continuar.",403)
+        elif env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
             public_upload = path in ("/reportar","/seguimiento") and session is not None
             manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
@@ -280,7 +295,7 @@ def portal(db, env, append_header):
             raise Notice("La sesión del formulario venció. Vuelve a abrir la página.", 403)
     elif method != "GET":
         raise Notice("Método no disponible.", 405)
-    env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(form.get("action"))
+    env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(str(form.get("action","")))
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
     if path in ("/reportar","/incidencias/nueva"):
@@ -383,6 +398,17 @@ def portal(db, env, append_header):
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path == "/api/presence/heartbeat" and method=="POST":
+        age=form.get("age")
+        tab=form.get("tab","")
+        if not isinstance(tab,str) or not re.fullmatch(r"[a-f0-9-]{36}",tab) or type(age) is not int or not 0<=age<=601:
+            raise Notice("Actividad inválida.")
+        db.run("""INSERT INTO triage_presence VALUES(?,?,?,?) ON CONFLICT(session_key,tab) DO UPDATE SET
+                  seen=excluded.seen,active=CASE WHEN excluded.active>=excluded.seen-600
+                  THEN excluded.active ELSE 0 END""",key,tab,now,now-age if age<=600 else 0)
+        return triage.response({"ok":True})
+    if path == "/api/incidencias/presencia-areas" and method=="GET":
+        return triage.response(triage.directory(db,uid,admin,now))
     photo_route=re.fullmatch(r"/perfil/foto/([1-9][0-9]{0,8})",path)
     if photo_route and method=="GET":
         photo=db.one("SELECT content FROM profile_photos WHERE uid=?",int(photo_route[1]))
@@ -457,6 +483,9 @@ def portal(db, env, append_header):
             ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled'
             AND COALESCE(p.enabled,CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1
             ORDER BY u.name,u.id""",now,uid,uid,uid)
+        live = triage.presence(db,now)
+        people = [dict(person,presence=live.get(person["id"],"offline"),
+                       presence_label=triage.LABELS[live.get(person["id"],"offline")]) for person in people]
         contact=None
         messages=[]
         attachments={}
@@ -745,6 +774,15 @@ def portal(db, env, append_header):
     issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
                     FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
+    quick = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/quick-update",path)
+    if quick and method=="POST":
+        if not permissions["manage"]:
+            raise Notice("No tienes permiso para gestionar incidencias.",403)
+        item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
+        if not item or item["project"] not in allowed:
+            raise Notice("Incidencia no disponible.",404)
+        env["desk.action"]="Canalización rápida"
+        return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,PRIORITIES,uid,now,Notice)
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
         iid = int(match[1])
@@ -798,7 +836,7 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if kind not in ("",*kinds) or area not in ("",*workflow.AREAS):
+                if kind not in ("",*kinds) or area not in ("",classification["area"],*workflow.AREAS):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
@@ -810,10 +848,7 @@ def portal(db, env, append_header):
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
                 if state!=item["state"]:
-                    if state=="Resuelta":
-                        db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET uid=excluded.uid",iid,uid)
-                    elif state!="Cerrada":
-                        db.run("DELETE FROM resolutions WHERE issue=?",iid)
+                    triage.resolution(db,iid,uid,state)
             else:
                 db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
             file_ids=[]
@@ -851,7 +886,7 @@ def portal(db, env, append_header):
         loaded=draft if params.get("borrador")==["1"] else {}
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
-            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=workflow.AREAS)
+            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*workflow.AREAS,*([classification["area"]] if classification["area"] else [])])))
         suggested = None
         if manage and not item["assignee"]:
             suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
@@ -863,6 +898,13 @@ def portal(db, env, append_header):
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
         filtered = [i for i in issues if (not query.get("clasificacion") or i["kind"] == query["clasificacion"]) and (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
+        if path=="/incidencias":
+            directory=triage.directory(db,uid,admin,now)
+            staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
+            staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
+            return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
+                        directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,
+                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
             teams.setdefault(member["project"],[]).append(member)
@@ -948,7 +990,7 @@ def application(env, start_response):
             code, extra, body = portal(db,env,headers.append)
             actor=env.get("desk.actor")
             method=env["REQUEST_METHOD"]
-            if actor and ((method=="POST" and code in (200,303) and (path!="/login" or code==303))
+            if actor and path!="/api/presence/heartbeat" and ((method=="POST" and code in (200,303) and (path!="/login" or code==303))
                           or (method=="GET" and code==200 and (path.endswith("/descargar") or path=="/reportes/excel"))):
                 action=env.get("desk.action") or ("Descarga" if method=="GET" else {
                     "/login":"Inicio de sesión","/salir":"Cierre de sesión",
@@ -958,7 +1000,10 @@ def application(env, start_response):
             db.conn.commit()
         except Notice as err:
             db.conn.rollback()
-            code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()
+            if path.endswith("/quick-update") or path.startswith("/api/"):
+                code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
+            else:
+                code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()
     finally:
         db.conn.close()
     if not any(k == "Content-Type" for k, _ in extra):

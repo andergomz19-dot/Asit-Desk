@@ -1,0 +1,106 @@
+"""Presencia por sesión y actualización atómica de incidencias."""
+import json
+import re
+from datetime import datetime, timezone
+
+from workflow import AREAS
+
+LABELS = {"online": "En línea", "away": "Ausente", "offline": "Desconectado"}
+
+
+def install(db):
+    db.run("""CREATE TABLE IF NOT EXISTS triage_presence(
+        session_key TEXT REFERENCES sessions(token) ON DELETE CASCADE, tab TEXT NOT NULL,
+        seen BIGINT NOT NULL, active BIGINT NOT NULL, PRIMARY KEY(session_key,tab))""")
+    db.run("CREATE INDEX IF NOT EXISTS events_issue_stamp ON events(issue,stamp)")
+
+
+def presence(db, now):
+    rows = db.rows("""SELECT s.uid,MAX(p.seen) AS seen,MAX(p.active) AS active
+                      FROM triage_presence p JOIN sessions s ON s.token=p.session_key
+                      WHERE s.expires>? AND p.seen>=? GROUP BY s.uid""",now,now-600)
+    return {r["uid"]: "online" if r["seen"]>=now-120 and r["active"]>=now-180 else "away" for r in rows}
+
+
+def directory(db, uid, admin, now):
+    scope = "" if admin else " AND m.project IN (SELECT project FROM members WHERE uid=?)"
+    rows = db.rows("""SELECT u.id,u.name,u.department,m.project FROM members m JOIN users u
+                      ON u.id=m.uid WHERE u.password<>'disabled'""" + scope + " ORDER BY u.name,u.id",
+                   *(() if admin else (uid,)))
+    states = presence(db,now)
+    areas = {a.casefold():a for a in AREAS}
+    by_area = {}
+    for row in rows:
+        department = row["department"].strip()
+        if department:
+            area = areas.setdefault(department.casefold(),department)
+            by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
+                project=str(row["project"]),presence=states.get(row["id"],"offline")))
+    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS)
+
+
+def response(data):
+    return 200,[("Content-Type","application/json")],json.dumps(data).encode()
+
+
+def update(db, issue, form, directory, states, priorities, uid, now, notice):
+    field, value = form.get("campo"), form.get("valor")
+    if field not in ("area","responsable","estatus","prioridad") or not isinstance(value,str):
+        raise notice("Campo u opción inválida.")
+    iid, project = issue["id"],str(issue["project"])
+    assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
+    changes = []
+    if field == "area":
+        if value not in directory["areas"]:
+            raise notice("Selecciona un área registrada.")
+        changes.append(f"Área: {area or 'Sin área'} → {value}")
+        area = value
+    if field in ("area","responsable"):
+        eligible = {u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==project}
+        if field=="responsable" and (not area or (value and value not in eligible)):
+            raise notice("Selecciona una persona del área con acceso al proyecto.")
+        new = (int(value) if value else None) if field=="responsable" else (
+            assignee if str(assignee) in eligible else None)
+        if new != assignee:
+            changes.append(f"Responsable: {issue['assigned'] or 'Sin asignar'} → {eligible.get(str(new),'Sin asignar')}")
+        assignee = new
+    if field=="estatus":
+        if value not in states:
+            raise notice("Estatus inválido.")
+        changes.append(f"Estado: {state} → {value}")
+        state=value
+    if field=="prioridad":
+        if value not in priorities:
+            raise notice("Prioridad inválida.")
+        changes.append(f"Prioridad: {priority} → {value}")
+        priority=value
+    if form.get("version") != issue["updated"]:
+        raise notice("Otra persona modificó esta incidencia. Actualiza la bandeja antes de continuar.",409)
+    version=max(now,issue["updated"]+1)
+    if not db.run("""UPDATE issues SET state=?,priority=?,assignee=?,updated=?
+                     WHERE id=? AND updated=?""",state,priority,assignee,version,iid,issue["updated"]).rowcount:
+        raise notice("Cambió la incidencia. Actualiza la bandeja.",409)
+    if area!=issue["area"]:
+        db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
+                  ON CONFLICT(issue) DO UPDATE SET area=excluded.area""",iid,issue["kind"],area)
+    if state!=issue["state"]:
+        resolution(db,iid,uid,state)
+    if changes:
+        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                     iid,uid,"\n".join(changes),now)
+        db.run("INSERT INTO internal_events VALUES(?)",event["id"])
+    return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority))
+
+
+def resolution(db,iid,uid,state):
+    if state=="Resuelta":
+        db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET uid=excluded.uid",iid,uid)
+    elif state!="Cerrada":
+        db.run("DELETE FROM resolutions WHERE issue=?",iid)
+
+
+def creation_times(db,scope,args):
+    rows=db.rows("""SELECT e.issue,MIN(e.stamp) AS created FROM events e
+                    JOIN issues i ON i.id=e.issue JOIN projects p ON p.id=i.project"""+scope+
+                 " GROUP BY e.issue",*args)
+    return {r["issue"]:(datetime.fromtimestamp(r["created"],timezone.utc).isoformat(),r["created"]) for r in rows}
