@@ -19,6 +19,8 @@ def role_flags(db,role):
     return result
 
 def effective(db,uid,role):
+    if role=="Administrador":
+        return role_flags(db,role)
     return {**role_flags(db,role),**operations.overrides(db,uid)}
 
 def active_roles(db):
@@ -79,7 +81,9 @@ def departments(db,path,method,data,notice):
     if ident and not old:raise notice("Departamento no disponible.",404)
     if method=="DELETE" and old:
         import workflow
-        if old["normalized"] in {a.casefold() for a in workflow.AREAS} or references_department(db,old):
+        if old["normalized"] in {a.casefold() for a in workflow.AREAS}:
+            raise notice("Departamento base del sistema: no se elimina físicamente porque forma parte del catálogo operativo inicial. Puedes desactivarlo cuando no tenga dependencias activas.",409)
+        if references_department(db,old):
             raise notice("Departamento vinculado a usuarios, cursos, clasificaciones o historial. Reasigna las referencias antes de eliminar.",409)
         db.run("DELETE FROM iam_departments WHERE id=?",ident)
         return

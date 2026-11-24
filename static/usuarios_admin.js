@@ -84,6 +84,8 @@ function globalAccess(){
  for(const x of all('#iam-projects input')){if(admin)x.checked=true;else if(wasGlobal)x.checked=explicitProjects.includes(Number(x.value));x.disabled=admin;}
  wasGlobal=admin;
  $('#iam-select-all').disabled=$('#iam-clear-all').disabled=admin;
+ $('#iam-permission-hint').textContent=admin?'Administrador: todos los permisos están habilitados por rol. Las excepciones individuales no aplican.':'Heredar conserva el permiso predeterminado del rol.';
+ for(const e of all('[data-permission]')){if(admin){if(!e.disabled)e.dataset.previousValue=e.value;e.value='1';}else if(e.dataset.previousValue!==undefined){e.value=e.dataset.previousValue;delete e.dataset.previousValue;}e.disabled=admin||mode==='clients';}
 }
 function departments(id){
  const select=form.elements.departamento_id;select.replaceChildren(new Option('Seleccionar…',''),...state.departments.filter(d=>d.active).map(d=>new Option(d.name,d.id)));select.value=String(id??'');
@@ -95,7 +97,7 @@ function openUser(u,kind='edit'){
  for(const [k,v] of Object.entries(values))form.elements[k].value=v;
  departments(u?.department_id);projects(u?.projects||[]);$('#iam-project-search').value='';
  const profile=$('#iam-profile-fields');profile.hidden=kind==='clients';for(const e of profile.querySelectorAll('input,select'))e.disabled=kind==='clients';
- $('#iam-overrides').hidden=kind==='clients';for(const e of all('[data-permission]')){e.value=String(u?.overrides[e.dataset.permission]??'inherit');e.disabled=kind==='clients';}
+ $('#iam-overrides').hidden=kind==='clients';for(const e of all('[data-permission]')){delete e.dataset.previousValue;e.value=String(u?.overrides[e.dataset.permission]??'inherit');e.disabled=kind==='clients';}globalAccess();
  const initial=$('#iam-initial');initial.hidden=!!u;for(const e of initial.querySelectorAll('input,button'))e.disabled=!!u;resetPasswords(form);
  if(u)for(const e of initial.querySelectorAll('input,button')){e.disabled=true;if(e.required)e.required=false;}
  if(u?.id===state.actor&&kind!=='clients'){form.elements.rol.disabled=true;form.elements.estatus_cuenta.disabled=true;}
@@ -120,7 +122,7 @@ form.addEventListener('submit',async e=>{
   const id=target?.id, projects=checkedProjects();
   let payload={proyectos_ids:projects};
   if(mode!=='clients'){
-   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
+   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:form.elements.rol.value==='Administrador'?{}:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
    if(!id)Object.assign(payload,passwordValue(form));
   }
   const r=await api('/api/admin/usuarios'+(id?'/'+id:'')+(mode==='clients'?'/clientes':''),id?'PUT':'POST',payload);

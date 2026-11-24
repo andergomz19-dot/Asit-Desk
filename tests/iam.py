@@ -73,6 +73,17 @@ def main():
         assert db.one("SELECT department FROM users WHERE id=?",glob)["department"]==""
         call(api+"/"+str(glob),"PUT",dict(global_payload,departamento_id=dep))
         call(api+"/"+str(glob),"PUT",global_payload)
+        # Denegaciones antiguas no restringen a administradores.
+        for key in desk.operations.PERMISSIONS:
+            db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,?,0) ON CONFLICT(uid,permission) DO UPDATE SET enabled=0",glob,key)
+        db.run("UPDATE users SET first_login=0 WHERE id=?",glob)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("global"),glob,"csrf",int(time.time())+7200)
+        db.conn.commit()
+        assert all(desk.iam_catalogs.effective(db,glob,"Administrador").values())
+        assert not next(u for u in call(api)["users"] if u["id"]==glob)["overrides"]
+        for route in ("/incidencias","/incidencias/nueva","/reportes","/chat-interno","/manuales","/usuarios"):
+            call(route,cookie="global")
+        call(api,cookie="global")
         call(api+"/"+str(glob),"PUT",dict(global_payload,rol="Agente"),expected=400)
         call(api,"POST",dict(payload,rfc="NODE000101ABC",departamento_id=None),expected=400)
         # A credential-less test user with no historical references can be deleted.
