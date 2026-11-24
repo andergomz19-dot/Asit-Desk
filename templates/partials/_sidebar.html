@@ -11,18 +11,6 @@
     {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
     {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
   {% endif %}
-  <details {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','clave','plantillas','outlook','reportes','reportar'] %}open{% endif %}>
-    <summary title="Configuraciones" aria-label="Configuraciones"><img class="menu-art" src="/static/nav-configuracion.webp" alt=""></summary>
-    <div class="settings-links">
-      {% if not user.first_login %}{{item('/proyectos', 'Proyectos (clientes)', 'proyectos')}}{% endif %}
-      {% if admin %}{{item('/clasificaciones', 'Clasificaciones', 'plantilla')}}{% endif %}
-      {{item('/reportar', 'Configuración · Portal público', 'clientes')}}
-      {% if admin and not user.first_login %}{{item('/usuarios', 'Usuarios', 'usuario')}}{% endif %}
-      {{item('/clave', 'Cambio de contraseña', 'contrasena')}}
-      {{item('/plantillas', 'Plantillas', 'plantilla')}}
-      {% if admin %}{{item('/outlook', 'Correo Outlook', 'correo_electronico')}}{% endif %}
-      {% if permissions.reports %}{{item('/reportes', 'Reportes', 'reportes')}}{% endif %}
-      {% if permissions.slack %}{{item('/chat-interno', 'Chat interno', 'chat_en_vivo')}}{% endif %}
-    </div>
-  </details>
+  <a href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar'] %}aria-current="page"{% endif %}><img class="menu-art" src="/static/nav-configuracion.webp" alt=""></a>
+
 </nav>

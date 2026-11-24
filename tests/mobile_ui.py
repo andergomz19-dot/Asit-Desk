@@ -83,6 +83,12 @@ with sync_playwright() as playwright:
                 page.get_by_role("tab", name="Panel de información").tap()
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
+                settings=page.get_by_role("navigation",name="Secciones de Configuraciones")
+                expect(settings).to_be_visible()
+                expect(settings.get_by_role("link",name="Proyectos / clientes")).to_have_attribute("aria-current","page")
+                expect(settings.get_by_role("link",name="Usuarios y equipos")).to_have_attribute("href","/usuarios")
+                assert settings.locator("img,svg").count()==0
+                expect(page.get_by_role("navigation",name="Navegación principal").get_by_role("link",name="Configuraciones")).to_be_visible()
             for theme in ("dark", "light"):
                 if page.locator("html").get_attribute("data-theme") != theme:
                     page.locator("button[data-theme]").tap()
