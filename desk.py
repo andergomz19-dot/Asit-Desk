@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import classification_catalog
+import closure_catalog
 import manual_catalog
 import manuals
 import operations
@@ -143,6 +144,7 @@ def initialize():
         workflow.install(db,binary,ident)
         triage.install(db)
         classification_catalog.install(db)
+        closure_catalog.install(db)
         if not db.one("SELECT id FROM users LIMIT 1"):
             rfc = os.environ["ADMIN_RFC"].strip().upper()
             pwd = os.environ["ADMIN_INITIAL_PASSWORD"]
@@ -269,7 +271,7 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         is_api = path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= 2048:
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))
@@ -554,6 +556,16 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' ORDER BY name") if admin else []
+    if path == "/clasificaciones/cierre":
+        if not admin:
+            raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
+        if method=="POST":
+            if PG:
+                db.one("SELECT pg_advisory_xact_lock(71833424)")
+            closure_catalog.manage_option(db,form,Notice)
+            env["desk.action"]="Actualizar catálogo de cierre"
+            return redirect(path)
+        return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,False))
     if path == "/clasificaciones":
         if not admin:
             raise Notice("Solo administración puede gestionar clasificaciones.", 403)
@@ -847,7 +859,9 @@ def portal(db, env, append_header):
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
-                if state!=item["state"]:
+                if closure_catalog.needs(item["state"],state):
+                    closure_catalog.save(db,item,form,state,uid,now,Notice)
+                elif state!=item["state"]:
                     triage.resolution(db,iid,uid,state)
             else:
                 db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
@@ -882,6 +896,8 @@ def portal(db, env, append_header):
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             WHERE o.issue=? ORDER BY o.id""",iid) if manage and mail else []
         ctx["deliveries"]=pending
+        if manage:
+            ctx.update(closure_data=closure_catalog.directory(db,uid),closure_record=closure_catalog.existing(db,iid))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if params.get("borrador")==["1"] else {}
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
@@ -902,6 +918,12 @@ def portal(db, env, append_header):
             directory=triage.directory(db,uid,admin,now)
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
+            if permissions["manage"]:
+                ctx["closure_data"]=closure_catalog.directory(db,uid)
+                ids={i["id"] for i in issues}
+                ctx["closure_records"]={str(r["issue"]):dict(r) for r in db.rows("SELECT * FROM issue_closure") if r["issue"] in ids}
+            else:
+                ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
                         directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,
                         created=triage.creation_times(db,scope,args),presence=triage.presence(db,now))

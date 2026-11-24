@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<p class="eyebrow">Configuraciones / Clasificaciones</p><h1>Catálogos de cierre</h1>
+<p><a href="/clasificaciones">← Clasificaciones</a></p>
+<p>Las opciones desactivadas no se ofrecen en nuevos cierres; los registros históricos conservan su nombre.</p>
+{% for category,title in [('area','Áreas encargadas'),('solution','Tipos de solución')] %}
+<section class="card"><h2>{{title}}</h2>
+<form method="post">{{token()}}<input type="hidden" name="category" value="{{category}}"><label>Nueva opción<input name="name" required maxlength="100"></label><button class="primary" name="action" value="add">Agregar</button></form>
+{% for item in options if item.category==category %}
+<article class="row"><form method="post">{{token()}}<input type="hidden" name="category" value="{{category}}"><input type="hidden" name="code" value="{{item.code}}">
+<label>Nombre<input name="name" required maxlength="100" value="{{item.name}}"></label><p>{{'Activa' if item.active else 'Desactivada'}}</p>
+<button name="action" value="rename">Guardar nombre</button>
+<button name="action" value="{{'disable' if item.active else 'enable'}}" formnovalidate>{{'Desactivar' if item.active else 'Reactivar'}}</button></form></article>
+{% endfor %}</section>{% endfor %}{% endblock %}
