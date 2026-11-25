@@ -107,6 +107,28 @@ def main():
         assert not db.one("SELECT code_hash FROM security_recovery WHERE uid=1 AND code_hash=?",sec.recovery_hash(recovery[3].decode()))
         req("/seguridad")
         assert all(desk.iam_catalogs.effective(db,1,"Administrador").values())
+        # Per-account policy requires administrator reauthentication and revokes sessions.
+        admin_data=dict(nombre_completo="Administración",rfc="DEMO000101AAA",email="",rol="Administrador",departamento_id=None,proyectos_ids=[],permisos={},estatus_cuenta="activo",mfa_policy="disabled")
+        req("/api/admin/usuarios/1",admin_data,api=True,method="PUT",status=403)
+        assert sec.mfa_policy(db,1)=="role"
+        admin_data.update(mfa_admin_password="Una frase única y muy larga",mfa_admin_code=new_codes[0].decode())
+        raw,_=req("/api/admin/usuarios/1",admin_data,api=True,method="PUT")
+        assert json.loads(raw)["relogin"] and sec.mfa_policy(db,1)=="disabled"
+        assert not db.one("SELECT uid FROM security_mfa WHERE uid=1")
+        req("/api/admin/usuarios",status=401)
+        req("/login")
+        req("/login",dict(rfc="DEMO000101AAA",password="Una frase única y muy larga"),status=303)
+        req("/seguridad")
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==0
+        admin_data.update(mfa_policy="enabled",mfa_admin_code="")
+        req("/api/admin/usuarios/1",admin_data,api=True,method="PUT")
+        req("/api/admin/usuarios",status=401)
+        req("/login")
+        req("/login",dict(rfc="DEMO000101AAA",password="Una frase única y muy larga"),status=303)
+        req("/mfa")
+        pending=db.one("SELECT * FROM security_pending WHERE token=?",desk.digest(cookie))
+        req("/mfa",dict(code=sec.totp(sec.unseal(pending["seed"]),int(time.time())//30)))
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==1
         # Absolute lifetime is enforced independently of last activity.
         db.run("UPDATE security_sessions SET created=?,seen=? WHERE token=?",int(time.time())-28801,int(time.time()),desk.digest(cookie));db.conn.commit()
         req("/api/admin/usuarios",status=401)
@@ -120,7 +142,18 @@ def main():
         req("/seguridad",status=403)
         db.run("UPDATE security_sessions SET seen=? WHERE token=?",int(time.time())-1801,desk.digest(cookie));db.conn.commit()
         req("/api/admin/usuarios",status=401)
+        sec.set_mfa_policy(db,regular,"enabled","Usuario")
+        db.conn.commit()
+        req("/login")
+        req("/login",dict(rfc="TEST000101ABC",password="Una frase para el técnico"),status=303)
+        req("/mfa")
+        pending=db.one("SELECT * FROM security_pending WHERE token=?",desk.digest(cookie))
+        req("/mfa",dict(code=sec.totp(sec.unseal(pending["seed"]),int(time.time())//30)))
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==1
+        req("/api/admin/usuarios",status=403)
+        req("/salir",{},status=303)
         # Unknown usernames are limited and forwarded spoofed source is ignored.
+        db.run("DELETE FROM security_limits");db.conn.commit()
         req("/login")
         for _ in range(10):req("/login",dict(rfc="NOEXISTE",password="incorrecta"))
         req("/login",dict(rfc="NOEXISTE",password="incorrecta"),status=429)
