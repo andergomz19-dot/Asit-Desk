@@ -999,7 +999,7 @@ def portal(db, env, append_header):
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
                     raise Notice("No puedes canalizar fuera de tu departamento.",403)
                 eligible={int(u["id"]) for u in detail_directory["users"].get(area,[]) if u["project"]==str(item["project"])}
-                if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
+                if assignee is not None and assignee not in eligible:
                     raise Notice("Selecciona un responsable del departamento autorizado.",403)
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
