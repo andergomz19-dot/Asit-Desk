@@ -25,7 +25,7 @@ def main():
         assert sla_catalog.seed(db)==0
         db.run("UPDATE users SET first_login=0 WHERE id=1")
         now=int(time.time())
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"token",now+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"token",now+7200);desk.security.record_session(db,desk.digest("admin"),int(time.time()),True)
         db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente prueba','',1)")
         pid=db.one("SELECT id FROM projects WHERE name='Cliente prueba'")["id"]
         db.run("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',1,?)",pid,"Prueba SLA","Prueba",now)

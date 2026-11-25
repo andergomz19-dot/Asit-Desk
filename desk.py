@@ -5,6 +5,7 @@ import incident_triage as triage
 import classification_catalog
 import closure_catalog
 import iam
+import security_core as security
 import iam_catalogs
 import sla_catalog
 import manual_catalog
@@ -158,6 +159,7 @@ def initialize():
                 raise ValueError("Configura ADMIN_RFC y una contraseña temporal de al menos 12 caracteres")
             db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
         iam.install(db,PG,ident,ROLES,PRIORITIES)
+        security.install(db,PG,ident)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
         import catalog_reset
@@ -267,21 +269,33 @@ def portal(db, env, append_header):
     cookie.load(env.get("HTTP_COOKIE", ""))
     token = cookie["desk"].value if "desk" in cookie else ""
     key = digest(token)
-    session = db.one("SELECT * FROM sessions WHERE token=? AND expires>?", key, now)
-    def new_session(uid):
+    session = db.one("SELECT * FROM sessions WHERE token=?", key)
+    issued_key=None
+    def new_session(uid,mfa=False):
+        nonlocal issued_key
         raw = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         db.run("DELETE FROM sessions WHERE expires<=? OR token=?", now, key)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)", digest(raw), uid, csrf, now + 8*3600)
+        issued_key=digest(raw)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)", issued_key, uid, csrf, now + security.SESSION_MAX)
+        if uid is not None:
+            security.record_session(db,issued_key,now,mfa)
         secure = "; Secure" if PG or env.get("wsgi.url_scheme") == "https" else ""
         append_header(("Set-Cookie", f"desk={raw}; HttpOnly; SameSite=Lax; Path=/{secure}"))
         return csrf
 
     user = db.one("SELECT * FROM users WHERE id=?", session["uid"]) if session and session["uid"] else None
-    if user and (not user["active"] or user["password"]=="disabled"):
-        db.run("DELETE FROM sessions WHERE uid=?",user["id"])
-        user=None
-        session=None
+    if session:
+        problem=security.session_problem(db,session,user,now) if session["uid"] is not None else ("sesion_vencida" if session["expires"]<=now else None)
+        if problem:
+            if session["uid"] is not None:
+                security.audit(db,env,now,problem,"denegado",session["uid"])
+            db.run("DELETE FROM sessions WHERE token=?",key)
+            db.conn.commit()
+            user=None
+            session=None
+        elif user:
+            security.touch(db,session,env,now)
     env["desk.actor"] = user["id"] if user else None
     form, files = {}, []
     iam_api=path.startswith("/api/admin/")
@@ -377,6 +391,36 @@ def portal(db, env, append_header):
         if not file:
             raise Notice("Archivo no disponible.",404)
         return 200,[("Content-Type","application/octet-stream"),("Content-Disposition","attachment; filename*=UTF-8''"+quote(file["filename"],safe=""))],bytes(file["content"])
+    if path == "/mfa":
+        p,account=security.pending(db,key,now,PG,method=="POST") if session and not user else (None,None)
+        if not p:
+            return redirect("/login" if not user else "/")
+        context=dict(ctx, user=None, enrolling=bool(p["seed"]), seed=security.unseal(p["seed"]) if p["seed"] else "")
+        if method=="GET":
+            return page("mfa.html",**context)
+        if not security.challenge_limit(db,env,account["id"],now):
+            security.audit(db,env,now,"mfa_limite","bloqueado",account["id"])
+            return 429,[("Retry-After","600")],views.get_template("mfa.html").render(**context,error="Demasiados intentos. Vuelve a iniciar sesión más tarde.").encode()
+        code=form.get("code","").strip()
+        codes=security.enroll(db,p,code,now) if p["seed"] else None
+        factor=("enrolamiento" if codes is not None else None) if p["seed"] else security.check_factor(db,account["id"],code,now)
+        if not factor:
+            attempts=p["attempts"]+1
+            db.run("UPDATE security_pending SET attempts=? WHERE token=?",attempts,key)
+            security.audit(db,env,now,"mfa","denegado",account["id"])
+            if attempts>=5:
+                db.run("DELETE FROM sessions WHERE token=?",key)
+                return redirect("/login")
+            return page("mfa.html",**context,error="Código no válido. Usa un código vigente que no hayas utilizado.")
+        if codes is not None:
+            db.run("DELETE FROM sessions WHERE uid=?",account["id"])
+        csrf=new_session(account["id"],mfa=True)
+        security.audit(db,env,now,"mfa_"+factor,"correcto",account["id"])
+        security.audit(db,env,now,"inicio_sesion","correcto",account["id"])
+        next_path="/clave" if account["first_login"] else "/"
+        if codes is not None:
+            return page("mfa_recovery.html",**dict(ctx,user=None,csrf=csrf,codes=codes,next_path=next_path))
+        return redirect(next_path)
     if path == "/login":
         if user:
             return redirect("/")
@@ -384,17 +428,33 @@ def portal(db, env, append_header):
             if not session:
                 ctx["csrf"] = new_session(None)
             return page("login.html", **ctx)
-        rfc = form.get("rfc","").strip().upper()
+        rfc = form.get("rfc","").strip().upper()[:64]
+        if not security.login_limit(db,env,rfc,now):
+            security.audit(db,env,now,"inicio_sesion","limitado")
+            return 429,[("Retry-After","600")],views.get_template("login.html").render(**ctx,error="Acceso no disponible. Inténtalo más tarde.").encode()
         row = db.one("SELECT * FROM users WHERE rfc=?" + (" FOR UPDATE" if PG else ""), rfc)
-        valid=iam.verify_password(row["password"] if row and row["active"] and row["password"]!="disabled" else "unknown-account:"+("0"*64),form.get("password",""))
-        if not row or not row["active"] or row["password"]=="disabled" or row["locked_until"] > now or not valid:
-            if row and row["active"] and row["password"]!="disabled" and row["locked_until"] <= now:
+        password=form.get("password","")
+        usable=bool(row and row["active"] and row["password"]!="disabled" and row["locked_until"]<=now)
+        valid=iam.verify_password(row["password"] if usable else iam.dummy_hash(),password)
+        if not usable or not valid:
+            if usable:
                 failures = row["failures"] + 1
-                db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?", failures % 6, now+600 if failures>=6 else 0, row["id"])
+                lock=now+min(3600,300*2**min(4,(failures//5)-1)) if failures>=5 and failures%5==0 else 0
+                db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?",failures,lock,row["id"])
+            security.audit(db,env,now,"inicio_sesion","bloqueado" if row and row["locked_until"]>now else "denegado",row["id"] if row else None)
             return page("login.html", **ctx, error="Acceso no disponible. Revisa tus datos o inténtalo más tarde.")
         db.run("UPDATE users SET failures=0,locked_until=0 WHERE id=?", row["id"])
+        if iam.needs_rehash(row["password"]):
+            db.run("UPDATE users SET password=? WHERE id=?",iam.hash_password(password),row["id"])
+            row=db.one("SELECT * FROM users WHERE id=?",row["id"])
+        if row["role"]=="Administrador":
+            new_session(None)
+            security.begin(db,issued_key,row,now)
+            security.audit(db,env,now,"contraseña_correcta_mfa_pendiente","pendiente",row["id"])
+            return redirect("/mfa")
         env["desk.actor"]=row["id"]
         new_session(row["id"])
+        security.audit(db,env,now,"inicio_sesion","correcto",row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
         if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
@@ -402,20 +462,29 @@ def portal(db, env, append_header):
         return redirect("/login")
     uid, admin = user["id"], user["role"] == ROLES[0]
     if path == "/salir" and method == "POST":
+        security.audit(db,env,now,"cierre_sesion","correcto",uid)
         db.run("DELETE FROM sessions WHERE token=?", key)
+        append_header(("Set-Cookie","desk=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/"+("; Secure" if PG or env.get("wsgi.url_scheme")=="https" else "")))
         return redirect("/login")
     if path == "/clave":
         if method == "GET":
             return page("clave.html", **ctx)
         new = form.get("password","")
         old = form.get("current","")
+        if not security.consume(db,"password-change:"+str(uid),5,600,now):
+            security.audit(db,env,now,"cambio_contraseña","limitado",uid)
+            return 429,[("Retry-After","600")],views.get_template("clave.html").render(**ctx,error="Demasiados intentos. Inténtalo más tarde.").encode()
+        if PG:
+            user=db.one("SELECT * FROM users WHERE id=? FOR UPDATE",uid)
         if not iam.verify_password(user["password"],old):
-            raise Notice("La contraseña actual es incorrecta.")
-        if len(new)<12 or len(new)>256 or new != form.get("confirm") or new == old:
-            raise Notice("Escribe la misma contraseña nueva en ambos campos. Usa entre 12 y 256 caracteres.")
+            security.audit(db,env,now,"cambio_contraseña","denegado",uid)
+            return page("clave.html",**ctx,error="La contraseña actual es incorrecta.")
+        if not security.password_ok(new) or new != form.get("confirm") or new == old:
+            return page("clave.html",**ctx,error="Usa una contraseña nueva de 15 a 256 caracteres que no sea común.")
         db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", iam.hash_password(new), uid)
         db.run("DELETE FROM sessions WHERE uid=?", uid)
-        new_session(uid)
+        new_session(uid,mfa=admin)
+        security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
         if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
@@ -432,6 +501,28 @@ def portal(db, env, append_header):
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path=="/seguridad":
+        if not admin:
+            raise Notice("Solo administración puede consultar la auditoría de seguridad.",403)
+        if method=="POST":
+            if form.get("action")!="replace_mfa":
+                raise Notice("Acción no disponible.")
+            if not security.consume(db,"mfa-replace:"+str(uid),5,600,now):
+                security.audit(db,env,now,"reemplazo_mfa","limitado",uid)
+                return 429,[("Retry-After","600")],b"Demasiados intentos."
+            if PG:
+                user=db.one("SELECT * FROM users WHERE id=? FOR UPDATE",uid)
+            factor=security.check_factor(db,uid,form.get("code","").strip(),now) if iam.verify_password(user["password"],form.get("password","")) else None
+            if factor:
+                new_session(None)
+                security.begin(db,issued_key,user,now,replace=True)
+                security.audit(db,env,now,"reemplazo_mfa","pendiente",uid)
+                return redirect("/mfa")
+            security.audit(db,env,now,"reemplazo_mfa","denegado",uid)
+            ctx["error"]="Verifica tu contraseña y un código vigente no utilizado, o un código de recuperación."
+        events=db.rows("""SELECT e.*,u.name FROM security_events e LEFT JOIN users u ON u.id=e.uid
+            ORDER BY e.stamp DESC,e.id DESC LIMIT 200""")
+        return page("seguridad.html",**ctx,events=events,recovery_count=db.one("SELECT COUNT(*) AS n FROM security_recovery WHERE uid=?",uid)["n"])
     if path == "/api/presence/heartbeat" and method=="POST":
         age=form.get("age")
         tab=form.get("tab","")
@@ -1024,8 +1115,12 @@ def application(env, start_response):
     form_targets = "'self' https://login.microsoftonline.com" if path == "/outlook" else "'self'"
     frame=bool(re.fullmatch(r"/manuales/[1-9][0-9]*/ver",path))
     ancestors="'self'" if frame else "'none'"
-    headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","SAMEORIGIN" if frame else "DENY"),("Referrer-Policy","same-origin"),
-               ("Content-Security-Policy",f"default-src 'self'; frame-ancestors {ancestors}; form-action {form_targets}; base-uri 'none'")]
+    headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","SAMEORIGIN" if frame else "DENY"),("Referrer-Policy","no-referrer"),
+               ("Permissions-Policy","camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+               ("Cross-Origin-Resource-Policy","same-origin"),
+               ("Content-Security-Policy",f"default-src 'self'; object-src 'none'; frame-ancestors {ancestors}; form-action {form_targets}; base-uri 'none'")]
+    if PG or env.get("wsgi.url_scheme")=="https":
+        headers.append(("Strict-Transport-Security","max-age=31536000"))
     if path=="/service-worker.js" and env.get("REQUEST_METHOD")=="GET":
         start_response("200 OK",headers+[("Content-Type","text/javascript; charset=utf-8"),("Cache-Control","no-cache")])
         return [(ROOT/"static"/"service-worker.js").read_bytes()]
@@ -1048,9 +1143,14 @@ def application(env, start_response):
                     "/clave":"Cambio de contraseña","/slack":"Mensaje en Slack",
                     "/incidencias/nueva":"Creación de incidencia"}.get(path,"Actualización"))
                 db.run("INSERT INTO activity(uid,stamp,route,action) VALUES(?,?,?,?)",actor,int(time.time()),path,action)
+            if actor and path.startswith("/api/admin/") and method in ("POST","PUT","PATCH","DELETE") and code==200:
+                security.audit(db,env,int(time.time()),"operacion_administrativa","correcto",actor)
             db.conn.commit()
         except Notice as err:
             db.conn.rollback()
+            if err.status in (401,403):
+                security.audit(db,env,int(time.time()),"acceso_denegado",str(err.status),env.get("desk.actor"))
+                db.conn.commit()
             if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json"):
                 code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
             else:

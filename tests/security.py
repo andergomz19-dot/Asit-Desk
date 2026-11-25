@@ -1,0 +1,106 @@
+"""End-to-end WSGI security checks with actual password and factor verification."""
+import io,json,os,re,sys,tempfile,time
+from pathlib import Path
+from urllib.parse import urlencode
+from cryptography.fernet import Fernet
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345",ASIT_SECURITY_KEY=Fernet.generate_key().decode())
+        import desk
+        sec=desk.security
+        desk.initialize()
+        db=desk.DB()
+        db.run("UPDATE users SET first_login=0 WHERE id=1")
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("legacy"),1,"csrf",int(time.time())+7200)
+        db.conn.commit()
+        cookie="legacy";csrf="csrf"
+        def req(path,data=None,status=200,api=False,method=None,token=None,peer="192.0.2.1",mode="navigate"):
+            nonlocal cookie,csrf
+            method=method or ("POST" if data is not None else "GET")
+            body=(json.dumps(data or {}).encode() if api else urlencode(dict(data or {},csrf=token if token is not None else csrf)).encode()) if method!="GET" else b""
+            env=dict(PATH_INFO=path,QUERY_STRING="",REQUEST_METHOD=method,CONTENT_LENGTH=str(len(body)),HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN=token if token is not None else csrf,CONTENT_TYPE="application/json" if api else "application/x-www-form-urlencoded",REMOTE_ADDR=peer,HTTP_X_FORWARDED_FOR="203.0.113.99",HTTP_SEC_FETCH_MODE=mode)
+            env["wsgi.url_scheme"]="https"
+            env["wsgi.input"]=io.BytesIO(body);result=[]
+            raw=b"".join(desk.application(env,lambda s,h:result.append((int(s.split()[0]),dict(h)))))
+            code,headers=result[0]
+            assert code==status,(path,code,status,raw[:500])
+            if "Set-Cookie" in headers:
+                cookie=headers["Set-Cookie"].split(";")[0].split("=",1)[1]
+            match=re.search(rb'name="csrf" value="([^"]+)"',raw)
+            if match:csrf=match[1].decode()
+            return raw,headers
+        req("/api/admin/usuarios",status=401)
+        _,headers=req("/login")
+        assert "HttpOnly" in headers["Set-Cookie"] and "Secure" in headers["Set-Cookie"] and "SameSite=Lax" in headers["Set-Cookie"]
+        assert headers["Strict-Transport-Security"]=="max-age=31536000"
+        assert "object-src 'none'" in headers["Content-Security-Policy"]
+        req("/login",dict(rfc="DEMO000101AAA",password="SoloPrueba12345"),status=303)
+        assert db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"] is None
+        req("/api/admin/usuarios",status=401)
+        raw,_=req("/mfa")
+        pending=db.one("SELECT * FROM security_pending WHERE token=?",desk.digest(cookie))
+        seed=sec.unseal(pending["seed"])
+        assert seed.encode() in raw and seed not in pending["seed"]
+        req("/mfa",dict(code="000000"),token="bad",status=403)
+        code=sec.totp(seed,int(time.time())//30)
+        wrong="000000" if code!="000000" else "000001"
+        while sec.matching_step(seed,wrong,int(time.time())) is not None:
+            wrong=str((int(wrong)+1)%1000000).zfill(6)
+        req("/mfa",dict(code=wrong))
+        assert db.one("SELECT attempts FROM security_pending WHERE token=?",desk.digest(cookie))["attempts"]==1
+        raw,_=req("/mfa",dict(code=code))
+        assert b"Autenticaci" in raw
+        recovery=re.findall(rb"[0-9a-f]{8}(?:-[0-9a-f]{8}){3}",raw)
+        assert len(recovery)==8
+        assert db.one("SELECT COUNT(*) AS n FROM security_recovery")["n"]==8
+        assert all(desk.security.recovery_hash(x.decode())!=x.decode() for x in recovery)
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==1
+        req("/api/admin/usuarios")
+        req("/seguridad")
+        # Replayed TOTP is refused, even with a new password challenge.
+        req("/salir",{},status=303)
+        req("/login")
+        req("/login",dict(rfc="DEMO000101AAA",password="SoloPrueba12345"),status=303)
+        req("/mfa")
+        req("/mfa",dict(code=code))
+        assert db.one("SELECT attempts FROM security_pending WHERE token=?",desk.digest(cookie))["attempts"]==1
+        req("/mfa",dict(code=recovery[0].decode()),status=303)
+        assert db.one("SELECT COUNT(*) AS n FROM security_recovery")["n"]==7
+        req("/seguridad")
+        # Passive background requests do not extend administrative idle time.
+        key=desk.digest(cookie)
+        db.run("UPDATE security_sessions SET seen=? WHERE token=?",int(time.time())-890,key);db.conn.commit()
+        req("/notificaciones/contador",mode="cors")
+        assert db.one("SELECT seen FROM security_sessions WHERE token=?",key)["seen"]<=int(time.time())-889
+        db.run("UPDATE security_sessions SET seen=? WHERE token=?",int(time.time())-901,key);db.conn.commit()
+        req("/api/admin/usuarios",status=401)
+        req("/login")
+        req("/login",dict(rfc="DEMO000101AAA",password="SoloPrueba12345"),status=303)
+        req("/mfa")
+        req("/mfa",dict(code=recovery[0].decode()))
+        assert db.one("SELECT attempts FROM security_pending WHERE token=?",desk.digest(cookie))["attempts"]==1
+        req("/mfa",dict(code=recovery[1].decode()),status=303)
+        req("/clave")
+        req("/clave",dict(current="SoloPrueba12345",password="password12345678",confirm="password12345678"))
+        req("/clave",dict(current="SoloPrueba12345",password="Una frase única y muy larga",confirm="Una frase única y muy larga"),status=303)
+        assert db.one("SELECT password FROM users WHERE id=1")["password"].startswith("$argon2id$")
+        req("/seguridad")
+        req("/salir",{},status=303)
+        # Unknown usernames are limited and forwarded spoofed source is ignored.
+        req("/login")
+        for _ in range(10):req("/login",dict(rfc="NOEXISTE",password="incorrecta"))
+        req("/login",dict(rfc="NOEXISTE",password="incorrecta"),status=429)
+        db.run("DELETE FROM security_limits");db.conn.commit()
+        for _ in range(5):req("/login",dict(rfc="DEMO000101AAA",password="incorrecta"))
+        assert db.one("SELECT locked_until FROM users WHERE id=1")["locked_until"]>int(time.time())
+        req("/login",dict(rfc="DEMO000101AAA",password="Una frase única y muy larga"))
+        assert not db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"]
+        assert db.one("SELECT id FROM security_events WHERE kind='inicio_sesion' AND outcome='limitado'")
+        assert db.one("SELECT id FROM security_events WHERE kind='acceso_denegado'")
+        assert not db.one("SELECT id FROM security_events WHERE source='203.0.113.99'")
+        db.conn.close()
+        print("Security: mandatory MFA, encrypted enrollment, replay, recovery, idle, CSRF, password policy, rate limit, audit and headers verified")
+if __name__=="__main__":main()

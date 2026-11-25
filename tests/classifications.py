@@ -25,7 +25,7 @@ def main():
                   VALUES('TEST000101ABC','Técnico','CAT','Agente','test',0)""")
         now = int(time.time())
         for uid in (1,2):
-            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(str(uid)),uid,"token",now+7200)
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(str(uid)),uid,"token",now+7200);desk.security.record_session(db,desk.digest(str(uid)),int(time.time()),True)
         db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente A','',1),('Cliente B','',1)")
         db.run("INSERT INTO members VALUES(1,2)")
         for project in (1,2):

@@ -12,7 +12,7 @@ def main():
         db=desk.DB()
         now=int(time.time())
         db.run("UPDATE users SET first_login=0 WHERE id=1")
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"csrf",now+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),1,"csrf",now+7200);desk.security.record_session(db,desk.digest("admin"),int(time.time()),True)
         pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto IAM 2','',1) RETURNING id")["id"]
         db.conn.commit()
         def call(path,method="GET",payload=None,cookie="admin",csrf="csrf",expected=200):
@@ -35,7 +35,7 @@ def main():
         call(base+"/roles","PUT",dict(role,nombre="Administrador"),expected=409)
         u=call("/api/admin/usuarios","POST",dict(nombre_completo="Perfil prueba",rfc="TEST000101ABC",email="",rol=role["nombre"],departamento_id=dep,proyectos_ids=[],modo_password="temporal",estatus_cuenta="activo",permisos={}))["id"]
         db.run("UPDATE users SET first_login=0 WHERE id=?",u)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200);desk.security.record_session(db,desk.digest("user"),int(time.time()),True)
         db.conn.commit()
         call(base,cookie="user",expected=403)
         call("/reportes",cookie="user",expected=403)
@@ -50,7 +50,7 @@ def main():
         assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",u,pid)
         call(base+"/roles","PUT",dict(role,permisos=dict(flags,reports=True,create=True)))
         assert not db.one("SELECT uid FROM sessions WHERE uid=?",u)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200);db.conn.commit()
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200);desk.security.record_session(db,desk.digest("user"),int(time.time()),True);db.conn.commit()
         assert b"Centro Ejecutivo BI" in call("/reportes",cookie="user")
         priority=dict(nombre="Urgente prueba",original="",peso=5,color="#dc2626",activo=True,predeterminada=True,sla_valor=2,sla_unidad="horas")
         call(base+"/prioridades","POST",priority)
