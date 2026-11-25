@@ -43,6 +43,9 @@ def install(db, pg, ident):
     db.run("""CREATE TABLE IF NOT EXISTS security_sessions(
         token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE,
         created BIGINT NOT NULL, seen BIGINT NOT NULL, mfa INTEGER NOT NULL)""")
+    db.run("""CREATE TABLE IF NOT EXISTS security_mfa_policy(
+        uid INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))""")
     db.run("""CREATE TABLE IF NOT EXISTS security_mfa(
         uid INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         seed TEXT NOT NULL, last_step BIGINT NOT NULL, enrolled BIGINT NOT NULL)""")
@@ -71,6 +74,26 @@ def install(db, pg, ident):
                 raise RuntimeError("ASIT_SECURITY_KEY no corresponde a los factores existentes") from exc
     # Revocar cookies antiguas que no tienen evidencia de autenticación de la nueva versión.
     db.run("DELETE FROM sessions WHERE uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM security_sessions s WHERE s.token=sessions.token)")
+
+def mfa_policy(db, uid):
+    row=db.one("SELECT enabled FROM security_mfa_policy WHERE uid=?",uid)
+    return "role" if not row else "enabled" if row["enabled"] else "disabled"
+
+def mfa_required(db, user):
+    policy=mfa_policy(db,user["id"])
+    return policy=="enabled" or (policy=="role" and user["role"]=="Administrador")
+
+def set_mfa_policy(db, uid, policy, role):
+    if policy=="role":
+        db.run("DELETE FROM security_mfa_policy WHERE uid=?",uid)
+    else:
+        db.run("""INSERT INTO security_mfa_policy(uid,enabled) VALUES(?,?)
+            ON CONFLICT(uid) DO UPDATE SET enabled=excluded.enabled""",uid,int(policy=="enabled"))
+    if policy=="disabled" or (policy=="role" and role!="Administrador"):
+        db.run("DELETE FROM security_recovery WHERE uid=?",uid)
+        db.run("DELETE FROM security_mfa WHERE uid=?",uid)
+    db.run("DELETE FROM sessions WHERE uid=?",uid)
+    revoke_pending(db,uid)
 
 def revoke_pending(db, uid):
     db.run("DELETE FROM sessions WHERE token IN (SELECT token FROM security_pending WHERE uid=?)",uid)
@@ -114,7 +137,7 @@ def session_problem(db, session, user, now):
     if not user or not user["active"] or user["password"]=="disabled":
         return "sesion_revocada"
     meta=db.one("SELECT * FROM security_sessions WHERE token=?",session["token"])
-    if not meta or (user["role"]=="Administrador" and not meta["mfa"]):
+    if not meta or (mfa_required(db,user) and not meta["mfa"]):
         return "reautenticacion_requerida"
     idle=IDLE_ADMIN if user["role"]=="Administrador" else IDLE_STAFF
     if now-meta["created"]>=SESSION_MAX or now-meta["seen"]>=idle:
@@ -150,7 +173,7 @@ def pending(db, token, now, pg, lock=False):
     if lock:
         p=db.one("SELECT * FROM security_pending WHERE token=?",token)
     if (not p or p["expires"]<=now or p["attempts"]>=5 or not user or not user["active"]
-        or user["role"]!="Administrador" or user["password"]=="disabled"
+        or not mfa_required(db,user) or user["password"]=="disabled"
         or user["locked_until"]>now or not hmac.compare_digest(p["password_version"],password_version(user))):
         return None,None
     old=db.one("SELECT seed FROM security_mfa WHERE uid=?",user["id"])
