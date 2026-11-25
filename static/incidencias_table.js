@@ -59,7 +59,7 @@
     });
     const visible = ordered.filter(row => {
       const match = [...active].every(([key,values])=>values.has(row.dataset[key]??''));
-      const hit = match && ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q));
+      const hit = match && (['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
       row.hidden = !hit;
       return hit;
     });
