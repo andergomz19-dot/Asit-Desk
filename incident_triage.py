@@ -31,6 +31,7 @@ def directory(db, uid, admin, now):
                       ON (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id))
                       WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
+    actor=db.one("SELECT department,department_id FROM users WHERE id=?",uid)
     states = presence(db,now)
     inactive={r["normalized"] for r in db.rows("SELECT normalized FROM iam_departments WHERE active=0")}
     areas = {a.casefold():a for a in sla_catalog.area_names(db) if a.casefold() not in inactive}
@@ -39,6 +40,9 @@ def directory(db, uid, admin, now):
         department = row["department"].strip()
         if row["role"]!="Administrador" and department and department.casefold() not in inactive:
             areas.setdefault(department.casefold(),department)
+    if not admin:
+        actor_area=actor["department"].strip().casefold() if actor else ""
+        areas={k:v for k,v in areas.items() if k==actor_area}
     for row in rows:
         department = row["department"].strip()
         global_user=row["role"]=="Administrador"
@@ -46,7 +50,7 @@ def directory(db, uid, admin, now):
         for area in eligible_areas:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=global_user))
-    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS)
+    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS,global_access=admin)
 
 
 def initial_assignment(db,form,project,directory,manage,notice):
@@ -79,6 +83,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     iid, project = issue["id"],str(issue["project"])
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
     kind=issue["kind"]
+    if field in ("kind","responsable") and area not in directory["areas"]:
+        raise notice("La clasificación y asignación están limitadas a tu departamento.",403)
     changes = []
     if field == "area":
         if value not in directory["areas"]:
