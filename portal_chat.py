@@ -44,7 +44,7 @@ def dispatch(db, now, issue=None, agent=None):
         """ + "".join(" AND "+f for f in filters) + """
         ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
             AND work.state NOT IN ('Resuelta','Cerrada')), u.id LIMIT 1""", *args)
-    if match and db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
+    if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
                         match["uid"],now,match["id"]).rowcount:
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
         db.run("""INSERT INTO events(issue,author,body,stamp)
