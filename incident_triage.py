@@ -74,7 +74,9 @@ def response(data):
 
 def update(db, issue, form, directory, states, priorities, uid, now, notice):
     field, value = form.get("campo"), form.get("valor")
-    if field not in ("area","responsable","estatus","prioridad","kind") or not isinstance(value,str):
+    if field=="estatus":
+        raise notice("Abre la incidencia para modificar su estado.",403)
+    if field not in ("area","responsable","prioridad","kind") or not isinstance(value,str):
         raise notice("Campo u opción inválida.")
     iid, project = issue["id"],str(issue["project"])
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
@@ -103,12 +105,10 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
             assignee if str(assignee) in eligible else None)
         if new != assignee:
             changes.append(f"Responsable: {issue['assigned'] or 'Sin asignar'} → {eligible.get(str(new),'Sin asignar')}")
+        if new is not None and state=="Nueva":
+            changes.append("Estado: Nueva → En atención")
+            state="En atención"
         assignee = new
-    if field=="estatus":
-        if value not in states:
-            raise notice("Estatus inválido.")
-        changes.append(f"Estado: {state} → {value}")
-        state=value
     if field=="prioridad":
         if value not in priorities and value!=priority:
             raise notice("Prioridad inválida.")
