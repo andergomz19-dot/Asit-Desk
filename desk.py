@@ -851,7 +851,8 @@ def portal(db, env, append_header):
                 raise Notice("Ya existe un proyecto con ese nombre.")
             db.run("INSERT INTO members VALUES(?,?)",p["id"],owner)
             return redirect("/proyectos")
-        return page("proyectos.html", **ctx, staff=staff)
+        hidden_project_ids={r["project"] for r in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
+        return page("proyectos.html", **ctx, staff=staff,hidden_project_ids=hidden_project_ids)
     if path == "/miembros" and method=="POST" and admin:
         project, member = number(form,"project"), number(form,"member")
         if project not in allowed or not any(x["id"]==member for x in staff):
