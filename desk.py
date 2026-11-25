@@ -160,7 +160,11 @@ def initialize():
         iam.install(db,PG,ident,ROLES,PRIORITIES)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
+        import catalog_reset
+        reset_counts=catalog_reset.apply_once(db,PG,os.getenv("ASIT_CATALOG_RESET",""))
         db.conn.commit()
+        if reset_counts is not None:
+            print("ASIT_CATALOG_RESET_OK "+json.dumps(reset_counts,ensure_ascii=False),flush=True)
     finally:
         db.conn.close()
 
@@ -593,7 +597,8 @@ def portal(db, env, append_header):
             closure_catalog.manage_option(db,form,Notice)
             env["desk.action"]="Actualizar catálogo de cierre"
             return redirect(path)
-        return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,False))
+        show_inactive=parse_qs(env.get("QUERY_STRING","")).get("inactivas",["0"])[-1]=="1"
+        return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive)
     if path == "/clasificaciones":
         if not admin:
             raise Notice("Solo administración puede gestionar clasificaciones.", 403)

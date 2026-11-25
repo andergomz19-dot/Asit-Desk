@@ -102,7 +102,5 @@ def manage_option(db,form,notice):
         if not db.run("UPDATE closure_options SET name=?,normalized=? WHERE code=? AND category=?",name,name.casefold(),code,category).rowcount:
             raise notice("Opción no disponible.",404)
     else:
-        if action=="disable" and len([x for x in options(db) if x["category"]==category])<=1:
-            raise notice("Debe quedar al menos una opción activa.")
         if not db.run("UPDATE closure_options SET active=? WHERE code=? AND category=?",int(action=="enable"),code,category).rowcount:
             raise notice("Opción no disponible.",404)
