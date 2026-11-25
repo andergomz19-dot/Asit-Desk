@@ -21,7 +21,7 @@ def main():
         uid=admin["id"]; dep=admin["department_id"]
         assert dep and desk.iam.verify_password(admin["password"],"SoloPrueba12345")
         db.run("UPDATE users SET first_login=0 WHERE id=?",uid)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),uid,"csrf",int(time.time())+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("admin"),uid,"csrf",int(time.time())+7200);desk.security.record_session(db,desk.digest("admin"),int(time.time()),True)
         db.run("INSERT INTO projects(name,description,owner) VALUES('Cliente IAM','',?)",uid)
         pid=db.one("SELECT id FROM projects WHERE name='Cliente IAM'")["id"]
         db.conn.commit()
@@ -49,7 +49,7 @@ def main():
         assert temporary not in json.dumps(call(api))
         call(api,"POST",payload,expected=400)
         db.run("UPDATE users SET first_login=0 WHERE id=?",target)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("agent"),target,"csrf",int(time.time())+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("agent"),target,"csrf",int(time.time())+7200);desk.security.record_session(db,desk.digest("agent"),int(time.time()),True)
         db.run("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,'Media','Nueva',?,?,?)",pid,"Historial","Prueba",target,target,int(time.time()))
         db.conn.commit()
         call(api,cookie="agent",expected=403)
@@ -77,7 +77,7 @@ def main():
         for key in desk.operations.PERMISSIONS:
             db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,?,0) ON CONFLICT(uid,permission) DO UPDATE SET enabled=0",glob,key)
         db.run("UPDATE users SET first_login=0 WHERE id=?",glob)
-        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("global"),glob,"csrf",int(time.time())+7200)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("global"),glob,"csrf",int(time.time())+7200);desk.security.record_session(db,desk.digest("global"),int(time.time()),True)
         db.conn.commit()
         assert all(desk.iam_catalogs.effective(db,glob,"Administrador").values())
         assert not next(u for u in call(api)["users"] if u["id"]==glob)["overrides"]

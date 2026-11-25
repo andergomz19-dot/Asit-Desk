@@ -26,7 +26,7 @@ def main():
         requester=user("TEST000105ABC","Solicitante","Redes Personas Morales","Usuario")
         now=int(time.time())
         for name,uid in (("admin",1),("tech",tech),("requester",requester)):
-            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(name),uid,"csrf",now+7200)
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(name),uid,"csrf",now+7200);desk.security.record_session(db,desk.digest(name),int(time.time()),True)
         pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto A','',1) RETURNING id")["id"]
         second=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto B','',1) RETURNING id")["id"]
         for uid in (tech,inactive,wrong,requester):

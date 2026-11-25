@@ -26,7 +26,7 @@ def main():
         denied=user("TEST000102ABC","Otro alumno")
         now=int(time.time())
         for cookie,actor in (("admin",uid),("learner",learner),("denied",denied)):
-            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(cookie),actor,"csrf",now+7200)
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(cookie),actor,"csrf",now+7200);desk.security.record_session(db,desk.digest(cookie),int(time.time()),True)
         def course(name,shared):
             return db.one("INSERT INTO manual_groups(name,shared) VALUES(?,?) RETURNING id",name,shared)["id"]
         def lesson(gid,title,path):

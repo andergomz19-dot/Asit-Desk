@@ -1,5 +1,5 @@
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes'] %}
+{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad'] %}
 <nav class="home-tabs settings-tabs" aria-label="Secciones de Configuraciones">
 {% macro link(url,label,sections) %}<a href="{{url}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{label}}</a>{% endmacro %}
 {% if not user.first_login %}
@@ -11,7 +11,7 @@
 {{link('/clave','Cambio de contraseña',['clave'])}}
 {% if not user.first_login %}
 {{link('/plantillas','Plantillas',['plantillas'])}}
-{% if admin %}{{link('/outlook','Correo Outlook',['outlook'])}}{% endif %}
+{% if admin %}{{link('/outlook','Correo Outlook',['outlook'])}}{{link('/seguridad','Seguridad',['seguridad'])}}{% endif %}
 {% if permissions.reports %}{{link('/reportes','Reportes',['reportes'])}}{% endif %}
 {% if permissions.slack %}{{link('/chat-interno','Chat interno',['chat-interno'])}}{% endif %}
 {% endif %}

@@ -52,14 +52,14 @@ function passwordMode(f){
  const manual=f.elements.modo_password.value==='manual', block=f.querySelector('[data-manual]'), force=f.elements.must_change_password;
  block.hidden=!manual;for(const x of block.querySelectorAll('input')){x.disabled=!manual;x.required=manual;}
  if(!manual){force.checked=true;force.disabled=true;}else force.disabled=false;
- if(f.elements.revoke_sessions){f.elements.revoke_sessions.disabled=!manual;if(!manual)f.elements.revoke_sessions.checked=true;}
+ if(f.elements.revoke_sessions){f.elements.revoke_sessions.disabled=true;f.elements.revoke_sessions.checked=true;}
 }
 function passwordValue(f){
  const m=f.elements.modo_password.value;return {modo_password:m,password:m==='manual'?f.elements.password.value:'',password_confirm:m==='manual'?f.elements.password_confirm.value:'',must_change_password:m==='temporal'||f.elements.must_change_password.checked,revoke_sessions:f.elements.revoke_sessions?.checked??true};
 }
 function strength(f){
- const v=f.elements.password.value,score=[v.length>=12,/[A-Z]/.test(v),/[a-z]/.test(v),/[0-9]/.test(v)].filter(Boolean).length;
- f.querySelector('meter').value=score;f.querySelector('[data-strength]').textContent=score===4?'Cumple los requisitos':'Usa mínimo 12 caracteres, mayúsculas, minúsculas y números.';
+ const v=f.elements.password.value,score=v.length>=15?4:Math.min(3,Math.floor(v.length/5));
+ f.querySelector('meter').value=score;f.querySelector('[data-strength]').textContent=score===4?'Longitud suficiente; se comprobará en el servidor':'Usa al menos 15 caracteres; una frase larga y única es preferible.';
 }
 for(const f of [form,pf]){
  f.querySelectorAll('[name=modo_password]').forEach(x=>x.onchange=()=>passwordMode(f));

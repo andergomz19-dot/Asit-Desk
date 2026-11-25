@@ -9,17 +9,34 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import incident_triage
 import operations
 import iam_catalogs
+import security_core as security
+from argon2.exceptions import InvalidHashError, VerificationError
 
 COLORS=("#2563eb","#0d9488","#7c3aed","#ea580c","#be185d","#0369a1")
 ROLES={"Administrador":"Administrador","Supervisor":"Supervisor / Coordinador","Agente":"Agente / Técnico especialista","Usuario":"Usuario"}
 RFC=re.compile(r"[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}")
 
 def hash_password(value):
-    return generate_password_hash(value,method="scrypt:32768:8:1")
+    return security.HASHER.hash(value)
+
+_dummy=None
+def dummy_hash():
+    global _dummy
+    if _dummy is None:
+        _dummy=hash_password(secrets.token_urlsafe(32))
+    return _dummy
+
+def needs_rehash(stored):
+    return not stored.startswith("$argon2id$") or security.HASHER.check_needs_rehash(stored)
 
 def verify_password(stored,value):
     if not isinstance(value,str) or len(value)>256 or not stored or stored=="disabled":
         return False
+    if stored.startswith("$argon2id$"):
+        try:
+            return security.HASHER.verify(stored,value)
+        except (VerificationError,InvalidHashError):
+            return False
     if stored.startswith(("scrypt:","pbkdf2:")):
         try:
             return check_password_hash(stored,value)
@@ -138,9 +155,8 @@ def credentials(data,notice):
     if mode!="manual":
         raise notice("Modo de contraseña inválido.")
     raw=data.get("password")
-    if (not isinstance(raw,str) or not 12<=len(raw)<=256 or raw!=data.get("password_confirm")
-        or not any(c.isupper() for c in raw) or not any(c.islower() for c in raw) or not any(c.isdigit() for c in raw)):
-        raise notice("Usa de 12 a 256 caracteres, mayúscula, minúscula y número; confirma la contraseña.")
+    if not security.password_ok(raw) or raw!=data.get("password_confirm"):
+        raise notice("Usa de 15 a 256 caracteres, evita contraseñas comunes y confirma la contraseña.")
     return hash_password(raw),int(data.get("must_change_password") is True),None
 
 def wanted_projects(db,data,notice):
@@ -195,6 +211,7 @@ def status_change(db,row,status,actor,now,notice):
            active,(row["deactivated_at"] or now) if not active else None,first,row["id"])
     if not active or (first and not row["first_login"]):
         db.run("DELETE FROM sessions WHERE uid=?",row["id"])
+        security.revoke_pending(db,row["id"])
 
 def physical_delete(db,row,actor,notice):
     protect(db,row,actor,row["role"],False,notice)
@@ -285,13 +302,16 @@ def api(db,env,path,method,data,user,now,pg,notice):
         revoked=role!=row["role"] or rfc!=row["rfc"] or status=="baja" or (status=="temporal" and not row["first_login"])
         if revoked:
             db.run("DELETE FROM sessions WHERE uid=?",uid)
+            security.revoke_pending(db,uid)
         return reply(dict(ok=True,relogin=revoked and uid==actor))
     if method=="PATCH" and action=="status":
         status_change(db,row,data.get("estatus_cuenta"),actor,now,notice)
         return reply(dict(ok=True,relogin=uid==actor and data.get("estatus_cuenta")=="temporal"))
     if method=="POST" and action=="password":
         hashed,first,raw=credentials(data,notice)
-        revoke=data.get("revoke_sessions",True) is not False or bool(first)
+        # A password reset always invalidates all authenticated and pending sessions.
+        revoke=True
+        security.revoke_pending(db,uid)
         db.run("UPDATE users SET password=?,first_login=?,failures=0,locked_until=0 WHERE id=?",hashed,first,uid)
         if revoke:
             db.run("DELETE FROM sessions WHERE uid=?",uid)
