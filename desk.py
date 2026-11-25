@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import incident_triage as triage
+import issue_lifecycle
 import classification_catalog
 import closure_catalog
 import iam
@@ -112,6 +113,7 @@ def initialize():
         if PG:
             db.one("SELECT pg_advisory_xact_lock(71833422)")
         install_folios(db)
+        issue_lifecycle.install(db)
         db.run("CREATE TABLE IF NOT EXISTS project_clients(project INTEGER PRIMARY KEY REFERENCES projects,client TEXT NOT NULL)")
         db.run("CREATE TABLE IF NOT EXISTS archived_projects(project INTEGER PRIMARY KEY REFERENCES projects)")
         db.run("CREATE TABLE IF NOT EXISTS intake_projects(channel TEXT PRIMARY KEY,project INTEGER REFERENCES projects)")
@@ -894,7 +896,7 @@ def portal(db, env, append_header):
         if client in CLIENTS and project_key not in (None,client):
             raise Notice("El proyecto pertenece a otro cliente.")
         area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
-        row = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,?,?,?,?) RETURNING id", project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),STATES[0],uid,assignee,now)
+        row = {"id":issue_lifecycle.create(db,project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),STATES[0],uid,assignee,now)}
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
@@ -932,6 +934,20 @@ def portal(db, env, append_header):
     issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
                     FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
+    deletion = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/eliminar",path)
+    if deletion:
+        if not admin:
+            raise Notice("Solo los administradores pueden eliminar incidencias.",403)
+        iid=int(deletion[1])
+        if method=="GET":
+            item=db.one(issue_query+" WHERE i.id=?",iid)
+            if not item:
+                raise Notice("Incidencia no disponible.",404)
+            return page("eliminar_incidencia.html",**ctx,item=item,folio=item["folio"] or f"{iid:05d}")
+        folio=issue_lifecycle.delete(db,iid,uid,form.get("version",""),form.get("confirmacion",""),
+                                     value(form,"motivo",500),now,PG,Notice)
+        env["desk.action"]="Eliminación de incidencia "+folio
+        return redirect("/incidencias")
     quick = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/quick-update",path)
     if quick and method=="POST":
         if not permissions["manage"]:
