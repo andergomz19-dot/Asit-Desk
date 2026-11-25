@@ -113,6 +113,43 @@ def main():
         assert db.one("SELECT folio FROM issue_folio_history WHERE issue=? AND folio=?",iid,"#GENINS-00099")
         _,h=call(data=dict(data,area="",kind="",assignee="",title="Soporte posterior"),cookie="admin",status=303)
         assert db.one("SELECT folio FROM issue_folios WHERE issue=?",int(h["Location"].split("/")[-1]))["folio"]==f"{int(h['Location'].split('/')[-1]):05d}"
+        # Deletion is admin-only, requires exact folio, reason and current version.
+        delete_path="/incidencias/"+str(iid)+"/eliminar"
+        v=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
+        payload=dict(version=v,confirmacion=f"{iid:05d}",motivo="Duplicado de prueba")
+        assert delete_path.encode() in call("/incidencias",cookie="admin")[0]
+        assert delete_path.encode() not in call("/incidencias",cookie="tech")[0]
+        assert b"Eliminar definitivamente" in call(delete_path)[0]
+        call(delete_path,cookie="tech",status=403)
+        call(delete_path,data=payload,cookie="tech",status=403)
+        call(delete_path,data=payload,cookie="requester",status=403)
+        call(delete_path,data=dict(payload,confirmacion="incorrecto"),status=400)
+        call(delete_path,data=dict(payload,version=v-1),status=409)
+        assert db.one("SELECT id FROM issues WHERE id=?",iid)
+        file_id=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,"prueba.txt",b"Prueba")["id"]
+        db.run("INSERT INTO internal_files VALUES(?)",file_id)
+        db.conn.commit()
+        call(delete_path,data=payload,status=303)
+        assert not db.one("SELECT id FROM issues WHERE id=?",iid)
+        assert not db.one("SELECT issue FROM issue_sla WHERE issue=?",iid)
+        assert not db.one("SELECT issue FROM issue_files WHERE issue=?",iid)
+        assert not db.one("SELECT issue FROM staff_chat_assignments WHERE issue=?",iid)
+        assert not db.one("SELECT issue FROM issue_folio_history WHERE issue=?",iid)
+        assert db.one("SELECT reason FROM deleted_issues WHERE issue=?",iid)["reason"]=="Duplicado de prueba"
+        assert db.one("SELECT id FROM activity WHERE action=?",f"Eliminación de incidencia {iid:05d}")
+        call("/incidencias/"+str(iid),status=404)
+        # Eliminate a mail ticket and its queued reply; leave Graph deduplication intact.
+        desk.maildesk.receive(db,dict(id="delete-mail",conversationId="delete-thread",subject="Solicitud para eliminar",body=dict(content="Texto de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}}))
+        mail=db.one("SELECT id,updated FROM issues WHERE title=?","Solicitud para eliminar")
+        mid=mail["id"]
+        db.conn.commit()
+        call("/incidencias/"+str(mid)+"/eliminar",data=dict(version=mail["updated"],confirmacion=f"{mid:05d}",motivo="Prueba correo"),status=303)
+        assert not db.one("SELECT issue FROM mail_out WHERE issue=?",mid)
+        assert not db.one("SELECT issue FROM public_reports WHERE issue=?",mid)
+        assert db.one("SELECT message FROM mail_seen WHERE message=?","delete-mail")
+        _,h=call(data=dict(data,area="",kind="",assignee="",title="Folio no reutilizado"),cookie="admin",status=303)
+        assert int(h["Location"].split("/")[-1])>mid
+        assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")
 if __name__=="__main__":
