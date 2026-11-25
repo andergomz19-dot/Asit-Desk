@@ -38,7 +38,7 @@ def state(db,uid,now):
     import iam
     directory=iam.public_state(db,uid,now)
     departments=[]
-    for r in db.rows("SELECT d.*,u.name AS leader_name FROM iam_departments d LEFT JOIN users u ON u.id=d.leader ORDER BY d.name"):
+    for r in db.rows("SELECT d.*,u.name AS leader_name FROM iam_departments d LEFT JOIN users u ON u.id=d.leader WHERE d.deleted=0 ORDER BY d.name"):
         item=dict(r)
         item["members"]=db.one("SELECT COUNT(*) AS n FROM users WHERE active=1 AND password<>'disabled' AND department_id=?",r["id"])["n"]
         item["tickets"]=db.one("""SELECT COUNT(*) AS n FROM issue_class c JOIN issues i ON i.id=c.issue
@@ -77,15 +77,13 @@ def departments(db,path,method,data,notice):
     match=re.fullmatch(r"/api/admin/catalogos/departamentos(?:/([1-9][0-9]*))?",path)
     if not match:raise notice("Ruta inválida.",404)
     ident=int(match[1]) if match[1] else None
-    old=db.one("SELECT * FROM iam_departments WHERE id=?",ident) if ident else None
+    old=db.one("SELECT * FROM iam_departments WHERE id=? AND deleted=0",ident) if ident else None
     if ident and not old:raise notice("Departamento no disponible.",404)
     if method=="DELETE" and old:
-        import workflow
-        if old["normalized"] in {a.casefold() for a in workflow.AREAS}:
-            raise notice("Departamento base del sistema: no se elimina físicamente porque forma parte del catálogo operativo inicial. Puedes desactivarlo cuando no tenga dependencias activas.",409)
-        if references_department(db,old):
-            raise notice("Departamento vinculado a usuarios, cursos, clasificaciones o historial. Reasigna las referencias antes de eliminar.",409)
-        db.run("DELETE FROM iam_departments WHERE id=?",ident)
+        if data.get("confirm")!=old["name"]:
+            raise notice("Confirma la eliminación del departamento por su nombre.",409)
+        # No borrar FK, tickets, cursos ni SLA; dejar de ofrecer el área para nuevas asignaciones.
+        db.run("UPDATE iam_departments SET active=0,deleted=1 WHERE id=?",ident)
         return
     if not ((method=="POST" and not ident) or (method=="PUT" and old)):
         raise notice("Método inválido.",405)
@@ -95,14 +93,18 @@ def departments(db,path,method,data,notice):
     leader=data.get("responsable")
     if leader is not None and (type(leader) is not int or not db.one("SELECT id FROM users WHERE id=? AND active=1 AND password<>'disabled'",leader)):
         raise notice("Selecciona un responsable activo.")
-    if db.one("SELECT id FROM iam_departments WHERE normalized=? AND id<>?",name.casefold(),ident or 0):
-        raise notice("El departamento ya existe.",409)
+    existing=db.one("SELECT id,deleted FROM iam_departments WHERE normalized=? AND id<>?",name.casefold(),ident or 0)
+    if existing and (old or not existing["deleted"]):
+        raise notice("El departamento ya existe o está reservado por su historial.",409)
     if old:
         if name!=old["name"] and references_department(db,old):
             raise notice("No se cambia el nombre de un departamento referenciado. Crea el nuevo departamento y reasigna los registros.",409)
         if not active and (db.one("SELECT id FROM users WHERE department_id=? AND active=1",ident) or db.one("SELECT code FROM classification_catalog WHERE area_id=? AND archived=0",ident) or db.one("SELECT c.issue FROM issue_class c JOIN issues i ON i.id=c.issue WHERE LOWER(c.area)=LOWER(?) AND i.state NOT IN ('Resuelta','Cerrada')",old["name"])):
             raise notice("Reasigna usuarios, clasificaciones y tickets abiertos antes de desactivar.",409)
         db.run("UPDATE iam_departments SET name=?,normalized=?,description=?,color=?,leader=?,active=? WHERE id=?",name,name.casefold(),desc,c,leader,active,ident)
+    elif existing:
+        # Crear explícitamente el mismo nombre restaura su identidad y vínculos.
+        db.run("UPDATE iam_departments SET name=?,description=?,color=?,leader=?,active=?,deleted=0 WHERE id=?",name,desc,c,leader,active,existing["id"])
     else:
         db.run("INSERT INTO iam_departments(name,normalized,description,color,leader,active) VALUES(?,?,?,?,?,?)",name,name.casefold(),desc,c,leader,active)
 

@@ -5,7 +5,7 @@ const $=s=>root.querySelector(s),panel=$('#iam-catalog-panel');if(!panel)return;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
 const tabs={usuarios:'Directorio de usuarios',departamentos:'Departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Usuario ↔ Clientes'};
-const descriptions={departamentos:'Catálogo compartido con incidencias y usuarios. Las referencias históricas se protegen.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. Los permisos individuales conservan precedencia. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
+const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. El Administrador tiene todos los permisos; las excepciones individuales solo aplican a otros roles. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
 const csrf=$('#iam-csrf').value, dialog=$('#catalog-dialog'),form=$('#catalog-form'),host=$('#catalog-content'),status=$('#catalog-status');
 let data=null,tab='usuarios',role='',project='',changes=new Map(),busy=false,serial=0;
 function say(s,error=false){status.textContent=s;status.classList.toggle('error',error);}
@@ -28,7 +28,7 @@ function render(){
  host.replaceChildren();$('#catalog-title').textContent=tabs[tab];$('#catalog-description').textContent=descriptions[tab];$('#catalog-new').hidden=tab==='clientes';$('#catalog-new').textContent=({departamentos:'＋ Nuevo departamento',prioridades:'＋ Nueva prioridad',roles:'＋ Nuevo rol'})[tab]||'Nuevo';
  if(tab==='departamentos'){
  const [wrap,b]=table(['Departamento','Descripción','Responsable','Color','Integrantes activos','Tickets abiertos','Estado','Acciones']);
- for(const d of data.departments)row(b,[d.name,d.description,d.leader_name,swatch(d.color),d.members,d.tickets,badge(d.active),actions(btn('Editar',()=>edit(d)),btn('Eliminar',()=>remove('/departamentos/'+d.id,{})))]);
+ for(const d of data.departments)row(b,[d.name,d.description,d.leader_name,swatch(d.color),d.members,d.tickets,badge(d.active),actions(btn('Editar',()=>edit(d)),btn('Eliminar',()=>{if(confirm('¿Eliminar '+d.name+' del catálogo operativo? Dejará de ofrecerse para nuevas asignaciones. Se conservarán '+d.members+' integrantes activos y '+d.tickets+' tickets abiertos, así como los registros históricos. Reasigna las dependencias operativas cuando sea necesario.'))save('/departamentos/'+d.id,'DELETE',{confirm:d.name});}))]);
  host.append(wrap);
  }else if(tab==='prioridades'){
  const [wrap,b]=table(['Prioridad','Peso','Color','SLA objetivo','Predeterminada','Estado','Acciones']);

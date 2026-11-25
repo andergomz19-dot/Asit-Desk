@@ -44,6 +44,8 @@ def seed(db):
     added=0
     for index,(area,track,name,days) in enumerate(SEED,1):
         dep=department(db,area)
+        if db.one("SELECT id FROM iam_departments WHERE id=? AND deleted=1",dep):
+            continue
         existing=db.one("SELECT code FROM classification_catalog WHERE area_id=? AND normalized=? AND project IS NULL AND archived=0",dep,name.casefold())
         if existing:
             continue

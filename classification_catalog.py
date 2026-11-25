@@ -58,7 +58,8 @@ def save(db, form, projects, staff, priorities, notice):
         name, description = (form.get(k, '').strip() for k in ('name', 'description'))
         priority, unit = (form.get(k) for k in ('priority', 'unit'))
         duration, minutes = form.get('duration',''), form.get('minutes','')
-        areas = [a for a in AREAS if 'area_'+a in form]
+        import sla_catalog
+        areas = [a for a in sla_catalog.area_names(db) if 'area_'+a in form]
         people = [u['id'] for u in staff if 'person_'+str(u['id']) in form]
         if (project is None or not 0 < len(name) <= 120 or not 0 < len(description) <= 4000
                 or priority not in priorities or unit not in UNITS or not areas or not people
