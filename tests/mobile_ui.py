@@ -109,17 +109,20 @@ with sync_playwright() as playwright:
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
                 menu = entry.locator("xpath=ancestor::nav")
                 assert not menu.inner_text().strip()
-                # Comprobar la carga y decodificación real de los dos atlas (7 celdas cuadradas).
-                for asset in ("modulos", "clientes"):
+                # Todos los atlas nuevos deben decodificar en Chromium y WebKit.
+                for asset, count in enumerate((21,26,39,22,33,3,17),1):
                     dimensions = page.evaluate("""async asset => {
                         const img = new Image();
-                        img.src = '/static/asit-hex-' + asset + '-v2.webp';
+                        img.src = '/static/asit-art-' + asset + '.webp';
                         await img.decode();
                         return [img.naturalWidth, img.naturalHeight];
                     }""", asset)
-                    assert dimensions[1] > 0 and dimensions[0] == dimensions[1] * 7, (asset, dimensions)
+                    cell=128 if asset==1 else 96
+                    assert dimensions==[cell*8,cell*((count+7)//8)], (asset,dimensions)
+                expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
+                expect(page.locator("button[data-theme] .asit-art-sun-moon")).to_be_visible()
                 expect(entry.locator(".asit-hex-incidencias")).to_be_visible()
-                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-hex-modulos-v2.webp')")
+                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-art-1.webp')")
                 entry.focus()
                 expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
                 expect(page.locator(".menu-tooltip")).to_be_visible()
@@ -134,7 +137,7 @@ with sync_playwright() as playwright:
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
                 expect(page.locator(".project-card-item .asit-hex-pemex")).to_be_visible()
-                assert page.locator(".project-card-item .asit-hex-pemex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-hex-clientes-v2.webp')")
+                assert page.locator(".project-card-item .asit-hex-pemex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-art-1.webp')")
                 settings=page.get_by_role("navigation",name="Secciones de Configuraciones")
                 expect(settings).to_be_visible()
                 expect(settings.get_by_role("link",name="Proyectos / clientes")).to_have_attribute("aria-current","page")
@@ -185,7 +188,15 @@ with sync_playwright() as playwright:
         assert page.evaluate("window.sent[2]") == "9"
         widget.locator("[data-floating-toggle]").tap()
         assert widget.is_hidden()
+        # Reabrir el navegador tras las capturas y chat: libera recursos sin omitir interacción.
+        page.close()
+        browser.close()
+        browser=getattr(playwright,engine).launch()
+        page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
+        page.route("**/*",serve)
         page.goto("https://desk.test/incidencias")
+        expect(page.locator("#open-filters .asit-art-filter")).to_be_visible()
+        assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
         expect(page.locator("th")).to_have_count(7)
         expect(page.locator("#filters-modal")).to_be_hidden()

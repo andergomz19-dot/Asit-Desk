@@ -1,8 +1,4 @@
-{% from "hex-icon.html" import hex %}{% macro icon3d(name) -%}
+{% from "hex-icon.html" import hex %}{% macro art(name) -%}<span class="asit-art asit-art-{{name}}" aria-hidden="true"></span>{%- endmacro %}
+{% macro icon3d(name) -%}
 {% set mapped={'dashboard':'inicio','chat_en_vivo':'ayuda','incidentes':'incidencias','base_de_conocimiento':'academy','reportes':'bi','tareas':'tareas','configuracion':'configuracion'} %}
-{% if name in mapped %}{{hex(mapped[name])}}{% else %}
-<span class="icon-3d-wrap" aria-hidden="true">
-  <img class="icon-static" src="/static/ui-icon-{{name}}.png" alt="">
-  <img class="icon-anim" data-src="/static/ui-icon-{{name}}.gif" alt="">
-</span>
-{% endif %}{%- endmacro %}
+{% if name in mapped %}{{hex(mapped[name])}}{% else %}<span class="icon-3d-wrap asit-art asit-art-{{name}}" aria-hidden="true"></span>{% endif %}{%- endmacro %}
