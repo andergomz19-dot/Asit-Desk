@@ -9,6 +9,12 @@
     if(!panels.some(panel=>panel.dataset.tabPanel===name))name='panel';
     tabs.forEach(tab=>{const selected=tab.dataset.tabTarget===name;tab.classList.toggle('is-active',selected);tab.setAttribute('aria-selected',selected);tab.tabIndex=selected?0:-1;});
     panels.forEach(panel=>panel.hidden=panel.dataset.tabPanel!==name);
+    document.querySelectorAll('.module-menu-main [data-menu-key]').forEach(link=>{
+      const url=new URL(link.href,location.href);
+      if(url.pathname!=='/')return;
+      if((url.searchParams.get('tab')||'panel')===name)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    });
     if(update){const url=new URL(location.href);name==='panel'?url.searchParams.delete('tab'):url.searchParams.set('tab',name);history.replaceState(null,'',url);}
     if(name==='programador')renderCalendar();
     if(name==='disponibilidad')renderAvailability();
@@ -49,7 +55,7 @@
     const hr=document.createElement('tr'),first=document.createElement('th');first.textContent='Técnico';hr.append(first);
     for(let day=1;day<=days;day++){const cell=document.createElement('th'),d=new Date(year,month,day);cell.innerHTML='<small>'+'DLMMJVS'[d.getDay()]+'</small>'+day;if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');hr.append(cell);}head.append(hr);
     const user=availability.querySelector('[data-availability-user]').value,project=availability.querySelector('[data-availability-project]').value,loads=[...availability.querySelectorAll('[data-load]')].filter(load=>!project||load.dataset.project===project);
-    [...availability.querySelectorAll('[data-person]')].filter(person=>!user||person.dataset.id===user).forEach(person=>{const row=document.createElement('tr'),name=document.createElement('th');name.innerHTML='<span class="presence '+(person.dataset.active==='1'?'is-online':'')+'"></span>'+person.dataset.name;row.append(name);for(let day=1;day<=days;day++){const cell=document.createElement('td'),d=new Date(year,month,day);if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');const count=loads.filter(load=>{const stamp=new Date(Number(load.dataset.stamp)*1000);return load.dataset.user===person.dataset.id&&stamp.getFullYear()===year&&stamp.getMonth()===month&&stamp.getDate()===day;}).length;if(count){cell.classList.add('is-busy');cell.textContent=count;cell.title=count+' solicitud(es) activa(s)';}row.append(cell);}body.append(row);});
+    [...availability.querySelectorAll('[data-person]')].filter(person=>!user||person.dataset.id===user).forEach(person=>{const row=document.createElement('tr'),name=document.createElement('th');const dot=document.createElement('span');dot.className='presence '+(person.dataset.active==='1'?'is-online':'');name.append(dot,document.createTextNode(person.dataset.name));row.append(name);for(let day=1;day<=days;day++){const cell=document.createElement('td'),d=new Date(year,month,day);if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');const count=loads.filter(load=>{const stamp=new Date(Number(load.dataset.stamp)*1000);return load.dataset.user===person.dataset.id&&stamp.getFullYear()===year&&stamp.getMonth()===month&&stamp.getDate()===day;}).length;if(count){cell.classList.add('is-busy');cell.textContent=count;cell.title=count+' solicitud(es) activa(s)';}row.append(cell);}body.append(row);});
   }
   availability?.querySelector('[data-availability-prev]')?.addEventListener('click',()=>{availabilityDate.setMonth(availabilityDate.getMonth()-1);renderAvailability();});
   availability?.querySelector('[data-availability-next]')?.addEventListener('click',()=>{availabilityDate.setMonth(availabilityDate.getMonth()+1);renderAvailability();});

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% from "ui-icon.html" import art %}{% block title %}Personalizar menú lateral{% endblock %}{% block content %}
+<div class="workspace-toolbar"><div><p class="eyebrow">Preferencias personales</p><h1>Personalizar menú lateral</h1></div></div>
+<section class="card menu-preferences"><p>Activa los módulos que quieras ver y arrástralos a la posición deseada, o usa las flechas. Los accesos inferiores de configuración, tema, notificaciones y Callmed permanecen fijos.</p>
+<form method="post" data-menu-preferences>{{token()}}<input type="hidden" name="menu_order" value="{{selected_menu|tojson|forceescape}}">
+<ol data-menu-list>{% for item in menu_options %}<li data-menu-option="{{item.key}}" draggable="true"><label>{{art(item.icon)}}<input type="checkbox" {% if item.key in selected_menu %}checked{% endif %}>{{item.label}}</label><div class="menu-order-controls"><button type="button" data-menu-up aria-label="Subir {{item.label}}" title="Subir">{{art('chevron-left')}}</button><button type="button" data-menu-down aria-label="Bajar {{item.label}}" title="Bajar">{{art('chevron-right')}}</button></div></li>{% endfor %}</ol>
+<p aria-live="polite" data-menu-status></p><div class="toolbar-actions"><button type="submit" name="action" value="reset">Restablecer menú predeterminado</button><button class="primary" name="action" value="save">Guardar preferencias</button></div></form>
+<noscript><p>Activa JavaScript para ordenar las opciones. Puedes restablecer el menú predeterminado sin JavaScript.</p></noscript></section>{% endblock %}

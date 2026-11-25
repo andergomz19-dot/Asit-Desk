@@ -4,16 +4,13 @@
 {% from "ui-icon.html" import art %}
 <nav class="module-menu" aria-label="Navegación principal">
 <div class="module-menu-main">
-  {% if not user.first_login %}
-    {{item('/', 'Inicio', 'dashboard')}}
-  {% endif %}
-  {% if permissions.slack %}{{item('/chat-interno', 'Ayuda', 'chat_en_vivo')}}{% endif %}
-  {% if not user.first_login %}
-    {{item('/?tab=tareas', 'Tareas', 'tareas')}}
-    {{item('/incidencias', 'Mis solicitudes', 'incidentes')}}
-    {{item('/manuales', 'Soluciones', 'base_de_conocimiento')}}
-  {% endif %}
-
+{% if not user.first_login %}
+{% set fallback=[dict(key='inicio',label='Inicio',url='/',icon='inicio'),dict(key='solicitudes',label='Mis solicitudes',url='/incidencias',icon='incidencias'),dict(key='programador',label='Programador',url='/?tab=programador',icon='calendar-days'),dict(key='reportes',label='Reportes',url='/reportes',icon='bi'),dict(key='soluciones',label='Soluciones',url='/manuales',icon='academy')] %}
+{% for item in menu_items|default(fallback) if item.key!='reportes' or permissions.reports %}
+{% set active=(path=='/' and (home_tab|default('panel'))==('panel' if item.url=='/' else item.url.split('tab=')[-1])) if item.url.startswith('/?') or item.url=='/' else (path==item.url or (path|default('')).startswith(item.url ~ '/')) %}
+<a href="{{item.url}}" data-menu-key="{{item.key}}" title="{{item.label}}" aria-label="{{item.label}}" {% if active %}aria-current="page"{% endif %}>{% if item.icon in ['inicio','incidencias','bi','academy','tareas'] %}{{hex(item.icon)}}{% else %}{{art(item.icon)}}{% endif %}</a>
+{% endfor %}
+{% endif %}
 </div>
 <div class="module-menu-utilities" aria-label="Accesos rápidos">
 {% if portal_widgets %}
@@ -21,7 +18,7 @@
 <details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{icon3d('notificaciones')}}<b data-notice-count="{{user.id}}" hidden></b></summary>
 <div class="card notice-dropdown"><div data-notice-body aria-live="polite"><p>Cargando avisos…</p></div><button type="button" data-enable-notices hidden>Activar avisos del navegador</button><p><a href="/notificaciones">Ver todas</a></p></div></details>
 {% endif %}
-  <a class="toolbar-action" href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar','seguridad'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
+  <a class="toolbar-action" href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar','seguridad','menu-lateral'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
 <button class="toolbar-action" type="button" data-theme title="Cambiar tema claro / oscuro" aria-label="Cambiar tema claro / oscuro">{{art('sun-moon')}}</button>
 <a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{art('heart-pulse')}}</a>
 </div>

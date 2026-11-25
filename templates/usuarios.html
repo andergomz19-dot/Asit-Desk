@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% from "ui-icon.html" import art %}{% extends "base.html" %}
 {% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js"></script><link rel="stylesheet" href="/static/iam_catalogs.css">{% endblock %}
 {% block content %}
 <section class="iam-page" id="iam" aria-labelledby="iam-title">
@@ -10,9 +10,9 @@
 <article class="iam-kpi blue"><span>Departamentos / Clientes</span><strong>{{iam.kpis.departments}} / {{iam.kpis.clients}}</strong><small>Catálogos activos</small></article>
 </div>
 <div class="iam-card">
-<div class="iam-tabs" role="tablist" aria-label="Administración">
-<button role="tab" aria-selected="true" aria-controls="iam-directory" id="iam-directory-tab" type="button">Directorio de usuarios</button>
-{% for key,label in [('departamentos','Departamentos'),('prioridades','Prioridades y SLA'),('roles','Roles y permisos'),('clientes','Usuario ↔ Clientes')] %}<button type="button" role="tab" data-catalog-tab="{{key}}" aria-controls="iam-catalog-panel" aria-selected="false">{{label}}</button>{% endfor %}
+<div class="iam-tabs icon-submenu" role="tablist" aria-label="Administración">
+<button role="tab" aria-selected="true" aria-controls="iam-directory" id="iam-directory-tab" type="button" title="Directorio de usuarios" aria-label="Directorio de usuarios">{{art('contact')}}</button>
+{% for key,label,icon in [('departamentos','Departamentos','building'),('prioridades','Prioridades y SLA','timer'),('roles','Roles y permisos','shield-check'),('clientes','Usuario ↔ Clientes','network')] %}<button type="button" role="tab" data-catalog-tab="{{key}}" aria-controls="iam-catalog-panel" aria-selected="false" title="{{label}}" aria-label="{{label}}">{{art(icon)}}</button>{% endfor %}
 </div>
 <section id="iam-directory" role="tabpanel" aria-labelledby="iam-directory-tab">
 <div class="iam-filters"><label>Buscar<input type="search" id="iam-search" placeholder="Nombre, RFC, correo o cliente"></label>

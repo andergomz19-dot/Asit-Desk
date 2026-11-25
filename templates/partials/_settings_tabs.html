@@ -1,19 +1,20 @@
+{% from "ui-icon.html" import art %}
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad'] %}
-<nav class="home-tabs settings-tabs" aria-label="Secciones de Configuraciones">
-{% macro link(url,label,sections) %}<a href="{{url}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{label}}</a>{% endmacro %}
+{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad','menu-lateral'] %}
+<nav class="home-tabs settings-tabs icon-submenu" aria-label="Secciones de Configuraciones">
+{% macro link(url,label,icon,sections) %}<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
-{{link('/proyectos','Proyectos / clientes',['proyectos'])}}
-{% if admin %}{{link('/clasificaciones','Clasificaciones',['clasificaciones'])}}{% endif %}
-{{link('/reportar','Portal público',['reportar'])}}
-{% if admin %}{{link('/usuarios','Usuarios y equipos',['usuarios','configuraciones'])}}{% endif %}
+{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}
+{% if admin %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
+{{link('/reportar','Portal público','globe',['reportar'])}}
+{% if admin %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}
 {% endif %}
-{{link('/clave','Cambio de contraseña',['clave'])}}
+{{link('/clave','Cambio de contraseña','key-round',['clave'])}}
 {% if not user.first_login %}
-{{link('/plantillas','Plantillas',['plantillas'])}}
-{% if admin %}{{link('/outlook','Correo Outlook',['outlook'])}}{{link('/seguridad','Seguridad',['seguridad'])}}{% endif %}
-{% if permissions.reports %}{{link('/reportes','Reportes',['reportes'])}}{% endif %}
-{% if permissions.slack %}{{link('/chat-interno','Chat interno',['chat-interno'])}}{% endif %}
+{{link('/menu-lateral','Personalizar menú lateral','list-checks',['menu-lateral'])}}
+{{link('/plantillas','Plantillas','files',['plantillas'])}}
+{% if admin %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
+{% if permissions.reports %}{{link('/reportes','Reportes','chart-column',['reportes'])}}{% endif %}
 {% endif %}
 </nav>
 {% endif %}

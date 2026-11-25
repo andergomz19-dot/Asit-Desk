@@ -1,0 +1,54 @@
+/* Compact icon-only workspaces; main scroll and permission checks are unchanged. */
+.layout main.workspace-compact{max-width:none;width:100%;min-width:0;padding:10px clamp(8px,1.6vw,28px) 24px}
+.layout main .icon-submenu{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 6px;margin:0 0 12px;overflow:visible;width:100%;position:static;min-height:0}
+.layout main .icon-submenu :is(button,a){display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;padding:3px;margin:0;border-radius:8px}
+.layout main .icon-submenu .asit-art{width:32px;height:32px}
+.layout main .icon-submenu :is(.is-active,[aria-current=page],[aria-selected=true],[aria-pressed=true]){background:#2563eb;color:white}
+.layout main.workspace-compact .eyebrow{margin:.25rem 0 .3rem}
+.layout main.workspace-compact :is(.workspace-toolbar,.panel-controls) h2{margin:0}
+.layout main.workspace-compact .workspace-toolbar{margin-bottom:6px}
+.layout main.workspace-compact .calendar-nav{margin:6px 0 10px}
+.layout main.workspace-compact .activity-kpis{margin:8px 0;gap:8px}
+.layout main.workspace-compact .activity-kpi{min-height:100px;padding:12px}
+.layout main.workspace-compact .operations-grid{gap:8px}
+.layout main.workspace-compact .operations-grid>.card{padding:12px}
+.layout main.workspace-compact .action-bar{margin:6px 0}
+.layout main.workspace-compact .scheduler{overflow:visible}
+.layout main.workspace-compact .scheduler .calendar-grid{min-width:0;grid-template-columns:repeat(7,minmax(0,1fr))}
+.layout main.workspace-compact .scheduler .calendar-weekdays{min-width:0;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-weekdays span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layout main .workspace-filter-button{display:inline-grid;place-items:center;position:relative;width:44px;height:44px;padding:4px;flex:none}
+.workspace-filter-button .asit-art{width:30px;height:30px}
+.workspace-filter-button b{position:absolute;top:0;right:0;background:#2563eb;color:white;border-radius:12px;min-width:18px;font-size:11px}
+.workspace-filter-button b[hidden]{display:none}
+.workspace-filter-dialog{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:14px;width:min(450px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:16px;overflow:auto;box-shadow:0 18px 50px #0005}
+.workspace-filter-dialog::backdrop{background:#080f2066}
+.workspace-filter-head,.workspace-filter-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.workspace-filter-head h2{margin:0}
+.workspace-filter-head button{padding:4px;min-width:44px;min-height:44px}
+.workspace-filter-fields label{display:block;min-width:0}
+.workspace-filter-fields select{width:100%;min-width:0}
+.workspace-filter-footer{margin-top:12px;justify-content:flex-end}
+.menu-preferences{max-width:800px}
+.menu-preferences ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.menu-preferences li{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;cursor:grab}
+.menu-preferences li label{display:flex;align-items:center;gap:8px;min-width:0;flex:1;margin:0;cursor:pointer}
+.menu-preferences li input{width:18px;flex:none;margin:0}
+.menu-preferences .asit-art{width:30px;height:30px}
+.menu-order-controls{display:flex;gap:4px;flex:none}
+.menu-order-controls button{padding:4px;min-width:44px;min-height:44px}
+.menu-order-controls [data-menu-up] .asit-art,.menu-order-controls [data-menu-down] .asit-art{transform:rotate(90deg)}
+body>.floating-chat .chat-bubble{display:grid;place-items:center;width:64px;height:64px;padding:4px}
+body>.floating-chat .chat-bubble[hidden]{display:none}
+body>.floating-chat .chat-bubble .asit-hex{--hex-size:50px}
+@media(max-width:600px){
+ .layout main.workspace-compact{padding:8px 8px 20px}
+ .layout main .icon-submenu{gap:3px;padding:3px;margin-bottom:8px}
+ .layout main .icon-submenu :is(button,a){width:44px;height:44px}
+ .layout main.workspace-compact .scheduler{overflow:auto}
+ .layout main.workspace-compact .scheduler :is(.calendar-grid,.calendar-weekdays){min-width:700px}
+ .layout main.workspace-compact .workspace-toolbar{align-items:center}
+ .layout main.workspace-compact .toolbar-actions{justify-content:flex-end;flex-wrap:wrap}
+ body>.floating-chat .chat-bubble{width:58px;height:58px}
+ body>.floating-chat .chat-bubble .asit-hex{--hex-size:46px}
+}

@@ -5,6 +5,7 @@ import incident_triage as triage
 import classification_catalog
 import closure_catalog
 import iam
+import navigation
 import security_core as security
 import iam_catalogs
 import sla_catalog
@@ -160,6 +161,7 @@ def initialize():
             db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
         iam.install(db,PG,ident,ROLES,PRIORITIES)
         security.install(db,PG,ident)
+        navigation.install(db)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
         import catalog_reset
@@ -335,6 +337,7 @@ def portal(db, env, append_header):
     if user and not user["first_login"] and path in ("/clave","/reportar"):
         ctx["admin"]=user["role"]==ROLES[0]
         ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
+        ctx["menu_items"],_=navigation.choices(db,user["id"],ctx["permissions"])
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
     if path in ("/reportar","/incidencias/nueva"):
         if client and client not in CLIENTS and client != "general":
@@ -503,6 +506,16 @@ def portal(db, env, append_header):
     ctx["default_priority"]=iam_catalogs.default_priority(db)
     ctx["permissions"]=permissions
     ctx["portal_widgets"]=True
+    ctx["admin"]=admin
+    ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
+    ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
+    if path=="/menu-lateral":
+        if method=="POST":
+            navigation.save(db,uid,permissions,form.get("menu_order",""),form.get("action")=="reset",Notice)
+            return redirect("/menu-lateral")
+        selected=[item["key"] for item in ctx["menu_items"]]
+        ordered=ctx["menu_items"]+[item for item in menu_options if item["key"] not in selected]
+        return page("menu_lateral.html",**ctx,menu_options=ordered,selected_menu=selected)
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
     if path=="/seguridad":
         if not admin:
