@@ -100,9 +100,11 @@ Path("screenshots").mkdir(exist_ok=True)
 with sync_playwright() as playwright:
     for engine, device in [("chromium", "Pixel 7"), ("webkit", "iPhone 13")]:
         browser = getattr(playwright, engine).launch()
-        page = browser.new_page(**playwright.devices[device], service_workers="block")
-        page.route("**/*", serve)
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
+            # Fresh browser per view to release decoded images and compositor resources.
+            page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
+            page.route("**/*", serve)
+            print(f"Testing {engine}: {view}", flush=True)
             page.goto("https://desk.test" + path)
             if view == "resumen":
                 entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
@@ -165,9 +167,16 @@ with sync_playwright() as playwright:
                     page.locator("button[data-theme]").tap()
                 expect(page.locator("html")).to_have_attribute("data-theme", theme)
                 # Las capturas deben ser deterministas incluso con efectos luminosos.
-                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True,
+                print(f"Screenshot {engine}: {view} / {theme}", flush=True)
+                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True, scale="css",
                                 animations="disabled", timeout=60000)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.close()
+            browser.close()
+            browser = getattr(playwright, engine).launch()
+        page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
+        page.route("**/*", serve)
+        page.goto("https://desk.test/proyectos")
         page.locator(".chat-bubble").tap()
         widget = page.locator(".asit-chat-widget")
         search = widget.locator("input[type=search]")
