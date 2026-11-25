@@ -59,10 +59,10 @@ def serve(route):
             route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
     elif path in ("/reportes","/api/reportes/bi-data"):
         from urllib.parse import parse_qs
-        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente="",area="",responsable="",prioridad="",estado="",sla="",drill_date="",drill_type="")
-        filters.update({k:v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
-        data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["p:7","Proyecto prueba"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
-            charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["Proyecto prueba"],ids=["p:7"],values=[1]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
+        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="")
+        filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
+        data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
+            charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
         if path.startswith("/api/"):
             route.fulfill(json=data)
@@ -370,6 +370,25 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-title .asit-hex-bi")).to_be_visible()
         expect(page.locator("#bi-chart-states")).to_be_visible()
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
+        expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
+        page.locator("#bi-filter-open").tap()
+        expect(page.locator("#bi-filter-dialog")).to_be_visible()
+        page.locator('[data-bi-group="cliente"] [data-bi-all]').tap()
+        expect(page.locator('[data-bi-filter="cliente"]:checked')).to_have_count(2)
+        page.locator("#bi-filter-cancel").tap()
+        expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
+        assert "cliente=" not in page.url
+        page.locator("#bi-filter-open").tap()
+        expect(page.locator('[data-bi-filter="cliente"]:checked')).to_have_count(0)
+        page.locator('[data-bi-group="cliente"] [data-bi-all]').tap()
+        page.locator("#bi-filter-apply").tap()
+        expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
+        expect(page.locator("#bi-filter-count")).to_have_text("2")
+        expect(page.locator("#bi-export")).to_have_attribute("href",__import__("re").compile("cliente=c%3Apemex.*cliente=c%3Anafin"))
+        page.locator("#bi-filter-open").tap()
+        page.locator("#bi-reset").tap()
+        page.locator("#bi-filter-apply").tap()
+        expect(page.locator("#bi-filter-count")).not_to_be_visible()
         page.locator(".bi-states .bi-chart-data summary").tap()
         page.locator("#bi-alt-states button").first.tap()
         expect(page.locator("#bi-drill")).to_contain_text("Nueva")
