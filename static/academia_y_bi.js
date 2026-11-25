@@ -149,17 +149,18 @@ if(bi){
  const fields=all('[data-bi-filter]'),size=50;
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
  const toneClass=t=>({green:'good',yellow:'warn',red:'bad'})[t]||'';
- const titles={estado:'Estado',cliente:'Cliente / proyecto',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha'};
+ const filterValues=v=>{if(!v)return [];try{const a=JSON.parse(v);if(Array.isArray(a))return a;}catch{}return [v];};
+ const titles={estado:'Estado',cliente:'Cliente',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha'};
  const names={green:'Verde',yellow:'Amarillo',red:'Rojo',neutral:'Sin SLA evaluable'};
  function sync(){
-  for(const field of fields){const key=field.dataset.biFilter;field.value=filters[key]||'';if(field.tagName==='SELECT'&&field.selectedIndex<0)field.selectedIndex=0;}
+  for(const field of fields){const key=field.dataset.biFilter;if(field.multiple){const selected=filterValues(filters[key]);for(const option of field.options)option.selected=selected.includes(option.value);}else field.value=filters[key]||'';}
   const q=new URLSearchParams(Object.entries(filters).filter(([,v])=>v));
   $('#bi-export').href=exportPath+'?'+q.toString();
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.set(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of ['estado','cliente','area','sla','drill_date']){
    if(!filters[k])continue;
-   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===filters[k])?.[1]||filters[k]:k==='sla'?names[filters[k]]:filters[k];
+   const label=k==='cliente'?filterValues(filters[k]).map(v=>data.options.clientes.find(x=>x[0]===v)?.[1]||v).join(', '):k==='sla'?names[filters[k]]:filters[k];
    drill.append(button('Filtro: '+titles[k]+' · '+label+' ×',()=>{filters[k]='';if(k==='drill_date')filters.drill_type='';load();}));
   }
  }
@@ -171,7 +172,7 @@ if(bi){
    if(k.delta!=null){
     const sign=k.delta>0?'+':'',unit=['resolution','sla'].includes(k.key)?' pp':k.key==='mttr'?' h':'';
     label=sign+fmt(k.delta)+unit+(k.relative!=null?' · '+(k.relative>0?'+':'')+fmt(k.relative)+'%':'')+' vs. anterior';
-    if(['resolution','sla','open','mttr','risk'].includes(k.key)&&k.delta!==0){const good=['resolution','sla'].includes(k.key)?k.delta>0:k.delta<0;tone=good?'good':'bad';}
+    if(['sla','mttr','risk'].includes(k.key)&&k.delta!==0){const good=['resolution','sla'].includes(k.key)?k.delta>0:k.delta<0;tone=good?'good':'bad';}
    }
    card.append(node('span',k.label),node('strong',value),node('small',label,tone));host.append(card);
   }
@@ -244,7 +245,7 @@ if(bi){
   }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent=e.message;}}
   finally{if(id===request)$('#bi-export').removeAttribute('aria-disabled');}
  }
- for(const field of fields)field.onchange=()=>{filters[field.dataset.biFilter]=field.value;filters.drill_date=filters.drill_type='';load();};
+ for(const field of fields)field.onchange=()=>{const v=field.multiple?[...field.selectedOptions].map(o=>o.value):null;filters[field.dataset.biFilter]=v?(v.length>1?JSON.stringify(v):v[0]||''):field.value;filters.drill_date=filters.drill_type='';load();};
  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  function period(kind){
   const [y,m,d]=(data.today||data.filters.date_to).split('-').map(Number),end=new Date(y,m-1,d),start=new Date(end);
