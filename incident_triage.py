@@ -32,13 +32,13 @@ def directory(db, uid, admin, now):
                       WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
-    inactive={r["normalized"] for r in db.rows("SELECT normalized FROM iam_departments WHERE active=0")}
-    areas = {a.casefold():a for a in sla_catalog.area_names(db) if a.casefold() not in inactive}
+    active={r["normalized"]:r["name"] for r in db.rows("SELECT normalized,name FROM iam_departments WHERE active=1")}
+    actor=db.one("""SELECT u.department,u.department_id,d.name AS configured_department,d.active AS department_active
+        FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id=?""",uid)
+    own=(actor["configured_department"] if actor["department_id"] and actor["department_active"] else
+         active.get(actor["department"].strip().casefold()) if not actor["department_id"] else None) if actor else None
+    areas=dict(active) if admin else ({own.casefold():own} if own else {})
     by_area = {}
-    for row in rows:
-        department = row["department"].strip()
-        if row["role"]!="Administrador" and department and department.casefold() not in inactive:
-            areas.setdefault(department.casefold(),department)
     for row in rows:
         department = row["department"].strip()
         global_user=row["role"]=="Administrador"
@@ -46,7 +46,7 @@ def directory(db, uid, admin, now):
         for area in eligible_areas:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=global_user))
-    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS)
+    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own)
 
 
 def initial_assignment(db,form,project,directory,manage,notice):
@@ -80,6 +80,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
     kind=issue["kind"]
     changes = []
+    if field in ("kind","responsable") and not directory.get("admin",False) and area not in directory["areas"]:
+        raise notice("La incidencia pertenece a otro departamento o está sin canalizar.",403)
     if field == "area":
         if value not in directory["areas"]:
             raise notice("Selecciona un área registrada.")

@@ -50,8 +50,8 @@ def main():
         iid=int(h["Location"].split("/")[-1])
         issue=db.one("SELECT * FROM issues WHERE id=?",iid)
         assert issue["assignee"]==tech and issue["state"]=="Nueva"
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)["folio"]=="#INCSOP-00001"
-        assert b"#INCSOP-00001" in call(h["Location"],cookie="tech")[0]
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)["folio"]==f"{iid:05d}"
+        assert f"{iid:05d}".encode() in call(h["Location"],cookie="tech")[0]
         assert db.one("SELECT area,kind FROM issue_class WHERE issue=?",iid)["kind"]=="official-sla-16"
         clock=db.one("SELECT * FROM issue_sla WHERE issue=?",iid)
         assert clock["sla_due_at"]-clock["area_assigned_at"]==3*86400
@@ -59,12 +59,13 @@ def main():
         _,h=call(data=dict(data,assignee=1,title="Admin global"),cookie="tech",status=303)
         global_id=int(h["Location"].split("/")[-1])
         assert db.one("SELECT assignee FROM issues WHERE id=?",global_id)["assignee"]==1
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",global_id)["folio"]=="#INCSOP-00002"
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",global_id)["folio"]==f"{global_id:05d}"
         assert b'Admin global' in call(h["Location"],cookie="tech")[0]
         directory=desk.triage.directory(db,tech,False,now)
         for area in directory["areas"]:
             assert any(u["id"]=="1" and u["project"]==str(pid) and u["global_access"] for u in directory["users"][area])
-        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Comodín en otra área"),cookie="tech",status=303)
+        call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Canalización fuera del departamento"),cookie="tech",status=400)
+        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Comodín en otra área"),cookie="admin",status=303)
         assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==1
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
@@ -76,20 +77,21 @@ def main():
         pending=int(h["Location"].split("/")[-1])
         assert db.one("SELECT assignee FROM issues WHERE id=?",pending)["assignee"] is None
         assert not db.one("SELECT issue FROM issue_sla WHERE issue=?",pending)
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",pending)["folio"]=="#INCSOP-00004"
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",pending)["folio"]==f"{pending:05d}"
         # Un cliente conocido conserva su serie y no consume consecutivos de soporte.
         _,h=call(data=dict(data,cliente="pemex",area="",kind="",assignee="",title="Solicitud PEMEX"),cookie="admin",status=303)
         client_issue=int(h["Location"].split("/")[-1])
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",client_issue)["folio"]=="#PEXINS-00001"
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",client_issue)["folio"]==f"{client_issue:05d}"
         # Simular folio antiguo y comprobar que no se renumera al inicializar.
         db.run("UPDATE issue_folios SET folio='#GENINS-00099' WHERE issue=?",iid)
         db.conn.commit()
         db.conn.close()
         desk.initialize()
         db=desk.DB()
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)["folio"]=="#GENINS-00099"
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)["folio"]==f"{iid:05d}"
+        assert db.one("SELECT folio FROM issue_folio_history WHERE issue=? AND folio=?",iid,"#GENINS-00099")
         _,h=call(data=dict(data,area="",kind="",assignee="",title="Soporte posterior"),cookie="admin",status=303)
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",int(h["Location"].split("/")[-1]))["folio"]=="#INCSOP-00005"
+        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",int(h["Location"].split("/")[-1]))["folio"]==f"{int(h['Location'].split('/')[-1]):05d}"
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")
 if __name__=="__main__":

@@ -146,21 +146,22 @@ const bi=document.querySelector('#bi');
 if(bi){
  const $=s=>bi.querySelector(s),all=s=>[...bi.querySelectorAll(s)];
  let data=JSON.parse($('#bi-data').textContent),filters={...data.filters},page=0,request=0,controller=null,charts={},printTheme=false;
- const fields=all('[data-bi-filter]'),size=50;
+ const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla']);
+ const values=v=>Array.isArray(v)?v:v?[v]:[];
+ function queryParams(){const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))for(const x of values(v))q.append(k,x);return q;}
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
  const toneClass=t=>({green:'good',yellow:'warn',red:'bad'})[t]||'';
  const titles={estado:'Estado',cliente:'Cliente / proyecto',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha'};
  const names={green:'Verde',yellow:'Amarillo',red:'Rojo',neutral:'Sin SLA evaluable'};
  function sync(){
-  for(const field of fields){const key=field.dataset.biFilter;field.value=filters[key]||'';if(field.tagName==='SELECT'&&field.selectedIndex<0)field.selectedIndex=0;}
-  const q=new URLSearchParams(Object.entries(filters).filter(([,v])=>v));
+  for(const field of fields){const key=field.dataset.biFilter;if(field.multiple){for(const option of field.options)option.selected=values(filters[key]).includes(option.value);}else{field.value=filters[key]||'';if(field.tagName==='SELECT'&&field.selectedIndex<0)field.selectedIndex=0;}}
+  const q=queryParams();
   $('#bi-export').href=exportPath+'?'+q.toString();
-  const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.set(k,v);history.replaceState(null,'',url);
+  const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
-  for(const k of ['estado','cliente','area','sla','drill_date']){
-   if(!filters[k])continue;
-   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===filters[k])?.[1]||filters[k]:k==='sla'?names[filters[k]]:filters[k];
-   drill.append(button('Filtro: '+titles[k]+' · '+label+' ×',()=>{filters[k]='';if(k==='drill_date')filters.drill_type='';load();}));
+  for(const k of ['estado','cliente','area','responsable','prioridad','sla','drill_date'])for(const v of values(filters[k])){
+   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
+   drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';load();}));
   }
  }
  function kpis(){
@@ -233,7 +234,7 @@ if(bi){
  function render(){sync();kpis();ranking();tickets();graphs();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
-  const q=new URLSearchParams(Object.entries(filters).filter(([,v])=>v));
+  const q=queryParams();
   $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export').setAttribute('aria-disabled','true');$('#bi-export').removeAttribute('href');
   try{
    const r=await fetch(base+'?'+q,{signal:controller.signal,credentials:'same-origin',cache:'no-store'});
@@ -244,7 +245,7 @@ if(bi){
   }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent=e.message;}}
   finally{if(id===request)$('#bi-export').removeAttribute('aria-disabled');}
  }
- for(const field of fields)field.onchange=()=>{filters[field.dataset.biFilter]=field.value;filters.drill_date=filters.drill_type='';load();};
+ for(const field of fields)field.onchange=()=>{filters[field.dataset.biFilter]=field.multiple?Array.from(field.selectedOptions,o=>o.value):field.value;filters.drill_date=filters.drill_type='';load();};
  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  function period(kind){
   const [y,m,d]=(data.today||data.filters.date_to).split('-').map(Number),end=new Date(y,m-1,d),start=new Date(end);

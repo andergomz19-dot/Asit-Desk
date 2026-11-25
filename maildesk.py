@@ -1,5 +1,7 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
-from clients import assign_folio, intake_project, project_client
+from clients import assign_folio, intake_project, project_client, CLIENTS
+import sla_catalog
+import unicodedata
 from iam_catalogs import default_priority
 from outlook import MAILBOX, token as delegated_token
 import hashlib
@@ -34,6 +36,42 @@ def ensure_chat_link(db,iid,address):
         origin=os.getenv("ASIT_PUBLIC_ORIGIN","https://asit-desk-production.up.railway.app").rstrip("/")
         return origin+"/consultar#"+code
     return None
+
+def mail_words(text):
+    return " "+" ".join(re.findall(r"[a-z0-9]+",unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()))+" "
+
+def classify_mail(db,subject,body,intake):
+    # Coincidencias literales de frases completas del catálogo, no inferir por palabras sueltas.
+    text=(subject+"\n"+body)[:4200]
+    client=project_client(text)
+    project=intake
+    if client in CLIENTS:
+        candidates=[p["id"] for p in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
+            LEFT JOIN project_clients pc ON pc.project=p.id
+            WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)
+            AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)""")
+            if (p["client"] or project_client(p["name"]))==client]
+        if len(candidates)==1:project=candidates[0]
+    active={sla_catalog.normalized_area(a):a for a in sla_catalog.area_names(db)}
+    matches=[]
+    words=mail_words(text)
+    for r in sla_catalog.all_records(db):
+        phrase=mail_words(r["name"])
+        if r["archived"] or r["project"] not in (None,project) or len(phrase.split())<2 or phrase not in words:
+            continue
+        for area in r["areas"]:
+            name=active.get(sla_catalog.normalized_area(area))
+            if name and (r["code"],name) not in [(m[0]["code"],m[1]) for m in matches]:
+                matches.append((r,name))
+    if len(matches)!=1:return client,intake,None,None,None
+    row,area=matches[0]
+    # Solo una persona expresamente autorizada por la clasificación y por el proyecto.
+    people=[u["id"] for u in db.rows("""SELECT u.id FROM users u
+        JOIN iam_departments d ON d.id=u.department_id
+        WHERE u.active=1 AND u.password<>'disabled' AND d.active=1 AND d.name=?
+        AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.project=?))""",area,project)
+        if u["id"] in row["people"]]
+    return client,project,row,area,people[0] if len(people)==1 else None
 
 def receive(db, message):
     if "@removed" in message:
@@ -74,11 +112,17 @@ def receive(db, message):
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
-        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,'Nueva',?,?) RETURNING id",
-                     pid, subject[:200], body, default_priority(db), uid, now)["id"]
+        client,project,classification,area,assignee=classify_mail(db,subject,body,pid) if not automatic else (project_client(subject),pid,None,None,None)
+        priority=default_priority(db)
+        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,'Nueva',?,?,?) RETURNING id",
+                     project, subject[:200], body, priority, uid, assignee, now)["id"]
+        if classification:
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
+            sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],"Nueva",uid,now,ValueError)
+            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática por coincidencia de catálogo: "+area+" · "+classification["name"],now)
+            db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
-        client = project_client(subject)
         folio = assign_folio(db,iid,client)
         if client:
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)

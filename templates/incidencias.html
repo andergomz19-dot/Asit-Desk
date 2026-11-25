@@ -11,24 +11,24 @@
 <fieldset class="filter-set" data-filter-group="{{key}}"><legend>{{label}} <span class="filter-group-count" aria-hidden="true"></span></legend>
 <div class="filter-set-tools"><button type="button" data-check-all class="asit-action-art" data-asit-action="list-checks">Todos</button><button type="button" data-check-none class="asit-action-art" data-asit-action="square">Ninguno</button></div>
 <div class="filter-options" role="group" aria-label="{{label}}">
-{% for item in values %}{% set value=item if item is string else item[0] %}{% set name=item if item is string else item[1] %}<label class="filter-option"><input type="checkbox" data-filter="{{key}}" value="{{value}}" {{'checked' if selected is not none and value|string == selected|string}}><span>{{name}}</span></label>{% else %}<small>Sin opciones disponibles</small>{% endfor %}
+{% for item in values %}{% set value=item if item is string else item[0] %}{% set name=item if item is string else item[1] %}<label class="filter-option"><input type="checkbox" data-filter="{{key}}" value="{{value}}" {{'checked' if selected is not none and value|string in (selected if selected is sequence and selected is not string else [selected|string])}}><span>{{name}}</span></label>{% else %}<small>Sin opciones disponibles</small>{% endfor %}
 </div></fieldset>{% endmacro %}
 {% set subjects=issues|map(attribute='title')|unique|sort|list %}
-{% set areas=(directory.areas|list + issues|map(attribute='area')|list)|unique|sort|list %}
+{% set areas=directory.areas|unique|sort|list %}
 {% set area_values=[] %}{% for a in areas %}{% if a %}{% set _=area_values.append((a,a)) %}{% endif %}{% endfor %}
 {{checks('asunto','Asunto',subjects)}}
 {{checks('area','Área',[('','Sin área')]+area_values)}}
-{{checks('responsable','Responsable',[('ninguno','Sin asignar')]+staff_names.items()|list,query.usuario or none)}}
-{{checks('estatus','Estatus',states,query.estado or none)}}
+{{checks('responsable','Responsable',[('ninguno','Sin asignar')]+staff_names.items()|list,(query_values|default({})).get('usuario', [query.usuario] if query.usuario else []))}}
+{{checks('estatus','Estatus',states,(query_values|default({})).get('estado', [query.estado] if query.estado else []))}}
 {{checks('prioridad','Prioridad',priorities)}}
 {% set project_values=[] %}{% for p in projects %}{% set _=project_values.append((p.id,p.name)) %}{% endfor %}
-{{checks('project','Proyecto / cliente',project_values,query.proyecto or none)}}
-{{checks('kind','Clasificación',[('','Sin clasificación')]+schedule_kinds.items()|list,query.clasificacion or none)}}
+{{checks('project','Proyecto / cliente',project_values,(query_values|default({})).get('proyecto', [query.proyecto] if query.proyecto else []))}}
+{{checks('kind','Clasificación',[('','Sin clasificación')]+schedule_kinds.items()|list,(query_values|default({})).get('clasificacion', [query.clasificacion] if query.clasificacion else []))}}
 <label>Agrupar por<select id="group"><option value="">Sin agrupar</option>{% for k,l in [('area','Área'),('responsable','Responsable'),('estatus','Estatus'),('prioridad','Prioridad')] %}<option value="{{k}}">{{l}}</option>{% endfor %}</select></label></div></div></div><div class="filters-foot"><button class="asit-action-art" type="button" id="modal-reset" data-asit-action="eraser">Limpiar</button><button class="asit-action-art" type="button" id="cancel-filters" data-asit-action="x">Cancelar</button><button type="submit" class="asit-action-art primary" id="apply-filters" data-asit-action="check-check">Aplicar filtros</button></div></form></dialog>
-<p id="feedback" role="status"></p>
+{% if directory.admin %}<p class="admin-global-note" role="note">Por tu rol de Administrador, puedes consultar las configuraciones de todos los departamentos.</p>{% endif %}<p id="feedback" role="status"></p>
 <div class="triage-scroll" tabindex="0" aria-label="Tabla de incidencias"><table><colgroup><col class="col-ticket"><col class="col-subject"><col class="col-area"><col class="col-person"><col class="col-state"><col class="col-date"><col class="col-priority"></colgroup><thead><tr>{% for key,label in [('ticket','# de ticket'),('asunto','Asunto'),('area','Área'),('responsable','Responsable'),('estatus','Estatus'),('timestamp','Fecha y hora de creación'),('prioridad','Prioridad')] %}<th scope="col" aria-sort="none"><button data-sort="{{key}}">{{label}} <span aria-hidden="true">↕</span></button></th>{% endfor %}</tr></thead><tbody>
-{% from "sla_indicator.html" import indicator %}{% for i in issues %}{% set folio=i.folio or ('INC-%04d'|format(i.id)) %}{% set date=created.get(i.id) %}
-<tr {{'hidden' if i.id not in visible_ids}} data-id="{{i.id}}" data-version="{{i.updated}}" data-project="{{i.project}}" data-client="{{i.client_key or project_client(i.project_name) or ('project:' ~ i.project)}}" data-kind="{{i.kind}}" data-ticket="{{folio}}" data-asunto="{{i.title}}" data-area="{{i.area}}" data-responsable="{{i.assignee or 'ninguno'}}" data-estatus="{{i.state}}" data-timestamp="{{date[0] if date else ''}}" data-prioridad="{{i.priority}}" data-priority-weight="{{priorities.index(i.priority)+1 if i.priority in priorities else 0}}">
+{% from "sla_indicator.html" import indicator %}{% for i in issues %}{% set folio=i.folio or ('%05d'|format(i.id)) %}{% set date=created.get(i.id) %}
+<tr {{'hidden' if i.id not in visible_ids}} data-id="{{i.id}}" data-version="{{i.updated}}" data-project="{{i.project}}" data-client="{{i.client_key or project_client(i.project_name) or ('project:' ~ i.project)}}" data-kind="{{i.kind}}" data-ticket="{{folio}}" data-historic-folio="{{i.historic_folio|default('',true)}}" data-asunto="{{i.title}}" data-area="{{i.area}}" data-responsable="{{i.assignee or 'ninguno'}}" data-estatus="{{i.state}}" data-timestamp="{{date[0] if date else ''}}" data-prioridad="{{i.priority}}" data-priority-weight="{{priorities.index(i.priority)+1 if i.priority in priorities else 0}}">
 <td><a class="folio" href="/incidencias/{{i.id}}">{{folio}}</a></td><td><div class="triage-subject"><strong class="subject">{{i.title}}</strong><button type="button" class="triage-preview-trigger" aria-label="Ver descripción de {{folio}}" aria-controls="triage-preview" aria-expanded="false" title="Ver descripción">{{art('info')}}</button></div><template class="triage-description">{{i.impact|default('',true)}}</template></td>
 {% for field,value in [('area',i.area or 'Sin área'),('responsable',i.assigned or 'Sin asignar'),('estatus',i.state),('timestamp',''),('prioridad',i.priority)] %}
 <td>{% if field=='timestamp' %}{% if date %}<time datetime="{{date[0]}}">{{date[1]|fecha}} hrs</time>{% else %}Sin registro{% endif %}{% else %}

@@ -911,7 +911,7 @@ def portal(db, env, append_header):
         filename = quote(file["filename"], safe="")
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
-    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
+    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
                     FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
     quick = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/quick-update",path)
@@ -936,14 +936,20 @@ def portal(db, env, append_header):
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
         entries = classification_catalog.records(db)
-        kinds = classification_catalog.options(entries, {item["project"]}, [classification["kind"]])
+        detail_directory=triage.directory(db,uid,admin,now)
+        allowed_areas=detail_directory["areas"]
+        kinds = {r["code"]:r["name"] for r in sla_catalog.all_records(db) if not r["archived"] and r["project"] in (None,item["project"]) and any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(b) for a in r["areas"] for b in allowed_areas)}
+        if classification["kind"] and classification["kind"] not in kinds:
+            kinds[classification["kind"]]=next((r["name"] for r in entries if r["code"]==classification["kind"]),classification["kind"])
         selected_type = next((c for c in entries if c["code"] == classification["kind"]), None)
         draft=workflow.draft_data(db,iid,uid)
         if method=="POST" and form.get("action")=="assign":
             if not manage:
                 raise Notice("Acceso restringido.",403)
             assignee=number(form,"assignee") if form.get("assignee") else None
-            names={u["id"]:u["name"] for u in team}
+            names={int(u["id"]):u["name"] for u in detail_directory["users"].get(classification["area"],[]) if u["project"]==str(item["project"])}
+            if classification["area"] not in allowed_areas:
+                raise Notice("Canaliza la incidencia a un departamento autorizado antes de asignarla.",403)
             if assignee is not None and assignee not in names:
                 raise Notice("Selecciona un integrante del proyecto.")
             if not db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND updated=?",assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
@@ -978,8 +984,13 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if kind not in ("",*kinds) or area not in ("",classification["area"],*triage.directory(db,uid,admin,now)["areas"]):
+                if kind not in ("",*kinds) or area not in ("",classification["area"],*allowed_areas):
                     raise Notice("Revisa el tipo y área seleccionados.")
+                if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
+                    raise Notice("No puedes canalizar fuera de tu departamento.",403)
+                eligible={int(u["id"]) for u in detail_directory["users"].get(area,[]) if u["project"]==str(item["project"])}
+                if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
+                    raise Notice("Selecciona un responsable del departamento autorizado.",403)
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
                 if (kind,area)!=(classification["kind"],classification["area"]):
@@ -1045,12 +1056,15 @@ def portal(db, env, append_header):
                 WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
         if item["priority"] not in active_priorities:
             ctx["priorities"]=(*active_priorities,item["priority"])
+        eligible_ids={int(u["id"]) for a in allowed_areas for u in detail_directory["users"].get(a,[]) if u["project"]==str(item["project"])}
+        team=[u for u in team if u["id"] in eligible_ids or u["id"]==item["assignee"]]
         return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
-        query = {k:v[-1] for k,v in parse_qs(env.get("QUERY_STRING","")).items()}
+        query_values=parse_qs(env.get("QUERY_STRING",""))
+        query = {k:v[-1] for k,v in query_values.items()}
         issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
-        filtered = [i for i in issues if (not query.get("clasificacion") or i["kind"] == query["clasificacion"]) and (not query.get("usuario") or str(i["assignee"] or "ninguno")==query["usuario"]) and (not query.get("estado") or i["state"]==query["estado"]) and (not query.get("proyecto") or str(i["project"])==query["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" INC-"+str(i["id"]).zfill(4)+" "+str(i["id"])).casefold()]
+        filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")).casefold()]
         if path=="/incidencias":
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
@@ -1063,7 +1077,7 @@ def portal(db, env, append_header):
             else:
                 ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
-                        directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,
+                        directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,
                         created=triage.creation_times(db,scope,args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):

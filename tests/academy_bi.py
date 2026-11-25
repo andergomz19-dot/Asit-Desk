@@ -110,6 +110,51 @@ def main():
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
         assert b"Centro Ejecutivo BI" in call("/reportes?"+params)[0]
+        # Acceptance diagnostics for the next release. Aggregate failures so that
+        # all new requirements are exercised even when the first one fails.
+        failures=[]
+        def verify(name,passed,detail=""):
+            print(("PASS " if passed else "FAIL ")+name+" "+str(detail),flush=True)
+            if not passed:failures.append(name)
+        multi=api(data_path+"?"+params+"&estado=Resuelta&estado=Nueva")
+        verify("BI multiseleccion OR dentro de estado",{r["id"] for r in multi["tickets"]}=={first,second},[r["id"] for r in multi["tickets"]])
+        data_admin=api(data_path+"?"+params,cookie="admin")
+        expected_clients={"c:"+k for k in desk.CLIENTS}
+        actual_clients={k for k,v in data_admin["options"]["clientes"]}
+        verify("BI catalogo de siete clientes sin proyectos duplicados",actual_clients==expected_clients,sorted(actual_clients))
+        dep=db.one("SELECT id,name FROM iam_departments WHERE normalized=?", "sistemas")
+        db.run("UPDATE users SET department=?,department_id=? WHERE id=?",dep["name"],dep["id"],learner)
+        own=desk.triage.directory(db,learner,False,now)
+        verify("Canalizacion restringida al departamento del operador",set(own["areas"])=={dep["name"]},own["areas"])
+        global_directory=desk.triage.directory(db,uid,True,now)
+        verify("Administrador mantiene acceso a varios departamentos",len(global_directory["areas"])>1,global_directory["areas"])
+        # A real maildesk.receive call with an isolated database, not a live mailbox.
+        def incoming(identifier,subject,body):
+            desk.maildesk.receive(db,dict(id=identifier,conversationId=identifier,subject=subject,body=dict(content=body),**{"from":{"emailAddress":{"address":"prueba@example.test"}}}))
+            return db.one("SELECT id,assignee FROM issues WHERE title=?",subject)
+        matched=incoming("acceptance-matched","PEMEX Cambio de EAN","Solicito un cambio de EAN para farmacia.")
+        unknown_mail=incoming("acceptance-unknown","Solicitud sin referencia XYZ","Información insuficiente XYZ")
+        assigned_class=db.one("SELECT kind,area FROM issue_class WHERE issue=?",matched["id"])
+        verify("Correo con coincidencia explicita clasifica departamento y tipo",bool(assigned_class and assigned_class["kind"] and assigned_class["area"]=="Redes Farmacia"),dict(assigned_class) if assigned_class else None)
+        known=db.one("SELECT client FROM issue_clients WHERE issue=?",matched["id"])
+        verify("Correo identifica cliente explicito",bool(known and known["client"]=="pemex"))
+        unknown_class=db.one("SELECT area,kind FROM issue_class WHERE issue=?",unknown_mail["id"])
+        verify("Correo ambiguo permanece sin asignacion",unknown_mail["assignee"] is None and (not unknown_class or not (unknown_class["area"] or unknown_class["kind"])))
+        folio=db.one("SELECT folio FROM issue_folios WHERE issue=?",matched["id"])["folio"]
+        verify("Folio nuevo exclusivamente numerico",folio.isdigit(),folio)
+        # Attribute a resolved ticket from the email intake channel to the customer
+        # recorded on closure, not to the intake project or the preliminary client.
+        db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
+        db.run("UPDATE issue_clients SET client='bancomext' WHERE issue=?",matched["id"])
+        db.run("""INSERT INTO issue_closure(issue,request_type,client,resolver,resolver_name,area_code,area_name,solution_code,solution_name,description,state,actor,stamp)
+            VALUES(?,'CLIENTE','pemex',?,'Administrador','area-0','Sistemas','solution-0','Configuracion','Prueba','Resuelta',?,?)""",matched["id"],uid,uid,now)
+        db.conn.commit()
+        closure_rows=desk.bi.records(db,uid,True,now)
+        closed=next((r for r in closure_rows if r["id"]==matched["id"]),{})
+        verify("BI usa cliente del cierre en vez del preliminar",closed.get("client_group")=="c:pemex",closed.get("client_group"))
+        after=api(data_path+"?"+params,cookie="admin")
+        verify("BI grafico no incluye canales de mesa de ayuda",not any("mesa de ayuda" in x.casefold() for x in after["charts"]["clients"]["labels"]),after["charts"]["clients"]["labels"])
+        assert not failures,"Requisitos nuevos pendientes: "+", ".join(failures)
         db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'reports',0)",learner)
         db.conn.commit()
         api(data_path+"?"+params,expected=403)
