@@ -81,7 +81,7 @@ def mfa_policy(db, uid):
 
 def mfa_required(db, user):
     policy=mfa_policy(db,user["id"])
-    return policy=="enabled" or (policy=="role" and user["role"]=="Administrador")
+    return policy=="enabled"
 
 def set_mfa_policy(db, uid, policy, role):
     if policy=="role":
@@ -89,7 +89,7 @@ def set_mfa_policy(db, uid, policy, role):
     else:
         db.run("""INSERT INTO security_mfa_policy(uid,enabled) VALUES(?,?)
             ON CONFLICT(uid) DO UPDATE SET enabled=excluded.enabled""",uid,int(policy=="enabled"))
-    if policy=="disabled" or (policy=="role" and role!="Administrador"):
+    if policy in ("disabled","role"):
         db.run("DELETE FROM security_recovery WHERE uid=?",uid)
         db.run("DELETE FROM security_mfa WHERE uid=?",uid)
     db.run("DELETE FROM sessions WHERE uid=?",uid)
