@@ -170,7 +170,7 @@
         list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
         ctx.staged=opt.id; $('#pending').textContent=opt.name;
         save.disabled=ctx.staged===ctx.row.dataset[ctx.key];
-        if(!save.disabled && ctx.key==='estatus' && window.AsitClosure?.terminal(ctx.staged)) save.click();
+        
       };
       list.append(b);
     }
