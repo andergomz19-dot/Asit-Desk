@@ -154,6 +154,14 @@ def main():
         verify("BI usa cliente del cierre en vez del preliminar",closed.get("client_group")=="c:pemex",closed.get("client_group"))
         after=api(data_path+"?"+params,cookie="admin")
         verify("BI grafico no incluye canales de mesa de ayuda",not any("mesa de ayuda" in x.casefold() for x in after["charts"]["clients"]["labels"]),after["charts"]["clients"]["labels"])
+        # A historical administrator resolver must not appear in the BI filter catalog.
+        allowed_people={k:v for k,v in after["options"]["responsables"]}
+        assert str(uid) not in allowed_people
+        assert str(learner) in allowed_people
+        assert "0" in allowed_people
+        stale=api(data_path+"?"+params+"&responsable="+str(uid),cookie="admin")
+        assert stale["filters"]["responsable"]==[]
+        assert all(k.startswith("c:") for k,v in after["options"]["clientes"])
         assert not failures,"Requisitos nuevos pendientes: "+", ".join(failures)
         db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'reports',0)",learner)
         db.conn.commit()
