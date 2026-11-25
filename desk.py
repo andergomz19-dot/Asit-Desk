@@ -677,7 +677,7 @@ def portal(db, env, append_header):
                 issue=db.one(issue_fields+assignment_scope+" AND i.id=?",*args,iid)
                 if not issue:
                     raise Notice("La incidencia ya no está disponible para asignar a esta persona.",404)
-                result=db.run("""UPDATE issues SET assignee=?,updated=? WHERE id=? AND updated=?
+                result=db.run("""UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?
                     AND state NOT IN ('Resuelta','Cerrada')
                     AND EXISTS(SELECT 1 FROM members m WHERE m.project=issues.project AND m.uid=?)""",
                     recipient,max(now,issue["updated"]+1),iid,issue["updated"],recipient)
@@ -896,17 +896,18 @@ def portal(db, env, append_header):
         if client in CLIENTS and project_key not in (None,client):
             raise Notice("El proyecto pertenece a otro cliente.")
         area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
-        row = {"id":issue_lifecycle.create(db,project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),STATES[0],uid,assignee,now)}
+        initial_state="En atención" if assignee is not None else STATES[0]
+        row = {"id":issue_lifecycle.create(db,project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),initial_state,uid,assignee,now)}
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
         assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
             db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
         if area:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",row["id"],kind,area)
-            sla_catalog.update(db,dict(id=row["id"],project=project,state=STATES[0],area="",kind="",priority=form["priority"]),area,kind,STATES[0],uid,now,Notice)
+            sla_catalog.update(db,dict(id=row["id"],project=project,state=STATES[0],area="",kind="",priority=form["priority"]),area,kind,initial_state,uid,now,Notice)
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                          row["id"],uid,"Área: Sin área → "+area+"\nResponsable: Sin asignar → "+(assigned_name or "Sin asignar")+
-                         ("\nClasificación: "+kind_name if kind_name else ""),now)
+                         ("\nClasificación: "+kind_name if kind_name else "")+("\nEstado: Nueva → En atención" if assignee is not None else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",event["id"])
         save_files(db, row["id"], files)
         return redirect("/incidencias/"+str(row["id"]))
@@ -986,9 +987,9 @@ def portal(db, env, append_header):
                 raise Notice("Canaliza la incidencia a un departamento autorizado antes de asignarla.",403)
             if assignee is not None and assignee not in names:
                 raise Notice("Selecciona un integrante del proyecto.")
-            if not db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND updated=?",assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
+            if not db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' AND ? IS NOT NULL THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?",assignee,assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
                 raise Notice("La incidencia cambió. Actualiza la bandeja.",409)
-            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar"),now)
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar")+("\nEstado: Nueva → En atención" if assignee is not None and item["state"]=="Nueva" else ""),now)
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
             if form.get("action")=="draft":
@@ -1001,15 +1002,20 @@ def portal(db, env, append_header):
                 raise Notice("Hasta 5 archivos y 5 MB por envío.")
             body = value(form,"body",4000,False)
             changes = []
-            mode=form.get("mode","internal" if manage else "client")
+            closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
+            mode="client" if closing else form.get("mode","internal" if manage else "client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
             if mode=="client" and manage and not body:
                 raise Notice("Escribe una respuesta para el cliente.")
+            if closing and mail and sum(len(v) for _,v in files)>2800000:
+                raise Notice("Para enviar la resolución por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
-                priority = choice(form,"priority",(*active_priorities,item["priority"]))
-                assignee = number(form,"assignee") if form.get("assignee") else None
+                priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
+                assignee = (number(form,"assignee") if form.get("assignee") else None) if "assignee" in form else item["assignee"]
+                if state=="Nueva" and item["state"]=="Nueva" and assignee is not None:
+                    state="En atención"
                 names = {x["id"]:x["name"] for x in team}
                 if assignee is not None and assignee not in names:
                     raise Notice("Selecciona un integrante del proyecto.")
@@ -1023,7 +1029,7 @@ def portal(db, env, append_header):
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
                     raise Notice("No puedes canalizar fuera de tu departamento.",403)
                 eligible={int(u["id"]) for u in detail_directory["users"].get(area,[]) if u["project"]==str(item["project"])}
-                if assignee is not None and assignee not in eligible:
+                if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
                     raise Notice("Selecciona un responsable del departamento autorizado.",403)
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
@@ -1036,8 +1042,10 @@ def portal(db, env, append_header):
                 result = db.run("UPDATE issues SET state=?,priority=?,assignee=?,updated=? WHERE id=? AND updated=?",state,priority,assignee,max(now,item["updated"]+1),iid,int(version) if version.isdigit() else -1)
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
+                if closing:
+                    form=closure_catalog.prepare_resolution(db,dict(item,area=area,kind=kind,assignee=assignee),form,body,uid,Notice)
                 sla_catalog.update(db,dict(item,priority=priority),area,kind,state,uid,now,Notice,form.get("closure_classification",""))
-                if closure_catalog.needs(item["state"],state):
+                if closing:
                     closure_catalog.save(db,item,form,state,uid,now,Notice)
                 elif state!=item["state"]:
                     triage.resolution(db,iid,uid,state)
@@ -1060,7 +1068,11 @@ def portal(db, env, append_header):
                     db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
                 if mail and db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
                     link=maildesk.ensure_chat_link(db,iid,mail["address"])
-                    if link:
+                    if closing:
+                        outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,body)["id"]
+                        for fid in file_ids:
+                            db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
+                    elif link:
                         db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)",iid,
                                "Consulta la respuesta de soporte en el chat de tu folio: "+link)
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
