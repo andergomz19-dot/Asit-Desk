@@ -1,6 +1,6 @@
 """Clasificación de cierre y catálogos administrables, sin modificar el folio ni la asignación."""
 from uuid import uuid4
-from clients import CLIENTS
+from clients import CLIENTS, project_client
 import sla_catalog
 
 TERMINAL = ("Resuelta", "Cerrada")
@@ -44,8 +44,14 @@ def directory(db, uid):
     people=[dict(x) for x in db.rows("""SELECT id,name FROM users
         WHERE password<>'disabled' AND active=1 AND (id=? OR role='Administrador' OR COALESCE((SELECT p.enabled FROM user_permissions p WHERE p.uid=users.id AND p.permission='manage'),(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=users.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
         ORDER BY name,id""",uid)]
+    areas=[x for x in options(db) if x["category"]=="area"]
+    known={sla_catalog.normalized_area(a["name"]) for a in areas}
+    for d in db.rows("SELECT id,name FROM iam_departments WHERE active=1 ORDER BY name"):
+        if sla_catalog.normalized_area(d["name"]) not in known:
+            areas.append(dict(code="department-"+str(d["id"]),name=d["name"]))
+            known.add(sla_catalog.normalized_area(d["name"]))
     return dict(request_types=REQUEST_TYPES, clients=client_options(db), people=people,
-        areas=[x for x in options(db) if x["category"]=="area"],
+        areas=areas,
         solutions=[x for x in options(db) if x["category"]=="solution"], actor=str(uid))
 
 def existing(db,iid):
@@ -59,7 +65,7 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
     data=directory(db,uid)
     result=dict(form)
-    client=issue["client_key"] or ""
+    client=issue["client_key"] or project_client(issue["project_name"]) or ""
     if client not in data["clients"]:
         client=form.get("closure_client","")
     if client not in data["clients"]:
@@ -69,7 +75,7 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     resolver=assigned if assigned in people else form.get("closure_resolver","")
     if resolver not in people:
         raise notice("Selecciona la persona que resolvió.")
-    normalized=sla_catalog.normalized_area(issue["area"])
+    normalized=sla_catalog.normalized_area(issue["area"] or "")
     area=next((a for a in data["areas"] if sla_catalog.normalized_area(a["name"])==normalized),None) if normalized else None
     if not area:
         raise notice("Clasifica el área de la incidencia en la bandeja antes de resolverla.")
@@ -78,7 +84,9 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     kind=issue["kind"] if issue["kind"] in codes else form.get("closure_classification","")
     if kind not in codes:
         raise notice("Selecciona la clasificación de cierre del área.")
-    result.update(closure_request_type="INTERNA" if client=="general" else "CLIENTE",
+    previous=existing(db,issue["id"])
+    request_type=previous.get("request_type") if previous.get("client")==client else None
+    result.update(closure_request_type=request_type if request_type in REQUEST_TYPES else ("INTERNA" if client=="general" else "CLIENTE"),
                    closure_client=client,closure_resolver=resolver,closure_area=area["code"],
                    closure_classification=kind,closure_description=body[:500])
     return result
