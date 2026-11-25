@@ -115,10 +115,11 @@ def receive(db, message):
         client,project,classification,area,assignee=classify_mail(db,subject,body,pid) if not automatic else (project_client(subject),pid,None,None,None)
         priority=default_priority(db)
         from issue_lifecycle import create as create_issue
-        iid = create_issue(db,project,subject[:200],body,priority,"Nueva",uid,assignee,now)
+        state="En atención" if assignee is not None else "Nueva"
+        iid = create_issue(db,project,subject[:200],body,priority,state,uid,assignee,now)
         if classification:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
-            sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],"Nueva",uid,now,ValueError)
+            sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
             e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática por coincidencia de catálogo: "+area+" · "+classification["name"],now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
