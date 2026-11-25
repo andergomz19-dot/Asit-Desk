@@ -2,6 +2,7 @@
 <p class="eyebrow">Configuraciones / Clasificaciones</p><h1>Catálogos de cierre</h1>
 <p><a href="/clasificaciones">← Clasificaciones</a></p>
 <p>Las opciones desactivadas no se ofrecen en nuevos cierres; los registros históricos conservan su nombre.</p>
+<p>{% if show_inactive %}<a href="/clasificaciones/cierre">Mostrar solo activas</a>{% else %}<a href="/clasificaciones/cierre?inactivas=1">Mostrar inactivas / recuperar</a>{% endif %}</p>
 {% for category,title in [('area','Áreas encargadas'),('solution','Tipos de solución')] %}
 <section class="card"><h2>{{title}}</h2>
 <form method="post">{{token()}}<input type="hidden" name="category" value="{{category}}"><label>Nueva opción<input name="name" required maxlength="100"></label><button class="primary" name="action" value="add">Agregar</button></form>

@@ -86,6 +86,39 @@ def main():
         assert "CAT" in desk.triage.directory(db,1,True,now)["areas"]
         assert desk.iam_catalogs.default_priority(db)=="Urgente prueba"
         assert desk.iam_catalogs.role_flags(db,role["nombre"])["reports"]
+        # Reset solicitado explícitamente; no se ejecuta sin el token exacto.
+        import catalog_reset
+        assert catalog_reset.apply_once(db,False,"") is None
+        assert catalog_reset.apply_once(db,False,"incorrecto") is None
+        assert db.one("SELECT id FROM iam_departments WHERE deleted=0")
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"","Área prueba")
+        db.conn.commit()
+        prior_counts={t:db.one("SELECT COUNT(*) AS n FROM "+t)["n"] for t in ("users","issues","issue_class","issue_sla","sla_history","classification_catalog","closure_options")}
         db.conn.close()
-        print("IAM Fase 2: CRUD, ACL, sesiones, protección histórica, matriz y prioridad SLA verificados.")
+        os.environ["ASIT_CATALOG_RESET"]=catalog_reset.RESET_ID
+        desk.initialize()
+        db=desk.DB()
+        assert not call(base)["departments"]
+        assert not desk.triage.directory(db,1,True,now)["areas"]
+        assert not db.one("SELECT code FROM classification_catalog WHERE archived=0")
+        assert not desk.closure_catalog.options(db)
+        assert all(db.one("SELECT COUNT(*) AS n FROM "+t)["n"]==n for t,n in prior_counts.items())
+        assert db.one("SELECT sla_due_at FROM issue_sla WHERE issue=?",iid)["sla_due_at"]==now+7200
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",iid)["area"]=="Área prueba"
+        assert b"Mostrar inactivas" in call("/clasificaciones/cierre")
+        db.conn.close()
+        desk.initialize()
+        db=desk.DB()
+        assert not call(base)["departments"]
+        assert not db.one("SELECT code FROM classification_catalog WHERE archived=0")
+        assert not desk.closure_catalog.options(db)
+        call(base+"/departamentos","POST",dict(d,nombre="Nueva área tras limpieza"))
+        db.conn.close()
+        desk.initialize()
+        db=desk.DB()
+        assert [x["name"] for x in call(base)["departments"]]==["Nueva área tras limpieza"]
+        assert not db.one("SELECT code FROM classification_catalog WHERE archived=0")
+        os.environ.pop("ASIT_CATALOG_RESET",None)
+        db.conn.close()
+        print("IAM Fase 2: CRUD, ACL, sesiones, protección histórica, matriz, prioridad SLA y vaciado único verificados.")
 if __name__=="__main__":main()

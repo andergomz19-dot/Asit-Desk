@@ -11,13 +11,14 @@ function select(id,values,label){
 const distinct=values=>[...new Set(values)].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'));
 function configure(){
  const active=data.records.filter(x=>!x.archived);
+ const displayed=$('#cls-inactive').checked?data.records:active;
  const count=[active.length,distinct(active.flatMap(x=>x.areas)).length,active.filter(x=>x.duration>0).length,active.filter(x=>!x.areas.length).length];
  $('#cls-kpis').querySelectorAll('strong').forEach((e,i)=>e.textContent=count[i]);
- select('#cls-area',distinct(data.records.flatMap(x=>x.areas.length?x.areas:['Sin área asignada'])),'Todas');
- select('#cls-track',distinct(data.records.map(x=>x.subarea||'General')),'Todos');
- select('#cls-client',distinct(data.records.map(x=>x.client||'Todos los clientes')),'Todos');
+ select('#cls-area',distinct(displayed.flatMap(x=>x.areas.length?x.areas:['Sin área asignada'])),'Todas');
+ select('#cls-track',distinct(displayed.map(x=>x.subarea||'General')),'Todos');
+ select('#cls-client',distinct(displayed.map(x=>x.client||'Todos los clientes')),'Todos');
  const dep=form.elements.area_id;dep.replaceChildren(new Option('Seleccionar área…',''),...data.departments.map(d=>new Option(d.name,d.id)));
- $('#cls-tracks').replaceChildren(...distinct(data.records.map(x=>x.subarea)).map(x=>new Option(x,x)));
+ $('#cls-tracks').replaceChildren(...distinct(active.map(x=>x.subarea)).map(x=>new Option(x,x)));
  draw();
 }
 function draw(){
@@ -42,7 +43,7 @@ function draw(){
  }
  $('#cls-count').textContent=records.length+' clasificaciones';if(!records.length)host.append(el('p','No se encontraron clasificaciones.'));
 }
-for(const id of ['#cls-search','#cls-area','#cls-track','#cls-client','#cls-mode','#cls-inactive'])$(id).addEventListener(id==='#cls-search'?'input':'change',draw);
+for(const id of ['#cls-search','#cls-area','#cls-track','#cls-client','#cls-mode','#cls-inactive'])$(id).addEventListener(id==='#cls-search'?'input':'change',id==='#cls-inactive'?configure:draw);
 function time(){const on=form.elements.sla.checked;$('#cls-time').hidden=!on;form.elements.duration.required=on;}
 function open(c){
  form.reset();$('#cls-error').textContent='';$('#cls-editor-title').textContent=c?'Modificar clasificación':'Nueva clasificación';
