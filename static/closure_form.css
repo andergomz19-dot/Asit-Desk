@@ -11,3 +11,35 @@
 [data-theme="light"] #closure-dialog select,[data-theme="light"] #closure-dialog textarea{background:#f8fafc;color:#142239}
 #closure-dialog #closure-error{color:#fb7185;padding:0 1rem;margin:0}
 #closure-dialog button.primary{background:#15803d;color:#fff}
+
+/* Compact two-column follow-up, stacking on mobile. */
+.issue-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:1rem}
+.issue-request-column{display:grid;gap:.65rem;min-width:0}
+.issue-detail-layout .card{min-width:0;margin:0}
+.issue-detail-hero{background:var(--paper);background-image:linear-gradient(120deg,#2563eb13,transparent)}
+.issue-detail-hero h1{margin:.65rem 0;overflow-wrap:anywhere}
+.issue-detail-hero p{margin:.35rem 0}
+.issue-request-body .prose,.issue-history .prose{white-space:pre-wrap;overflow-wrap:anywhere}
+.issue-request-body dl{display:grid;gap:.25rem}
+.issue-request-body dt{font-size:.75rem;color:var(--muted)}
+.issue-request-body dd{margin:0 0 .5rem}
+.issue-follow-form{display:flex;flex-direction:column;gap:.8rem}
+.issue-follow-form h2,.issue-response-target{margin:0}
+.issue-follow-form textarea{min-height:130px;max-width:100%;resize:vertical}
+.issue-follow-form label{min-width:0}
+.issue-compose-tools{display:grid;gap:.5rem}
+.issue-template-menu summary{display:flex;align-items:center;gap:.45rem;cursor:pointer}
+.issue-template-menu:not([open]) .issue-tool-label{display:none}
+.issue-template-menu .asit-art,.issue-attach-label .asit-art{display:inline-block;width:24px;height:24px;flex:none}
+.issue-attach-label{display:flex!important;align-items:center;gap:.4rem;flex-wrap:wrap}
+.issue-attach-label input{flex:1;min-width:0;max-width:100%}
+.issue-state-row{width:min(100%,340px)}
+.issue-state-row select{width:100%}
+.issue-destination{font-size:.8rem}
+.issue-history{margin-top:1rem}
+#issue-follow-error{margin:0;color:#ef4444;font-size:.85rem}
+#issue-follow-error:empty{display:none}
+#closure-dialog .closure-fields{gap:.65rem}
+#closure-dialog select:disabled{opacity:1;cursor:default;background:var(--paper);color:inherit}
+#closure-dialog .closure-send-note{margin:.3rem 0;font-size:.85rem}
+@media(max-width:780px){.issue-detail-layout{grid-template-columns:minmax(0,1fr)}.issue-follow-form .follow-actions{flex-wrap:wrap}}
