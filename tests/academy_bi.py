@@ -56,6 +56,8 @@ def main():
         unknown=ticket(public,"Sin fecha","Nueva","Media",learner,None)
         db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Sistemas')",first)
         db.run("INSERT INTO resolutions VALUES(?,?)",first,learner)
+        db.run("""INSERT INTO issue_closure(issue,request_type,client,resolver,resolver_name,area_code,area_name,
+            solution_code,solution_name,description,state,actor,stamp) VALUES(?,'CLIENTE','pemex',?,'Técnico de prueba','area-0','Sistemas','solution-0','Asesoría','Prueba','Resuelta',?,?)""",first,learner,learner,now-600)
         db.run("""INSERT INTO issue_sla(issue,area,kind,area_assigned_at,sla_due_at,sla_completed_at,resolved_at)
             VALUES(?,'Sistemas','',?,?,?,?)""",first,now-3000,now+1800,now-600,now-600)
         db.conn.commit()
@@ -93,13 +95,16 @@ def main():
         start=desk.bi.day(now-7200).isoformat();end=desk.bi.day(now).isoformat()
         params=urlencode(dict(date_from=start,date_to=end))
         data=api(data_path+"?"+params)
-        assert {r["id"] for r in data["tickets"]}=={first,second}
-        assert data["unknown_creation"]==1 and data["measured"]==1
+        assert {r["id"] for r in data["tickets"]}=={first}
+        assert data["tickets"][0]["client"]=="PEMEX"
+        assert {x[0] for x in api(data_path+"?"+params,cookie="admin")["options"]["clientes"]}=={"c:"+k for k in desk.CLIENTS}
+        assert {r["id"] for r in api(data_path+"?"+params+"&"+urlencode({"cliente":json.dumps(["c:pemex","c:nafin"])}))["tickets"]}=={first}
+        assert data["unknown_creation"]==0 and data["measured"]==1
         kpis={k["key"]:k["value"] for k in data["kpis"]}
-        assert kpis["total"]==2 and kpis["open"]==1 and kpis["resolution"]==50 and kpis["sla"]==100
-        assert kpis["mttr"]==round(3000/3600,2) and kpis["risk"]==1
+        assert kpis["total"]==1 and kpis["closed"]==0 and kpis["resolution"]==0 and kpis["sla"]==100
+        assert kpis["mttr"]==round(3000/3600,2) and kpis["risk"]==0
         assert data["ranking"][0]["resolved"]==1
-        assert len(api(data_path+"?"+params,cookie="admin")["tickets"])==3
+        assert len(api(data_path+"?"+params,cookie="admin")["tickets"])==1
         assert api(data_path+"?"+params,cookie="denied")["tickets"]==[]
         query=params+"&estado=Resuelta"
         assert [r["id"] for r in api(data_path+"?"+query)["tickets"]]==[first]
