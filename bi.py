@@ -14,6 +14,7 @@ import sla_catalog
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
+MULTI=("cliente","area","responsable","prioridad","estado","sla")
 METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
 
 def day(ts):
@@ -22,8 +23,8 @@ def day(ts):
 def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
     keys=("date_from","date_to","cliente","area","responsable","prioridad","estado","sla","drill_date","drill_type")
-    result={k:query.get(k,[""])[-1] for k in keys}
-    if any(len(x)>200 for x in result.values()):
+    result={k:(list(dict.fromkeys(v for v in query.get(k,[]) if v)) if k in MULTI else query.get(k,[""])[-1]) for k in keys}
+    if any(len(v)>200 for values in result.values() for v in (values if isinstance(values,list) else [values])) or any(len(result[k])>100 for k in MULTI):
         raise notice("Filtro demasiado largo.")
     today=day(now)
     try:
@@ -36,7 +37,7 @@ def filters(env,now,notice):
     except ValueError:
         raise notice("Selecciona un periodo válido de hasta 367 días, sin fechas futuras.")
     result.update(date_from=start.isoformat(),date_to=end.isoformat())
-    if result["estado"] and result["estado"] not in STATES or result["sla"] not in ("","green","yellow","red","neutral") or result["drill_type"] not in ("","created","resolved"):
+    if any(v not in STATES for v in result["estado"]) or any(v not in ("green","yellow","red","neutral") for v in result["sla"]) or any(v not in {"c:"+k for k in CLIENTS} for v in result["cliente"]) or result["drill_type"] not in ("","created","resolved"):
         raise notice("Filtro de exploración inválido.")
     return result,start,end
 
@@ -47,11 +48,12 @@ def records(db,uid,admin,now):
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
         u.name AS assigned,u.department AS assigned_area,r.uid AS resolver,v.name AS resolved_by,v.department AS resolver_area,
         s.area_assigned_at,s.sla_due_at,s.sla_completed_at,s.yellow_percent,s.resolved_at,s.kind,
-        e.created
+        e.created,cl.client AS close_client,cl.area_name AS close_area,cl.resolver AS close_resolver,cl.resolver_name AS close_resolver_name,cl.stamp AS close_stamp
         FROM issues i JOIN projects p ON p.id=i.project
         LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
         LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
         LEFT JOIN users u ON u.id=i.assignee LEFT JOIN resolutions r ON r.issue=i.id LEFT JOIN users v ON v.id=r.uid
+        LEFT JOIN issue_closure cl ON cl.issue=i.id
         LEFT JOIN issue_sla s ON s.issue=i.id
         LEFT JOIN (SELECT issue,MIN(stamp) AS created FROM events GROUP BY issue) e ON e.issue=i.id"""+scope+" ORDER BY i.id",*args)
     # Recuperar última transición registrada para cierres anteriores a la migración SLA.
@@ -67,12 +69,15 @@ def records(db,uid,admin,now):
     out=[]
     for r in rows:
         t=dict(r);terminal=t["state"] in TERMINAL
-        key=t["client_key"] or project_client(t["project_name"])
-        t["client"]=CLIENTS.get(key,t["project_name"])
-        t["client_group"]="c:"+key if key in CLIENTS else "p:"+str(t["project"])
-        t["area"]=t["area"] or "Sin área"
+        key=t["close_client"] if terminal else None
+        # Only terminal tickets with an official client recorded at closure count by client.
+        t["client"]=CLIENTS.get(key,"Sin cliente de cierre")
+        t["client_group"]="c:"+key if key in CLIENTS else ""
+        if terminal and t["close_resolver"]:
+            t["resolver"]=t["close_resolver"];t["resolved_by"]=t["close_resolver_name"];t["resolver_area"]=t["close_area"]
+        t["area"]=(t["close_area"] if terminal else None) or t["area"] or "Sin área"
         t["assigned"]=t["assigned"] or "Sin asignar"
-        t["resolved"]=t["resolved_at"] or history.get(t["id"]) if terminal else None
+        t["resolved"]=(t["resolved_at"] or history.get(t["id"]) or t["close_stamp"]) if terminal else None
         clock=dict(t)
         if not t["sla_completed_at"] and terminal:
             clock["sla_due_at"]=None
@@ -84,13 +89,12 @@ def records(db,uid,admin,now):
     return out
 
 def selected(rows,f):
+    def matches(key,*values):
+        return not f[key] or any(v in f[key] for v in values)
     return [r for r in rows if
-        (not f["cliente"] or f["cliente"] in (str(r["project"]),"p:"+str(r["project"]),r["client_group"])) and
-        (not f["area"] or f["area"]==r["area"]) and
-        (not f["responsable"] or f["responsable"]==str(r["assignee"] or 0) or (r["resolver"] is not None and f["responsable"]==str(r["resolver"]))) and
-        (not f["prioridad"] or f["prioridad"]==r["priority"]) and
-        (not f["estado"] or f["estado"]==r["state"]) and
-        (not f["sla"] or f["sla"]==r["tone"])]
+        matches("cliente",r["client_group"]) and matches("area",r["area"]) and
+        matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
+        matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"])]
 
 def cohort(rows,start,end):
     return [r for r in rows if r["created"] is not None and start<=day(r["created"])<=end]
@@ -144,20 +148,23 @@ def dataset(db,uid,admin,env,now,notice):
     trend_rows=current if f["drill_date"] else scoped
     created=Counter(day(r["created"]) for r in trend_rows if r["created"] is not None)
     resolved=Counter(day(r["resolved"]) for r in trend_rows if r["resolved"] is not None)
-    projects=Counter((r["client_group"],r["client"]) for r in current)
+    # Client graph uses the closure period, not the original intake channel/date.
+    client_rows=[r for r in scoped if r["client_group"] and r["resolved"] is not None and start<=day(r["resolved"])<=end]
+    if f["drill_date"]:
+        client_rows=[r for r in client_rows if day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==date.fromisoformat(f["drill_date"])]
+    projects=Counter(r["client_group"] for r in client_rows)
+    client_options=sorted([("c:"+k,v) for k,v in CLIENTS.items()],key=lambda x:x[1].casefold())
     areas=sorted({r["area"] for r in current})
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
-    project_scope="" if admin else " WHERE id IN (SELECT project FROM members WHERE uid=?)"
-    project_options={("p:"+str(r["id"]),r["name"]+" · Proyecto") for r in db.rows("SELECT id,name FROM projects"+project_scope,*(() if admin else (uid,)))}
-    client_options={(r["client_group"],r["client"]) for r in all_rows if r["client_group"].startswith("c:")}
-    options=dict(clientes=sorted(project_options|client_options,key=lambda x:x[1]),
-        areas=sorted({r["area"] for r in all_rows}),prioridades=sorted({r["priority"] for r in all_rows}),
+    from iam_catalogs import priorities
+    options=dict(clientes=client_options,
+        areas=sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=sorted({(str(r["assignee"] or 0),r["assigned"]) for r in all_rows}|{(str(r["resolver"]),r["resolved_by"]) for r in all_rows if r["resolver"]},key=lambda x:x[1] or ""))
     detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
     return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
-            clients=dict(labels=[p[1] for p,n in projects.most_common()],ids=[str(p[0]) for p,n in projects.most_common()],values=[n for p,n in projects.most_common()]),
+            clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
         ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in current),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current))
 
@@ -176,7 +183,7 @@ def workbook(data):
     fill(ws,("Indicador","Valor","Delta absoluto","Delta %"),[(k["label"],k["value"],k["delta"],k["relative"]) for k in data["kpis"]])
     ws.append(["Filtros aplicados"]); 
     for k,v in data["filters"].items():
-        ws.append([k,v]);ws.cell(ws.max_row,2).data_type="s"
+        ws.append([k,", ".join(v) if isinstance(v,list) else v]);ws.cell(ws.max_row,2).data_type="s"
     ws.append(["Tickets con SLA evaluable",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
     fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
     keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr")
