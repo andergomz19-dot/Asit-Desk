@@ -56,17 +56,30 @@ def main():
         clock=db.one("SELECT * FROM issue_sla WHERE issue=?",iid)
         assert clock["sla_due_at"]-clock["area_assigned_at"]==3*86400
         assert db.one("SELECT e.id FROM events e JOIN internal_events n ON n.event=e.id WHERE e.issue=?",iid)
-        _,h=call(data=dict(data,assignee=1,title="Admin global"),cookie="tech",status=303)
-        global_id=int(h["Location"].split("/")[-1])
-        assert db.one("SELECT assignee FROM issues WHERE id=?",global_id)["assignee"]==1
-        assert db.one("SELECT folio FROM issue_folios WHERE issue=?",global_id)["folio"]==f"{global_id:05d}"
-        assert b'Admin global' in call(h["Location"],cookie="tech")[0]
+        # El administrador gestiona todas las áreas, pero no recibe incidencias.
+        same_admin=user("TEST000106ABC","Administrador del área","Redes Personas Morales","Administrador")
+        db.run("INSERT INTO members VALUES(?,?)",pid,same_admin)
+        db.conn.commit()
+        for actor in ("tech","admin"):
+            for candidate in (1,same_admin,wrong):
+                call(data=dict(data,assignee=candidate,title="Asignación rechazada"),cookie=actor,status=400)
         directory=desk.triage.directory(db,tech,False,now)
-        for area in directory["areas"]:
-            assert any(u["id"]=="1" and u["project"]==str(pid) and u["global_access"] for u in directory["users"][area])
-        call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Canalización fuera del departamento"),cookie="tech",status=400)
-        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=1,title="Comodín en otra área"),cookie="admin",status=303)
-        assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==1
+        assert directory["areas"]==["Redes Personas Morales"]
+        global_directory=desk.triage.directory(db,1,True,now)
+        assert len(global_directory["areas"])>1
+        for area,people in global_directory["users"].items():
+            assert all(u["id"] not in (str(1),str(same_admin)) for u in people)
+        assert {u["id"] for u in global_directory["users"]["Sistemas"] if u["project"]==str(pid)}=={str(wrong)}
+        call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="tech",status=400)
+        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Asignación administrativa"),cookie="admin",status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
+        route="/incidencias/"+str(iid)
+        version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
+        for candidate in (1,same_admin,wrong):
+            call(route,data=dict(action="assign",assignee=candidate,version=version),status=400)
+        call(route,data=dict(action="assign",assignee=tech,version=version),status=303)
+        call("/chat-interno/"+str(same_admin),data=dict(assignment=iid),status=404)
+        call("/chat-interno/"+str(wrong),data=dict(assignment=iid),status=404)
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
             call(data=dict(data,**change),cookie="tech",status=400)
