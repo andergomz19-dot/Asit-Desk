@@ -26,10 +26,11 @@ def presence(db, now):
 
 def directory(db, uid, admin, now):
     scope = "" if admin else " AND p.id IN (SELECT project FROM members WHERE uid=?)"
-    # Administradores tienen acceso global, sin necesidad de membresías duplicadas.
-    rows = db.rows("""SELECT u.id,u.name,u.department,u.role,p.id AS project FROM projects p JOIN users u
-                      ON (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id))
-                      WHERE u.password<>'disabled' AND u.active=1""" + scope + " ORDER BY u.name,u.id",
+    # El acceso global del actor no convierte a los administradores en responsables.
+    rows = db.rows("""SELECT u.id,u.name,u.department,u.department_id,d.name AS configured_department,d.active AS department_active,p.id AS project FROM projects p JOIN users u
+                      ON EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id)
+                      LEFT JOIN iam_departments d ON d.id=u.department_id
+                      WHERE u.password<>'disabled' AND u.active=1 AND u.role<>'Administrador'""" + scope + " ORDER BY u.name,u.id",
                    *(() if admin else (uid,)))
     states = presence(db,now)
     active={r["normalized"]:r["name"] for r in db.rows("SELECT normalized,name FROM iam_departments WHERE active=1")}
@@ -40,12 +41,11 @@ def directory(db, uid, admin, now):
     areas=dict(active) if admin else ({own.casefold():own} if own else {})
     by_area = {}
     for row in rows:
-        department = row["department"].strip()
-        global_user=row["role"]=="Administrador"
-        eligible_areas=list(areas.values()) if global_user else [areas[department.casefold()]] if department.casefold() in areas else []
+        department=(row["configured_department"] if row["department_active"] else None) if row["department_id"] else row["department"].strip()
+        eligible_areas=[areas[department.casefold()]] if department and department.casefold() in areas else []
         for area in eligible_areas:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
-                project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=global_user))
+                project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=False))
     return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own)
 
 
