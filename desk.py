@@ -647,6 +647,16 @@ def portal(db, env, append_header):
             if not admin:
                 assignment_scope+=" AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"
                 args.append(uid)
+            chat_directory=triage.directory(db,uid,admin,now)
+            eligible_pairs={(a,int(u["project"])) for a,users in chat_directory["users"].items() for u in users if u["id"]==str(recipient)}
+            if eligible_pairs:
+                conditions=[]
+                for a,pid in sorted(eligible_pairs):
+                    conditions.append("(i.project=? AND EXISTS(SELECT 1 FROM issue_class c WHERE c.issue=i.id AND c.area=?))")
+                    args.extend((pid,a))
+                assignment_scope+=" AND ("+" OR ".join(conditions)+")"
+            else:
+                assignment_scope+=" AND 1=0"
             issue_fields="SELECT i.id,i.title,i.updated,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
             if permissions["manage"] and method=="GET":
                 assignable=db.rows(issue_fields+assignment_scope+" ORDER BY i.updated DESC,i.id DESC LIMIT 20",*args)
@@ -1050,14 +1060,17 @@ def portal(db, env, append_header):
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
             templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
         suggested = None
-        if manage and not item["assignee"]:
-            suggested = db.one("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
+        eligible_ids={int(u["id"]) for u in detail_directory["users"].get(classification["area"],[]) if u["project"]==str(item["project"])}
+        if manage and not item["assignee"] and eligible_ids:
+            candidates=db.rows("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
-                WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id LIMIT 1""",item["project"])
+                WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id""",item["project"])
+            suggested=next((u for u in candidates if u["id"] in eligible_ids),None)
         if item["priority"] not in active_priorities:
             ctx["priorities"]=(*active_priorities,item["priority"])
-        eligible_ids={int(u["id"]) for a in allowed_areas for u in detail_directory["users"].get(a,[]) if u["project"]==str(item["project"])}
-        team=[u for u in team if u["id"] in eligible_ids or u["id"]==item["assignee"]]
+        detail_people={a:[u for u in detail_directory["users"].get(a,[]) if u["project"]==str(item["project"])] for a in allowed_areas}
+        team=[u for u in team if u["id"] in eligible_ids]
+        ctx["detail_people"]=detail_people
         return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
