@@ -4,7 +4,8 @@ const root=document.querySelector('#triage');if(!root)return;
 const $=q=>root.querySelector(q),table=$('.triage-scroll'),panel=$('#triage-preview'),chooser=$('#chooser'),filterModal=$('#filters-modal');
 function fit(){
  const top=table.getBoundingClientRect().top+scrollY;
- table.style.maxHeight=Math.max(200,innerHeight-top-12)+'px';
+ const height=Math.max(200,Math.floor(innerHeight-top-12))+'px';
+ if(table.style.maxHeight!==height)table.style.maxHeight=height;
 }
 const observer=new ResizeObserver(fit);
 observer.observe($('.triage-bar'));observer.observe(document.querySelector('.triage-heading'));observer.observe($('#feedback'));

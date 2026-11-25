@@ -188,7 +188,15 @@ with sync_playwright() as playwright:
         assert page.evaluate("window.sent[2]") == "9"
         widget.locator("[data-floating-toggle]").tap()
         assert widget.is_hidden()
+        # Reabrir el navegador tras las capturas y chat: libera recursos sin omitir interacción.
+        page.close()
+        browser.close()
+        browser=getattr(playwright,engine).launch()
+        page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
+        page.route("**/*",serve)
         page.goto("https://desk.test/incidencias")
+        expect(page.locator("#open-filters .asit-art-filter")).to_be_visible()
+        assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
         expect(page.locator("th")).to_have_count(7)
         expect(page.locator("#filters-modal")).to_be_hidden()

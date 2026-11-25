@@ -117,9 +117,18 @@
     const badge=node('small',data.directory.labels[status]); badge.dataset.presence=status;
     return [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),node('span',name,'cell-name'),badge];
   }
+  const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
+  const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
+  function cellArt(cell,k,name) {
+    const icon=k==='estatus'?statusIcons[name]:k==='prioridad'?priorityIcons[name]:({area:'building-2',kind:'tags',responsable:'asignar'})[k];
+    if(icon){cell.classList.add('asit-action-art');if(cell.dataset.asitAction!==icon)cell.dataset.asitAction=icon;}
+    else{cell.classList.remove('asit-action-art');delete cell.dataset.asitAction;}
+  }
+  for(const row of rows)for(const cell of row.querySelectorAll('[data-cell]'))cellArt(cell,cell.dataset.cell,label(row,cell.dataset.cell));
   function paint(row) {
     for (const cell of row.querySelectorAll('[data-cell]')) {
       const k=cell.dataset.cell, name=label(row,k);
+      cellArt(cell,k,name);
       if(k==='responsable' && row.dataset.responsable!=='ninguno') {
         const id=row.dataset.responsable;
         cell.replaceChildren(...userParts(id,name,presence.get(id)||'offline'));
@@ -154,6 +163,7 @@
     if(!choices.length) list.append(node('p','Selecciona primero el área de la incidencia.'));
     for(const opt of choices) {
       const b=node('button',opt.name);
+      if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name);
       if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
       b.setAttribute('aria-pressed',String(ctx.staged===opt.id));
       b.onclick=()=>{

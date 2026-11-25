@@ -9,7 +9,7 @@ const status={'nueva':'status-nueva','en atencion':'status-en-atencion','en espe
 const priority={'baja':'priority-baja','media':'priority-media','alta':'priority-alta','critica':'priority-critica'};
 const selector='button,a,summary,label.chat-attachments,label:has(input[type=file]),[data-cell=estatus],[data-cell=prioridad],.pill';
 function decorate(e){
- if(!e.matches(selector)||e.matches('[data-emoji],[data-sort],.brand,.profile-link,.client-choice,.project-card-item,.folio,.calendar-event,.chat-person')||e.querySelector('.asit-art,img,canvas'))return;
+ if(e.closest('#triage,.triage-heading,#triage-preview')||!e.matches(selector)||e.matches('[data-emoji],[data-sort],.brand,.profile-link,.client-choice,.project-card-item,.folio,.calendar-event,.chat-person')||e.querySelector('.asit-art,img,canvas'))return;
  let text=norm(e.textContent),aria=norm(e.getAttribute('aria-label')||e.title),key='';
  if(e.dataset.cell==='estatus'||e.matches('.pill'))key=status[text]||'';
  else if(e.dataset.cell==='prioridad')key=priority[text]||'';
@@ -30,7 +30,7 @@ function decorate(e){
  if(!key&&text.startsWith('descargar excel'))key='file-spreadsheet';
  if(!key&&text.startsWith('guardar '))key='save';
  if(!key){e.classList.remove('asit-action-art');delete e.dataset.asitAction;delete e.dataset.asitSymbol;return;}
- e.classList.add('asit-action-art');e.dataset.asitAction=key;
+ if(e.dataset.asitAction!==key){e.classList.add('asit-action-art');e.dataset.asitAction=key;}
  const symbol=/^[×✕‹›⛶⚙☺ⓘ]$/.test(e.textContent.trim());
  if(symbol){e.dataset.asitSymbol='true';if(!e.getAttribute('aria-label'))e.setAttribute('aria-label',e.title||({'chevron-left':'Anterior','chevron-right':'Siguiente',x:'Cerrar',info:'Información',smile:'Emojis'})[key]||text);}
  else delete e.dataset.asitSymbol;
@@ -42,10 +42,11 @@ let pending=new Set(),frame=0;
 const observer=new MutationObserver(changes=>{
  for(const m of changes){
   const target=m.target.nodeType===1?m.target:m.target.parentElement;
+  if(target?.closest('#triage,.triage-heading,#triage-preview'))continue;
   if(target){const control=target.closest(selector);if(control)pending.add(control);}
-  for(const child of m.addedNodes||[])if(child.nodeType===1)pending.add(child);
+  for(const child of m.addedNodes||[])if(child.nodeType===1&&!child.closest('#triage,.triage-heading,#triage-preview'))pending.add(child);
  }
- if(pending.size&&!frame)frame=requestAnimationFrame(()=>{frame=0;const nodes=pending;pending=new Set();for(const n of nodes)if(n.isConnected)bindIcons(n);});
+ if(pending.size&&!frame)frame=requestAnimationFrame(()=>{frame=0;const nodes=pending;pending=new Set();for(const n of nodes)if(n.isConnected&&!nodes.has(n.parentElement))bindIcons(n);});
 });
 observer.observe(document.body,{childList:true,characterData:true,subtree:true});
 })();

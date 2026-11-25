@@ -177,3 +177,9 @@ th[aria-sort=none] button[data-sort]>span{font-size:0;width:1rem;height:1rem}
 .asit-art-status-escalada,[data-asit-action="status-escalada"]{--art-image:url('/static/asit-art-7.webp');--art-grid:800% 300%;--art-position:85.71428571% 50.00000000%;}
 .asit-art-status-nueva,[data-asit-action="status-nueva"]{--art-image:url('/static/asit-art-7.webp');--art-grid:800% 300%;--art-position:100.00000000% 50.00000000%;}
 .asit-art-status-resuelta,[data-asit-action="status-resuelta"]{--art-image:url('/static/asit-art-7.webp');--art-grid:800% 300%;--art-position:0.00000000% 100.00000000%;}
+
+/* Controles críticos: dimensiones fijas, no se alteran por el observador ni al recibir datos. */
+#open-filters>.asit-art{--art-size:16px;transition:none!important;transform:none!important}
+#triage .triage-preview-trigger>.asit-art,#triage-preview-close>.asit-art,#close-filters>.asit-art,#erase>.asit-art,#dismiss>.asit-art{--art-size:1rem;transition:none!important;transform:none!important}
+#triage .asit-action-art::before,.triage-actions .asit-action-art::before{transition:none!important;transform:none!important}
+#triage .triage-pill.asit-action-art::before{vertical-align:middle}
