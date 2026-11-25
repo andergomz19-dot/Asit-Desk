@@ -108,7 +108,19 @@ with sync_playwright() as playwright:
                 entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
                 menu = entry.locator("xpath=ancestor::nav")
-                assert not menu.inner_text().strip()
+                assert not menu.locator(".module-menu-main").inner_text().strip()
+                expect(page.locator("body>.asit-topbar .profile-link")).to_be_visible()
+                expect(page.locator("body>.asit-topbar button[aria-label='Cerrar sesión']")).to_be_visible()
+                assert page.locator("body>.asit-topbar [data-theme],body>.asit-topbar .notice-menu,body>.asit-topbar a[href*='callmed.mx']").count()==0
+                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_visible()
+                expect(menu.locator(".module-menu-utilities a[aria-label='Abrir Callmed']")).to_have_attribute("href","https://admin.callmed.mx/Home.aspx")
+                expect(menu.locator(".notice-bell")).to_be_visible()
+                page.evaluate("document.querySelector('main').style.minHeight='2400px'")
+                page.evaluate("window.scrollTo(0,700)")
+                page.wait_for_function("window.scrollY > 500")
+                assert menu.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
+                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_in_viewport()
+                page.evaluate("window.scrollTo(0,0); document.querySelector('main').style.minHeight=''")
                 # Todos los atlas nuevos deben decodificar en Chromium y WebKit.
                 for asset, count in enumerate((21,26,39,22,33,3,17),1):
                     dimensions = page.evaluate("""async asset => {
@@ -314,6 +326,21 @@ with sync_playwright() as playwright:
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
         desktop.goto("https://desk.test/incidencias")
+        rail=desktop.locator(".module-menu")
+        desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
+        desktop.wait_for_function("window.scrollY > 500")
+        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
+        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
+        util=rail.locator(".module-menu-utilities")
+        assert util.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.closest('nav').getBoundingClientRect().bottom)<12")
+        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("button[data-theme]").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
+        expect(util.locator(".notice-bell")).to_be_in_viewport()
+        util.locator(".notice-bell").click()
+        expect(util.locator(".notice-dropdown")).to_be_visible()
+        assert util.locator(".notice-dropdown").evaluate("e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.top>=0}")
+        desktop.keyboard.press("Escape")
+        expect(util.locator(".notice-dropdown")).to_be_hidden()
+        desktop.evaluate("window.scrollTo(0,0);document.querySelector('main').style.minHeight=''")
         expect(desktop.locator("html")).to_have_attribute("data-theme","light")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         assert desktop.locator("#triage-controls").evaluate("e=>e.getBoundingClientRect().height")==0
