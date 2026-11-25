@@ -129,6 +129,16 @@ def ranking(rows):
 def dataset(db,uid,admin,env,now,notice):
     f,start,end=filters(env,now,notice)
     all_rows=records(db,uid,admin,now)
+    # Report filter choices are active configured staff, never administrators.
+    # Preserve historic attribution in unfiltered data; do not rewrite old closures.
+    staff_scope="" if admin else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
+        WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
+    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
+        AND u.role<>'Administrador'"""+staff_scope+" ORDER BY u.name,u.id",*(() if admin else (uid,uid)))
+    staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
+    eligible_staff={k for k,v in staff_options}
+    # Old bookmarked filters must not retain administrative or out-of-scope IDs.
+    f["responsable"]=[v for v in f["responsable"] if v in eligible_staff]
     scoped=selected(all_rows,f)
     current=cohort(scoped,start,end)
     span=(end-start).days+1
@@ -159,7 +169,7 @@ def dataset(db,uid,admin,env,now,notice):
     from iam_catalogs import priorities
     options=dict(clientes=client_options,
         areas=sla_catalog.area_names(db),prioridades=priorities(db),
-        responsables=sorted({(str(r["assignee"] or 0),r["assigned"]) for r in all_rows}|{(str(r["resolver"]),r["resolved_by"]) for r in all_rows if r["resolver"]},key=lambda x:x[1] or ""))
+        responsables=staff_options)
     detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
     return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
