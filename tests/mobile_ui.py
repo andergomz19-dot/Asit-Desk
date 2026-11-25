@@ -115,6 +115,10 @@ with sync_playwright() as playwright:
                 expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_visible()
                 expect(menu.locator(".module-menu-utilities a[aria-label='Abrir Callmed']")).to_have_attribute("href","https://admin.callmed.mx/Home.aspx")
                 expect(menu.locator(".notice-bell")).to_be_visible()
+                settings_link=menu.locator(".module-menu-utilities a[aria-label='Configuraciones']")
+                expect(settings_link).to_be_visible()
+                assert menu.locator(".module-menu-main a[aria-label='Configuraciones']").count()==0
+                assert menu.locator(".notice-bell").bounding_box()["x"]<settings_link.bounding_box()["x"]<menu.locator("button[data-theme]").bounding_box()["x"]
                 page.evaluate("document.querySelector('main').style.minHeight='2400px'")
                 page.evaluate("window.scrollTo(0,700)")
                 page.wait_for_function("window.scrollY > 500")
@@ -333,7 +337,7 @@ with sync_playwright() as playwright:
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
         util=rail.locator(".module-menu-utilities")
         assert util.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.closest('nav').getBoundingClientRect().bottom)<12")
-        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("button[data-theme]").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
+        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("button[data-theme]").bounding_box()["y"]>util.locator("a[aria-label='Configuraciones']").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
         expect(util.locator(".notice-bell")).to_be_in_viewport()
         util.locator(".notice-bell").click()
         expect(util.locator(".notice-dropdown")).to_be_visible()

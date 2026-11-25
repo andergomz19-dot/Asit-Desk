@@ -12,7 +12,7 @@ body>.asit-topbar form{margin:0;flex:none}
 .module-menu-main{flex:0 1 auto;min-height:0}
 .module-menu-utilities{flex:none}
 .layout>.module-menu .module-menu-main>a,.layout>.module-menu .module-menu-utilities>.toolbar-action,.layout>.module-menu .module-menu-utilities>.notice-menu>summary{display:grid;place-items:center;position:relative;width:52px;height:48px;min-width:44px;min-height:44px;margin:0;padding:4px;flex:none;border:0;border-radius:8px;box-shadow:none;background:transparent;color:#edf2ff;text-decoration:none;cursor:pointer}
-.layout>.module-menu .module-menu-main>a[aria-current]{background:#125baa;box-shadow:inset 3px 0 #4fe3d1}
+.layout>.module-menu .module-menu-main>a[aria-current],.layout>.module-menu .module-menu-utilities>a[aria-current]{background:#125baa;box-shadow:inset 3px 0 #4fe3d1}
 .layout>.module-menu .module-menu-main>a:hover,.layout>.module-menu .module-menu-utilities>.toolbar-action:hover,.layout>.module-menu .notice-menu>summary:hover{background:#243c60}
 .layout>.module-menu .module-menu-utilities .asit-art{width:36px;height:36px}
 .layout>.module-menu .module-menu-utilities>[hidden]{display:none!important}
