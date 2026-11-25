@@ -125,3 +125,12 @@ nav a img,.metrics img{background:#e9f7f9;border-radius:7px;padding:3px;width:1.
 
 .issue-project { display: inline-flex; align-items: center; gap: .45rem; }
 .issue-project img { width: 2.85rem; height: 2rem; object-fit: contain; background: transparent; }
+
+/* Administrative incident deletion: only rendered for Administrador. */
+.issue-delete-link{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:30px;min-height:30px;border:1px solid transparent;border-radius:6px;color:#ef4444;text-decoration:none}
+.issue-delete-link:hover,.issue-delete-link:focus-visible{border-color:#ef4444;background:#ef44441a}
+.issue-delete-link .asit-art{width:20px;height:20px}
+.issue-delete-text{padding:.3rem .55rem}
+.issue-delete-actions{display:flex;align-items:center;justify-content:flex-end;gap:.8rem;flex-wrap:wrap}
+.issue-delete-danger{background:#b91c1c!important;border-color:#b91c1c!important;color:#fff!important}
+.issue-delete-danger:hover{background:#991b1b!important}
