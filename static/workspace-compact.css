@@ -52,3 +52,33 @@ body>.floating-chat .chat-bubble .asit-hex{--hex-size:50px}
  body>.floating-chat .chat-bubble{width:58px;height:58px}
  body>.floating-chat .chat-bubble .asit-hex{--hex-size:46px}
 }
+
+/* Directorio de proyectos: solo identidad visual, sin datos operativos. */
+.layout main.workspace-compact:has(.project-directory-compact) h1{font-size:clamp(1.6rem,2.5vw,2.35rem);margin:0 0 10px}
+.layout main.workspace-compact .project-directory-compact{padding:12px;margin:0 0 8px;box-shadow:none}
+.project-directory-compact h2{font-size:1rem;margin:0 0 10px}
+.project-directory-compact .projects-directory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,158px),1fr));gap:8px}
+.project-directory-compact .project-card-item{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:5px;min-height:112px;padding:8px;border-radius:12px;box-shadow:none}
+.project-directory-compact .project-card-item::after{content:none}
+.project-directory-compact .project-card-top{display:flex;justify-content:center;align-items:center;width:100%;min-height:62px}
+.project-directory-compact .project-card-top .asit-hex{--hex-size:62px}
+.project-directory-compact .project-card-top .asit-art:not(.asit-hex){--art-size:58px}
+.project-directory-compact .project-card-item strong{font-size:.88rem;line-height:1.2;font-weight:700;overflow-wrap:anywhere}
+.project-directory-compact .project-card-item:is(:hover,:focus-visible){transform:none}
+.project-directory-compact .project-card-item:is(:hover,:focus-visible) .asit-art{transform:translateY(-3px) scale(1.07)}
+.layout main.workspace-compact .project-management{padding:8px 12px;margin:0;box-shadow:none}
+.project-management>summary{cursor:pointer;font-weight:650;font-size:.85rem}
+.project-management[open]>.cols{margin-top:12px}
+@media(min-width:900px){
+ .project-directory-compact .projects-directory-grid{grid-template-columns:repeat(auto-fill,minmax(156px,1fr))}
+}
+@media(max-width:600px){
+ .layout main.workspace-compact .project-directory-compact{padding:7px}
+ .project-directory-compact .projects-directory-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,96px),1fr));gap:6px}
+ .project-directory-compact .project-card-item{min-height:92px;padding:6px 3px;gap:4px}
+ .project-directory-compact .project-card-top{min-height:48px}
+ .project-directory-compact .project-card-top .asit-hex{--hex-size:48px}
+ .project-directory-compact .project-card-top .asit-art:not(.asit-hex){--art-size:44px}
+ .project-directory-compact .project-card-item strong{font-size:.73rem}
+}
+@media(prefers-reduced-motion:reduce){.project-directory-compact .project-card-item .asit-art{transition:none}.project-directory-compact .project-card-item:is(:hover,:focus-visible) .asit-art{transform:none}}

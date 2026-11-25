@@ -27,8 +27,13 @@ def serve(route):
     path = urlsplit(route.request.url).path
     if path in ("/", "/proyectos"):
         template = "panel.html" if path == "/" else "proyectos.html"
-        html = templates.get_template(template).render(path=path, **context)
+        data=dict(context)
+        if path=="/proyectos" and urlsplit(route.request.url).query=="all=1":
+            data["projects"]=context["projects"]+[dict(id=i,name="Cliente de prueba "+str(i),client_key="pemex",responsible="Ana Prueba",description="Soporte") for i in range(8,19)]
+        html = templates.get_template(template).render(path=path, **data)
         route.fulfill(body=html, content_type="text/html")
+    elif path == "/proyectos/7":
+        route.fulfill(body=templates.get_template("proyecto.html").render(path=path,project=context["projects"][0],csrf="test",**context),content_type="text/html")
     elif path == "/menu-lateral":
         options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("programador","Programador","calendar-days"),("reportes","Reportes","bi"),("soluciones","Soluciones","academy")]]
         route.fulfill(body=templates.get_template("menu_lateral.html").render(path=path,menu_options=options,selected_menu=[o["key"] for o in options],csrf="test",**context),content_type="text/html")
@@ -172,6 +177,9 @@ with sync_playwright() as playwright:
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
                 expect(page.locator(".project-card-item .asit-hex-pemex")).to_be_visible()
+                expect(page.locator(".project-card-item")).to_have_text("Proyecto de prueba")
+                assert page.locator(".project-card-item p,.project-card-item small,.project-code-badge").count()==0
+                assert not page.locator(".project-management").evaluate("e=>e.open")
                 assert page.locator(".project-card-item .asit-hex-pemex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-art-1.webp')")
                 settings=page.get_by_role("navigation",name="Secciones de Configuraciones")
                 expect(settings).to_be_visible()
@@ -371,6 +379,13 @@ with sync_playwright() as playwright:
         browser=getattr(playwright,engine).launch()
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
+        desktop.goto("https://desk.test/proyectos?all=1")
+        expect(desktop.locator(".project-card-item")).to_have_count(12)
+        assert desktop.locator(".project-card-item").evaluate_all("els=>els.every(e=>e.getBoundingClientRect().bottom<=innerHeight&&e.getBoundingClientRect().right<=innerWidth)")
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        desktop.locator(".project-card-item").first.click()
+        expect(desktop.locator(".project-detail-info")).to_contain_text("Ana Prueba")
+        expect(desktop.locator(".project-detail-info")).to_contain_text("Soporte")
         desktop.goto("https://desk.test/incidencias")
         rail=desktop.locator(".module-menu")
         desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
