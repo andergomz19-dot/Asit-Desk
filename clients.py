@@ -20,14 +20,17 @@ def project_client(name):
     return matches[0] if len(matches) == 1 else None
 
 PREFIX = {"pemex":"PEX", "cnbv":"CNB", "nafin":"NAF", "bancomext":"BCX",
-          "banrural":"BRU", "bienestar":"BIE", "lyf":"LYF", "general":"GEN"}
+          "banrural":"BRU", "bienestar":"BIE", "lyf":"LYF"}
 
 def assign_folio(db, issue, client):
-    prefix = PREFIX.get(client, "GEN")
+    # Soporte sin cliente tiene una serie propia; no reutiliza el contador GEN histórico.
+    prefix = PREFIX.get(client)
+    counter = prefix or "INCSOP"
     row = db.one("""INSERT INTO folio_counters(prefix,last_number) VALUES(?,1)
         ON CONFLICT(prefix) DO UPDATE SET last_number=folio_counters.last_number+1
-        RETURNING last_number""", prefix)
-    folio = f"#{prefix}INS-{row['last_number']:05d}"
+        RETURNING last_number""", counter)
+    label = prefix + "INS" if prefix else "INCSOP"
+    folio = f"#{label}-{row['last_number']:05d}"
     db.run("INSERT INTO issue_folios(issue,folio) VALUES(?,?)", issue, folio)
     return folio
 
