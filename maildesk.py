@@ -69,7 +69,7 @@ def classify_mail(db,subject,body,intake):
     people=[u["id"] for u in db.rows("""SELECT u.id FROM users u
         JOIN iam_departments d ON d.id=u.department_id
         WHERE u.active=1 AND u.password<>'disabled' AND d.active=1 AND d.name=?
-        AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.project=?))""",area,project)
+        AND u.role<>'Administrador' AND EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.project=?)""",area,project)
         if u["id"] in row["people"]]
     return client,project,row,area,people[0] if len(people)==1 else None
 
