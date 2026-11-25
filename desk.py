@@ -1125,10 +1125,12 @@ def portal(db, env, append_header):
             if path=="/reportes/excel":
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
-            users=db.rows("SELECT id,name FROM users ORDER BY name") if permissions["audit"] else []
+            users=db.rows("SELECT id,name FROM users WHERE role<>\'Administrador\' AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
             selected=query.get("usuario","") if permissions["audit"] else str(uid)
             if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):
                 raise Notice("Selecciona un usuario válido.")
+            if permissions["audit"] and selected and int(selected) not in {u["id"] for u in users}:
+                selected=""
             offset=int(query["desde"]) if re.fullmatch(r"[0-9]{1,8}",query.get("desde","")) else 0
             activity=db.rows("""SELECT u.name,a.stamp,a.route,a.action FROM (
                 SELECT id,uid,stamp,route,action FROM activity
