@@ -67,6 +67,7 @@ def grant(db, session, iid):
               DO UPDATE SET issue=excluded.issue""",session,iid)
 
 def create(db, name, title, impact, session, now, pid=None):
+    from issue_lifecycle import create as create_issue
     db.run("""INSERT INTO users(rfc,name,department,role,password,first_login)
         VALUES('ASIT:PUBLICO','Portal público','Soporte','Usuario','disabled',1) ON CONFLICT(rfc) DO NOTHING""")
     uid = db.one("SELECT id FROM users WHERE rfc='ASIT:PUBLICO'")["id"]
@@ -74,8 +75,7 @@ def create(db, name, title, impact, session, now, pid=None):
     if pid is None:
         project = "Mesa de ayuda pública"
         pid = intake_project(db,"public",project,"Solicitudes del formulario público",owner)
-    iid = db.one("""INSERT INTO issues(project,title,impact,priority,state,reporter,updated)
-                    VALUES(?,?,?,?,'Nueva',?,?) RETURNING id""",pid,title,impact,default_priority(db),uid,now)["id"]
+    iid = create_issue(db,pid,title,impact,default_priority(db),"Nueva",uid,None,now)
     code = secrets.token_urlsafe(24)
     db.run("INSERT INTO public_reports VALUES(?,?,?)",iid,hashlib.sha256(code.encode()).hexdigest(),name)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Solicitud pública registrada.",now)

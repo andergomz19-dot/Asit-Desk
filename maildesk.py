@@ -114,8 +114,8 @@ def receive(db, message):
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
         client,project,classification,area,assignee=classify_mail(db,subject,body,pid) if not automatic else (project_client(subject),pid,None,None,None)
         priority=default_priority(db)
-        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,'Nueva',?,?,?) RETURNING id",
-                     project, subject[:200], body, priority, uid, assignee, now)["id"]
+        from issue_lifecycle import create as create_issue
+        iid = create_issue(db,project,subject[:200],body,priority,"Nueva",uid,assignee,now)
         if classification:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],"Nueva",uid,now,ValueError)
