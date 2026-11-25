@@ -1,3 +1,4 @@
-<nav class="home-tabs" aria-label="Secciones de Inicio" data-home-tabs>
-{% for key,label in [('panel','Panel de información'),('programador','Programador'),('disponibilidad','Disponibilidad de usuarios'),('tareas','Tareas'),('recordatorios','Recordatorios'),('anuncios','Anuncios')] %}<button type="button" role="tab" data-tab-target="{{key}}" aria-controls="home-{{key}}">{{label}}</button>{% endfor %}
+{% from "ui-icon.html" import art %}
+<nav class="home-tabs icon-submenu" aria-label="Secciones de Inicio" data-home-tabs>
+{% for key,label,icon in [('panel','Panel de información','layout-dashboard'),('programador','Programador','calendar-days'),('disponibilidad','Disponibilidad de usuarios','users'),('tareas','Tareas','clipboard-list'),('recordatorios','Recordatorios','alarm-clock'),('anuncios','Anuncios','megaphone')] %}<button type="button" role="tab" data-tab-target="{{key}}" aria-controls="home-{{key}}" title="{{label}}" aria-label="{{label}}" data-asit-action="{{icon}}">{{art(icon)}}</button>{% endfor %}
 </nav>

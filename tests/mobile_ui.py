@@ -29,6 +29,9 @@ def serve(route):
         template = "panel.html" if path == "/" else "proyectos.html"
         html = templates.get_template(template).render(path=path, **context)
         route.fulfill(body=html, content_type="text/html")
+    elif path == "/menu-lateral":
+        options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("programador","Programador","calendar-days"),("reportes","Reportes","bi"),("soluciones","Soluciones","academy")]]
+        route.fulfill(body=templates.get_template("menu_lateral.html").render(path=path,menu_options=options,selected_menu=[o["key"] for o in options],csrf="test",**context),content_type="text/html")
     elif path == "/incidencias/nueva":
         directory=dict(areas=["Sistemas","Redes Farmacia"],users={"Sistemas":[dict(id="1",name="Ana Prueba",project="7",presence="offline"),dict(id="2",name="Otro proyecto",project="8",presence="online")]},labels=dict(offline="Desconectado",online="En línea"))
         route.fulfill(body=templates.get_template("nueva.html").render(path=path,selected_client="pemex",project_client=lambda x:None,assignment_directory=directory,assignment_kinds=[dict(code="prueba",name="Guía",subarea="",project=7,areas=["Sistemas"],duration=2,unit="horas")],csrf="test",**context),content_type="text/html")
@@ -111,6 +114,9 @@ with sync_playwright() as playwright:
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
                 menu = entry.locator("xpath=ancestor::nav")
                 assert not menu.locator(".module-menu-main").inner_text().strip()
+                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Mis solicitudes","Programador","Reportes","Soluciones"]
+                expect(page.locator("[data-home-tabs]")).to_have_class("home-tabs icon-submenu")
+                assert not page.locator("[data-home-tabs]").inner_text().strip()
                 expect(page.locator("body>.asit-topbar .profile-link")).to_be_visible()
                 expect(page.locator("body>.asit-topbar button[aria-label='Cerrar sesión']")).to_be_visible()
                 assert page.locator("body>.asit-topbar [data-theme],body>.asit-topbar .notice-menu,body>.asit-topbar a[href*='callmed.mx']").count()==0
@@ -151,6 +157,17 @@ with sync_playwright() as playwright:
                 page.get_by_role("tab", name="Programador").tap()
                 assert "tab=programador" in page.url
                 assert page.locator(".calendar-day").count() >= 28
+                expect(page.locator("#schedule-filters")).to_be_hidden()
+                page.locator("[data-workspace-filter-open='schedule-filters']").tap()
+                expect(page.locator("#schedule-filters")).to_be_visible()
+                page.locator("[data-calendar-state]").select_option("Nueva")
+                page.locator("#schedule-filters [data-workspace-filter-apply]").tap()
+                expect(page.locator("#schedule-filters")).to_be_hidden()
+                expect(page.locator("[data-workspace-filter-open='schedule-filters'] b")).to_have_text("1")
+                page.locator("[data-workspace-filter-open='schedule-filters']").tap()
+                page.locator("[data-calendar-state]").select_option("Cerrada")
+                page.locator("#schedule-filters [data-workspace-filter-cancel]").last.tap()
+                expect(page.locator("[data-calendar-state]")).to_have_value("Nueva")
                 page.get_by_role("tab", name="Panel de información").tap()
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
@@ -161,6 +178,8 @@ with sync_playwright() as playwright:
                 expect(settings.get_by_role("link",name="Proyectos / clientes")).to_have_attribute("aria-current","page")
                 expect(settings.get_by_role("link",name="Usuarios y equipos")).to_have_attribute("href","/usuarios")
                 assert settings.locator("img,svg").count()==0
+                assert not settings.inner_text().strip()
+                expect(settings.get_by_role("link",name="Personalizar menú lateral")).to_have_attribute("href","/menu-lateral")
                 expect(page.get_by_role("navigation",name="Navegación principal").get_by_role("link",name="Configuraciones")).to_be_visible()
             for theme in ("dark", "light"):
                 if page.locator("html").get_attribute("data-theme") != theme:
@@ -177,6 +196,7 @@ with sync_playwright() as playwright:
         page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
         page.route("**/*", serve)
         page.goto("https://desk.test/proyectos")
+        assert page.locator(".chat-bubble").bounding_box()["width"]>=58
         page.locator(".chat-bubble").tap()
         widget = page.locator(".asit-chat-widget")
         search = widget.locator("input[type=search]")
@@ -219,6 +239,11 @@ with sync_playwright() as playwright:
         browser=getattr(playwright,engine).launch()
         page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
         page.route("**/*",serve)
+        page.goto("https://desk.test/menu-lateral")
+        page.locator("[data-menu-option='solicitudes'] [data-menu-up]").tap()
+        page.locator("[data-menu-option='reportes'] input").uncheck()
+        import json
+        assert json.loads(page.locator("[name=menu_order]").input_value())==["solicitudes","inicio","programador","soluciones"]
         page.goto("https://desk.test/incidencias")
         expect(page.locator("#open-filters .asit-art-filter")).to_be_visible()
         assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"

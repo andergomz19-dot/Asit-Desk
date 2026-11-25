@@ -15,13 +15,13 @@
     if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) {
       hide(); return;
     }
-    const horizontal = matchMedia('(max-width:900px)').matches;
+    const horizontal = anchor.closest('.icon-submenu') || matchMedia('(max-width:900px)').matches;
     const left = horizontal ? rect.left : rect.right + 8;
     const top = horizontal ? rect.bottom + 6 : rect.top;
     tip.style.left = Math.max(4, Math.min(left, innerWidth - tip.offsetWidth - 4)) + 'px';
     tip.style.top = Math.max(4, Math.min(top, innerHeight - tip.offsetHeight - 4)) + 'px';
   }
-  for (const link of menu.querySelectorAll('[title][aria-label]')) {
+  for (const link of document.querySelectorAll('.module-menu [title][aria-label],.icon-submenu [title][aria-label]')) {
     function show() {
       anchor = link;
       tip.textContent = link.getAttribute('aria-label');

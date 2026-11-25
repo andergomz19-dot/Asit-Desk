@@ -36,6 +36,15 @@ def main():
             return json.loads(raw) if path.startswith("/api/admin/") else (raw,result[0][1])
         api="/api/admin/usuarios"
         assert b"Directorio de usuarios" in call("/usuarios")[0]
+        assert b"Personalizar men" in call("/menu-lateral")[0]
+        call("/menu-lateral","POST",{"menu_order":json.dumps(["programador","inicio","solicitudes"])},form=True,expected=303)
+        raw=call("/")[0]
+        assert raw.index(b'data-menu-key="programador"')<raw.index(b'data-menu-key="inicio"')<raw.index(b'data-menu-key="solicitudes"')
+        assert b'data-menu-key="reportes"' not in raw
+        call("/menu-lateral","POST",{"menu_order":json.dumps(["reportes","reportes"])},form=True,expected=400)
+        call("/menu-lateral","POST",{"menu_order":"[]"},form=True,csrf="wrong",expected=403)
+        call("/menu-lateral","POST",{"action":"reset"},form=True,expected=303)
+        assert b'data-menu-key="reportes"' in call("/")[0]
         data=call(api)
         assert data["users"] and all("password" not in u for u in data["users"])
         payload=dict(nombre_completo="Prueba Agente",rfc="TEST000101ABC",email="test@example.invalid",rol="Agente",
