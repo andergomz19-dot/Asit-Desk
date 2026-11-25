@@ -47,3 +47,10 @@ body>.asit-topbar form{margin:0;flex:none}
  .module-menu-utilities{gap:0;padding-top:2px;max-height:55%;overflow-y:auto}
  .layout>.module-menu .module-menu-utilities>.toolbar-action,.layout>.module-menu .module-menu-utilities>.notice-menu>summary{height:40px;min-height:40px}
 }
+
+/* Keep the floating chat actionable above the sticky navigation. Its panel fits
+   below the mobile menu on normal screens; very short screens may overlay it. */
+body>.floating-chat{z-index:60}
+@media(max-width:900px){
+ body>.floating-chat>.asit-chat-widget{height:min(580px,max(220px,calc(100dvh - var(--asit-top-height) - var(--asit-mobile-nav-height) - 24px)));max-height:calc(100dvh - 24px)}
+}
