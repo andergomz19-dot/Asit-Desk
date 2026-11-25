@@ -4,8 +4,8 @@
 {% if user %}<div class="layout">{% include "partials/_sidebar.html" %}<main {% if path == '/' or (path|default('')).split('/')[1] in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad','menu-lateral','manuales'] %}class="workspace-compact"{% endif %}>{% include "partials/_settings_tabs.html" %}{% endif %}
 {% block content %}{% endblock %}{% if user %}</main></div>{% endif %}
 {% if portal_widgets and permissions.slack %}<aside class="floating-chat" aria-label="Chat interno">
-<section class="card asit-chat-widget" data-floating-panel hidden><header class="asit-chat-header"><div class="asit-chat-header-title">{{icon3d('chat_en_vivo')}}<strong>Chat interno</strong><span class="chat-online-pill" title="Sesión activa">En línea</span></div><button class="chat-icon-btn" type="button" data-floating-toggle aria-label="Minimizar chat">{{icon3d('cerrar')}}</button></header><div class="asit-chat-body" data-floating-body></div></section>
-<button type="button" class="primary chat-bubble" data-floating-toggle aria-expanded="false" aria-label="Abrir chat interno">{{hex('ayuda')}}</button></aside>{% endif %}</body></html>
+<section class="card asit-chat-widget" data-floating-panel hidden><header class="asit-chat-header"><div class="asit-chat-header-title">{{icon3d('chat_en_vivo')}}<strong>Chat interno</strong><span class="chat-presence-dot chat-session-dot is-online" role="img" aria-label="Sesión activa" title="Sesión activa"></span></div><button class="chat-icon-btn" type="button" data-floating-toggle aria-label="Minimizar chat" data-chat-tip="Minimizar chat">{{icon3d('cerrar')}}</button></header><div class="asit-chat-body" data-floating-body></div></section>
+<button type="button" class="primary chat-bubble" data-floating-toggle aria-expanded="false" aria-label="Abrir chat interno" data-chat-tip="Abrir chat interno">{{hex('ayuda')}}</button></aside>{% endif %}</body></html>
 
 
 
