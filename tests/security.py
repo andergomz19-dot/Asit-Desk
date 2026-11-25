@@ -40,6 +40,16 @@ def main():
         assert "HttpOnly" in headers["Set-Cookie"] and "Secure" in headers["Set-Cookie"] and "SameSite=Lax" in headers["Set-Cookie"]
         assert headers["Strict-Transport-Security"]=="max-age=31536000"
         assert "object-src 'none'" in headers["Content-Security-Policy"]
+        # Production default: even an administrator logs in with password only.
+        assert not sec.mfa_required(db,db.one("SELECT * FROM users WHERE id=1"))
+        req("/login",dict(rfc="DEMO000101AAA",password="SoloPrueba12345"),status=303)
+        assert db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"]==1
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==0
+        req("/api/admin/usuarios")
+        req("/salir",{},status=303)
+        sec.set_mfa_policy(db,1,"enabled","Administrador")
+        db.conn.commit()
+        req("/login")
         req("/login",dict(rfc="DEMO000101AAA",password="SoloPrueba12345"),status=303)
         assert db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"] is None
         req("/api/admin/usuarios",status=401)
@@ -110,7 +120,7 @@ def main():
         # Per-account policy requires administrator reauthentication and revokes sessions.
         admin_data=dict(nombre_completo="Administración",rfc="DEMO000101AAA",email="",rol="Administrador",departamento_id=None,proyectos_ids=[],permisos={},estatus_cuenta="activo",mfa_policy="disabled")
         req("/api/admin/usuarios/1",admin_data,api=True,method="PUT",status=403)
-        assert sec.mfa_policy(db,1)=="role"
+        assert sec.mfa_policy(db,1)=="enabled"
         admin_data.update(mfa_admin_password="Una frase única y muy larga",mfa_admin_code=new_codes[0].decode())
         raw,_=req("/api/admin/usuarios/1",admin_data,api=True,method="PUT")
         assert json.loads(raw)["relogin"] and sec.mfa_policy(db,1)=="disabled"
@@ -166,5 +176,5 @@ def main():
         assert db.one("SELECT id FROM security_events WHERE kind='acceso_denegado'")
         assert not db.one("SELECT id FROM security_events WHERE source='203.0.113.99'")
         db.conn.close()
-        print("Security: mandatory MFA, encrypted enrollment, replay, recovery, idle, CSRF, password policy, rate limit, audit and headers verified")
+        print("Security: optional per-account MFA, encrypted enrollment, replay, recovery, idle, CSRF, password policy, rate limit, audit and headers verified")
 if __name__=="__main__":main()
