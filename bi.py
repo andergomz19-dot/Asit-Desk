@@ -1,5 +1,6 @@
 """BI sobre el alcance de proyectos autorizado; sin cifras simuladas."""
 import io
+import json
 import re
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta
@@ -14,7 +15,7 @@ import sla_catalog
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
-METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
+METRICS={"total":"Solicitudes finalizadas","closed":"Cerradas","resolution":"Porcentaje cerradas","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Sin SLA evaluable"}
 
 def day(ts):
     return datetime.fromtimestamp(ts,TZ).date() if ts is not None else None
@@ -23,7 +24,7 @@ def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
     keys=("date_from","date_to","cliente","area","responsable","prioridad","estado","sla","drill_date","drill_type")
     result={k:query.get(k,[""])[-1] for k in keys}
-    if any(len(x)>200 for x in result.values()):
+    if any(len(x)>4000 for x in result.values()):
         raise notice("Filtro demasiado largo.")
     today=day(now)
     try:
@@ -44,12 +45,12 @@ def records(db,uid,admin,now):
     scope="" if admin else " WHERE i.project IN (SELECT project FROM members WHERE uid=?)"
     args=() if admin else (uid,)
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,p.name AS project_name,
-        COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
-        u.name AS assigned,u.department AS assigned_area,r.uid AS resolver,v.name AS resolved_by,v.department AS resolver_area,
+        cl.client AS client_key,f.folio,cl.area_name AS area,cl.stamp AS closure_stamp,
+        u.name AS assigned,u.department AS assigned_area,cl.resolver AS resolver,cl.resolver_name AS resolved_by,cl.area_name AS resolver_area,
         s.area_assigned_at,s.sla_due_at,s.sla_completed_at,s.yellow_percent,s.resolved_at,s.kind,
         e.created
         FROM issues i JOIN projects p ON p.id=i.project
-        LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
+        JOIN issue_closure cl ON cl.issue=i.id
         LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
         LEFT JOIN users u ON u.id=i.assignee LEFT JOIN resolutions r ON r.issue=i.id LEFT JOIN users v ON v.id=r.uid
         LEFT JOIN issue_sla s ON s.issue=i.id
@@ -67,12 +68,15 @@ def records(db,uid,admin,now):
     out=[]
     for r in rows:
         t=dict(r);terminal=t["state"] in TERMINAL
-        key=t["client_key"] or project_client(t["project_name"])
-        t["client"]=CLIENTS.get(key,t["project_name"])
-        t["client_group"]="c:"+key if key in CLIENTS else "p:"+str(t["project"])
+        key=t["client_key"]
+        if not terminal or key not in CLIENTS:
+            continue
+        t["client"]=CLIENTS[key]
+        t["client_group"]="c:"+key
         t["area"]=t["area"] or "Sin área"
         t["assigned"]=t["assigned"] or "Sin asignar"
-        t["resolved"]=t["resolved_at"] or history.get(t["id"]) if terminal else None
+        t["resolved"]=t["resolved_at"] or history.get(t["id"]) or t["closure_stamp"]
+        t["assigned"]=t["resolved_by"] or "Sin asignar"
         clock=dict(t)
         if not t["sla_completed_at"] and terminal:
             clock["sla_due_at"]=None
@@ -83,17 +87,29 @@ def records(db,uid,admin,now):
         out.append(t)
     return out
 
+def values(value):
+    if not value:
+        return []
+    if value.startswith("["):
+        try:
+            parsed=json.loads(value)
+            if isinstance(parsed,list) and all(isinstance(v,str) and len(v)<=200 for v in parsed):
+                return parsed
+        except ValueError:
+            pass
+    return [value]
+
 def selected(rows,f):
     return [r for r in rows if
-        (not f["cliente"] or f["cliente"] in (str(r["project"]),"p:"+str(r["project"]),r["client_group"])) and
-        (not f["area"] or f["area"]==r["area"]) and
-        (not f["responsable"] or f["responsable"]==str(r["assignee"] or 0) or (r["resolver"] is not None and f["responsable"]==str(r["resolver"]))) and
-        (not f["prioridad"] or f["prioridad"]==r["priority"]) and
+        (not f["cliente"] or r["client_group"] in values(f["cliente"])) and
+        (not f["area"] or r["area"] in values(f["area"])) and
+        (not f["responsable"] or str(r["resolver"] or 0) in values(f["responsable"])) and
+        (not f["prioridad"] or r["priority"] in values(f["prioridad"])) and
         (not f["estado"] or f["estado"]==r["state"]) and
         (not f["sla"] or f["sla"]==r["tone"])]
 
 def cohort(rows,start,end):
-    return [r for r in rows if r["created"] is not None and start<=day(r["created"])<=end]
+    return [r for r in rows if r["closure_stamp"] is not None and start<=day(r["closure_stamp"])<=end]
 
 def avg(values):
     return round(sum(values)/len(values),2) if values else None
@@ -102,12 +118,12 @@ def pct(n,d):
     return round(n*100/d,1) if d else None
 
 def metrics(rows):
-    active=[r for r in rows if r["state"] not in TERMINAL]
+    closed=sum(r["state"]=="Cerrada" for r in rows)
     measured=[r for r in rows if r["tone"]!="neutral"]
-    return dict(total=len(rows),open=len(active),resolution=pct(len(rows)-len(active),len(rows)),
+    return dict(total=len(rows),closed=closed,resolution=pct(closed,len(rows)),
         sla=pct(sum(r["tone"]=="green" for r in measured),len(measured)),
         mttr=avg([r["mttr"] for r in rows if r["mttr"] is not None]),
-        risk=sum(r["priority"]=="Crítica" or not r["assignee"] for r in active))
+        risk=len(rows)-len(measured))
 
 def ranking(rows):
     people={}
@@ -145,19 +161,23 @@ def dataset(db,uid,admin,env,now,notice):
     created=Counter(day(r["created"]) for r in trend_rows if r["created"] is not None)
     resolved=Counter(day(r["resolved"]) for r in trend_rows if r["resolved"] is not None)
     projects=Counter((r["client_group"],r["client"]) for r in current)
+    configured=[("c:"+key,name) for key,name in CLIENTS.items()]
+    if not admin:
+        visible={r["client_group"] for r in all_rows}
+        for p in db.rows("SELECT p.name,pc.client FROM projects p JOIN members m ON m.project=p.id LEFT JOIN project_clients pc ON pc.project=p.id WHERE m.uid=?",uid):
+            key=p["client"] or project_client(p["name"])
+            if key in CLIENTS:visible.add("c:"+key)
+        configured=[p for p in configured if p[0] in visible]
     areas=sorted({r["area"] for r in current})
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
-    project_scope="" if admin else " WHERE id IN (SELECT project FROM members WHERE uid=?)"
-    project_options={("p:"+str(r["id"]),r["name"]+" · Proyecto") for r in db.rows("SELECT id,name FROM projects"+project_scope,*(() if admin else (uid,)))}
-    client_options={(r["client_group"],r["client"]) for r in all_rows if r["client_group"].startswith("c:")}
-    options=dict(clientes=sorted(project_options|client_options,key=lambda x:x[1]),
+    options=dict(clientes=sorted(configured,key=lambda x:x[1]),
         areas=sorted({r["area"] for r in all_rows}),prioridades=sorted({r["priority"] for r in all_rows}),
         responsables=sorted({(str(r["assignee"] or 0),r["assigned"]) for r in all_rows}|{(str(r["resolver"]),r["resolved_by"]) for r in all_rows if r["resolver"]},key=lambda x:x[1] or ""))
     detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
     return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
-            clients=dict(labels=[p[1] for p,n in projects.most_common()],ids=[str(p[0]) for p,n in projects.most_common()],values=[n for p,n in projects.most_common()]),
+            clients=dict(labels=[p[1] for p in configured],ids=[p[0] for p in configured],values=[projects[p] for p in configured]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
         ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in current),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current))
 
