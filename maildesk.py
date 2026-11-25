@@ -1,6 +1,8 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
 from clients import assign_folio, intake_project, project_client
-from iam_catalogs import default_priority
+from iam_catalogs import default_priority, effective, priorities
+import sla_catalog
+import unicodedata
 from outlook import MAILBOX, token as delegated_token
 import hashlib
 import base64
@@ -34,6 +36,51 @@ def ensure_chat_link(db,iid,address):
         origin=os.getenv("ASIT_PUBLIC_ORIGIN","https://asit-desk-production.up.railway.app").rstrip("/")
         return origin+"/consultar#"+code
     return None
+
+def normalized_text(value):
+    plain=unicodedata.normalize("NFKD",str(value).casefold()).encode("ascii","ignore").decode()
+    return " ".join(re.findall(r"[a-z0-9]+",plain))
+
+def classify_incoming(db, subject, body, address):
+    client=project_client(" ".join((subject,body,address)))
+    if not client:
+        return None
+    projects=[p for p in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
+        LEFT JOIN project_clients pc ON pc.project=p.id
+        WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)
+        AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)""")
+        if (p["client"] or project_client(p["name"]))==client]
+    if len(projects)!=1:
+        return None
+    pid=projects[0]["id"]
+    title=" "+normalized_text(subject)+" "
+    full=title+normalized_text(body)+" "
+    candidates=[]
+    active={p["id"]:p["name"] for p in db.rows("SELECT id,name FROM iam_departments WHERE active=1 AND deleted=0")}
+    valid_priorities=priorities(db)
+    for row in sla_catalog.all_records(db):
+        area=active.get(row["area_id"])
+        if not area or row["archived"] or row["project"] not in (None,pid):
+            continue
+        phrase=normalized_text(row["name"])
+        if len(phrase.split())<2 or len(phrase)<10:
+            continue
+        needle=" "+phrase+" "
+        score=3 if needle in title else 2 if needle in full else 0
+        if score and row["priority"] in valid_priorities and any(r["code"]==row["code"] for r in sla_catalog.available(db,pid,area)):
+            candidates.append((score,row,area))
+    if not candidates:
+        return None
+    best=max(c[0] for c in candidates)
+    winners=[c for c in candidates if c[0]==best]
+    if len(winners)!=1:
+        return None
+    _,row,area=winners[0]
+    staff=[u["id"] for u in db.rows("""SELECT u.id,u.role FROM users u JOIN members m ON m.uid=u.id
+        JOIN iam_departments d ON d.id=u.department_id WHERE m.project=? AND d.id=? AND d.active=1 AND d.deleted=0
+        AND u.active=1 AND u.password<>'disabled' AND u.role<>'Administrador'""",pid,row["area_id"])
+        if effective(db,u["id"],u["role"]).get("manage")]
+    return dict(client=client,project=pid,area=area,kind=row["code"],priority=row["priority"],assignee=staff[0] if len(staff)==1 else None)
 
 def receive(db, message):
     if "@removed" in message:
@@ -73,12 +120,20 @@ def receive(db, message):
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
-        pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
-        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,?,'Nueva',?,?) RETURNING id",
-                     pid, subject[:200], body, default_priority(db), uid, now)["id"]
+        decision=classify_incoming(db,subject,body,address) if not automatic else None
+        pid = decision["project"] if decision else intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
+        priority=decision["priority"] if decision else default_priority(db)
+        iid = db.one("INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,'Nueva',?,?,?) RETURNING id",
+                     pid, subject[:200], body, priority, uid, decision["assignee"] if decision else None, now)["id"]
+        if decision:
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,decision["kind"],decision["area"])
+            sla_catalog.update(db,dict(id=iid,project=pid,state="Nueva",area="",kind="",priority=priority),decision["area"],decision["kind"],"Nueva",uid,now,ValueError)
+        reason="Clasificación automática por coincidencia de catálogo." if decision else "Correo pendiente de clasificación administrativa; sin coincidencia inequívoca."
+        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,reason,now)
+        db.run("INSERT INTO internal_events VALUES(?)",event["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
-        client = project_client(subject)
+        client = decision["client"] if decision else project_client(" ".join((subject,body,address)))
         folio = assign_folio(db,iid,client)
         if client:
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
