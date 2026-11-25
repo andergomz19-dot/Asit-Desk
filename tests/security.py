@@ -46,6 +46,7 @@ def main():
         assert db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"]==1
         assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==0
         req("/api/admin/usuarios")
+        req("/seguridad")  # Load the newly issued session CSRF token.
         req("/salir",{},status=303)
         sec.set_mfa_policy(db,1,"enabled","Administrador")
         db.conn.commit()
