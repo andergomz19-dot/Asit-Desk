@@ -73,7 +73,7 @@ function projects(selected){
  globalAccess();
 }
 function mfaControls(){
- const p=form.elements.mfa_policy.value, active=p==='enabled'||(p==='role'&&form.elements.rol.value==='Administrador');
+ const p=form.elements.mfa_policy.value, active=p==='enabled';
  const visible=mode!=='clients', changed=visible&&p!==(target?.mfa_policy||'role'), actor=byId(state.actor);
  $('#iam-mfa').hidden=!visible;form.elements.mfa_policy.disabled=!visible;
  $('#iam-mfa-status').textContent=active?(target?.mfa_enrolled?'Autenticador registrado':'Se configurará al iniciar sesión'):'Solo contraseña';
