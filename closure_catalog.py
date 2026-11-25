@@ -55,6 +55,34 @@ def existing(db,iid):
 def needs(old,new):
     return new in TERMINAL and old != new
 
+def prepare_resolution(db,issue,form,body,uid,notice):
+    """Reuse current routing. Incomplete tickets can supply missing closure fields."""
+    data=directory(db,uid)
+    result=dict(form)
+    client=issue["client_key"] or ""
+    if client not in data["clients"]:
+        client=form.get("closure_client","")
+    if client not in data["clients"]:
+        raise notice("Selecciona el cliente de la resolución.")
+    assigned=str(issue["assignee"] or "")
+    people={str(p["id"]) for p in data["people"]}
+    resolver=assigned if assigned in people else form.get("closure_resolver","")
+    if resolver not in people:
+        raise notice("Selecciona la persona que resolvió.")
+    normalized=sla_catalog.normalized_area(issue["area"])
+    area=next((a for a in data["areas"] if sla_catalog.normalized_area(a["name"])==normalized),None) if normalized else None
+    if not area:
+        raise notice("Clasifica el área de la incidencia en la bandeja antes de resolverla.")
+    choices=sla_catalog.available(db,issue["project"],issue["area"])
+    codes={r["code"] for r in choices}
+    kind=issue["kind"] if issue["kind"] in codes else form.get("closure_classification","")
+    if kind not in codes:
+        raise notice("Selecciona la clasificación de cierre del área.")
+    result.update(closure_request_type="INTERNA" if client=="general" else "CLIENTE",
+                   closure_client=client,closure_resolver=resolver,closure_area=area["code"],
+                   closure_classification=kind,closure_description=body[:500])
+    return result
+
 def save(db,issue,form,state,uid,now,notice):
     directory_data=directory(db,uid)
     def field(key):
