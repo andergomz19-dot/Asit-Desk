@@ -667,7 +667,7 @@ def portal(db, env, append_header):
                 assignment_scope+=" AND ("+" OR ".join(conditions)+")"
             else:
                 assignment_scope+=" AND 1=0"
-            issue_fields="SELECT i.id,i.title,i.updated,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
+            issue_fields="SELECT i.id,i.title,i.updated,i.state,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
             if permissions["manage"] and method=="GET":
                 assignable=db.rows(issue_fields+assignment_scope+" ORDER BY i.updated DESC,i.id DESC LIMIT 20",*args)
             if method=="POST" and form.get("assignment"):
@@ -687,7 +687,7 @@ def portal(db, env, append_header):
                                uid,recipient,"Incidencia asignada: "+issue["folio"]+" · "+issue["title"],now)["id"]
                 db.run("INSERT INTO staff_chat_assignments VALUES(?,?)",message,iid)
                 db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",
-                       iid,uid,"Responsable: "+contact["name"],now)
+                       iid,uid,"Responsable: "+contact["name"]+("\nEstado: Nueva → En atención" if issue["state"]=="Nueva" else ""),now)
                 env["desk.action"]="Asignación desde chat"
                 return redirect(path)
             if method=="POST":
@@ -987,7 +987,7 @@ def portal(db, env, append_header):
                 raise Notice("Canaliza la incidencia a un departamento autorizado antes de asignarla.",403)
             if assignee is not None and assignee not in names:
                 raise Notice("Selecciona un integrante del proyecto.")
-            if not db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' AND ? IS NOT NULL THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?",assignee,assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
+            if not db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' AND CAST(? AS INTEGER) IS NOT NULL THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?",assignee,assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
                 raise Notice("La incidencia cambió. Actualiza la bandeja.",409)
             db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar")+("\nEstado: Nueva → En atención" if assignee is not None and item["state"]=="Nueva" else ""),now)
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
