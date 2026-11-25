@@ -100,15 +100,33 @@ Path("screenshots").mkdir(exist_ok=True)
 with sync_playwright() as playwright:
     for engine, device in [("chromium", "Pixel 7"), ("webkit", "iPhone 13")]:
         browser = getattr(playwright, engine).launch()
-        page = browser.new_page(**playwright.devices[device], service_workers="block")
-        page.route("**/*", serve)
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
+            # Fresh browser per view to release decoded images and compositor resources.
+            page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
+            page.route("**/*", serve)
+            print(f"Testing {engine}: {view}", flush=True)
             page.goto("https://desk.test" + path)
             if view == "resumen":
                 entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
                 expect(entry).to_have_attribute("title", "Mis solicitudes")
                 menu = entry.locator("xpath=ancestor::nav")
-                assert not menu.inner_text().strip()
+                assert not menu.locator(".module-menu-main").inner_text().strip()
+                expect(page.locator("body>.asit-topbar .profile-link")).to_be_visible()
+                expect(page.locator("body>.asit-topbar button[aria-label='Cerrar sesión']")).to_be_visible()
+                assert page.locator("body>.asit-topbar [data-theme],body>.asit-topbar .notice-menu,body>.asit-topbar a[href*='callmed.mx']").count()==0
+                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_visible()
+                expect(menu.locator(".module-menu-utilities a[aria-label='Abrir Callmed']")).to_have_attribute("href","https://admin.callmed.mx/Home.aspx")
+                expect(menu.locator(".notice-bell")).to_be_visible()
+                settings_link=menu.locator(".module-menu-utilities a[aria-label='Configuraciones']")
+                expect(settings_link).to_be_visible()
+                assert menu.locator(".module-menu-main a[aria-label='Configuraciones']").count()==0
+                assert menu.locator(".notice-bell").bounding_box()["x"]<settings_link.bounding_box()["x"]<menu.locator("button[data-theme]").bounding_box()["x"]
+                page.evaluate("document.querySelector('main').style.minHeight='2400px'")
+                page.evaluate("window.scrollTo(0,700)")
+                page.wait_for_function("window.scrollY > 500")
+                assert menu.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
+                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_in_viewport()
+                page.evaluate("window.scrollTo(0,0); document.querySelector('main').style.minHeight=''")
                 # Todos los atlas nuevos deben decodificar en Chromium y WebKit.
                 for asset, count in enumerate((21,26,39,22,33,3,17),1):
                     dimensions = page.evaluate("""async asset => {
@@ -149,9 +167,16 @@ with sync_playwright() as playwright:
                     page.locator("button[data-theme]").tap()
                 expect(page.locator("html")).to_have_attribute("data-theme", theme)
                 # Las capturas deben ser deterministas incluso con efectos luminosos.
-                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True,
+                print(f"Screenshot {engine}: {view} / {theme}", flush=True)
+                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True, scale="css",
                                 animations="disabled", timeout=60000)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.close()
+            browser.close()
+            browser = getattr(playwright, engine).launch()
+        page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
+        page.route("**/*", serve)
+        page.goto("https://desk.test/proyectos")
         page.locator(".chat-bubble").tap()
         widget = page.locator(".asit-chat-widget")
         search = widget.locator("input[type=search]")
@@ -314,6 +339,21 @@ with sync_playwright() as playwright:
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
         desktop.goto("https://desk.test/incidencias")
+        rail=desktop.locator(".module-menu")
+        desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
+        desktop.wait_for_function("window.scrollY > 500")
+        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
+        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
+        util=rail.locator(".module-menu-utilities")
+        assert util.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.closest('nav').getBoundingClientRect().bottom)<12")
+        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("button[data-theme]").bounding_box()["y"]>util.locator("a[aria-label='Configuraciones']").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
+        expect(util.locator(".notice-bell")).to_be_in_viewport()
+        util.locator(".notice-bell").click()
+        expect(util.locator(".notice-dropdown")).to_be_visible()
+        assert util.locator(".notice-dropdown").evaluate("e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.top>=0}")
+        desktop.keyboard.press("Escape")
+        expect(util.locator(".notice-dropdown")).to_be_hidden()
+        desktop.evaluate("window.scrollTo(0,0);document.querySelector('main').style.minHeight=''")
         expect(desktop.locator("html")).to_have_attribute("data-theme","light")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         assert desktop.locator("#triage-controls").evaluate("e=>e.getBoundingClientRect().height")==0
