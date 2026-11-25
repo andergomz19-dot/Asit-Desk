@@ -162,6 +162,7 @@ def main():
         req("/mfa",dict(code=sec.totp(sec.unseal(pending["seed"]),int(time.time())//30)))
         assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==1
         req("/api/admin/usuarios",status=403)
+        req("/")  # Load the authenticated page and its CSRF token.
         req("/salir",{},status=303)
         # Unknown usernames are limited and forwarded spoofed source is ignored.
         db.run("DELETE FROM security_limits");db.conn.commit()
