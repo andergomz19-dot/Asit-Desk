@@ -31,6 +31,7 @@ def serve(route):
         if path=="/proyectos" and urlsplit(route.request.url).query=="all=1":
             data["projects"]=context["projects"]+[dict(id=i,name="Cliente de prueba "+str(i),client_key="pemex",responsible="Ana Prueba",description="Soporte") for i in range(8,17)]+[dict(id=i,name=name,client_key=None,responsible="Ana Prueba",description="Soporte") for i,name in [(17,"Mesa de ayuda por correo"),(18,"Mesa de ayuda pública")]]
             data["project_client"]=lambda name:None
+            data["hidden_project_ids"]={17,18}
         html = templates.get_template(template).render(path=path, **data)
         route.fulfill(body=html, content_type="text/html")
     elif path == "/proyectos/7":
@@ -382,12 +383,14 @@ with sync_playwright() as playwright:
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
         desktop.goto("https://desk.test/proyectos?all=1")
-        expect(desktop.locator(".project-card-item")).to_have_count(12)
+        expect(desktop.locator(".project-card-item")).to_have_count(10)
         assert abs(desktop.locator(".project-card-item .asit-hex-pemex").first.bounding_box()["width"]-80.6)<1
-        expect(desktop.locator(".project-card-item--no-icon")).to_have_count(2)
-        assert desktop.locator(".project-card-item--no-icon .project-card-top,.project-card-item--no-icon .asit-art").count()==0
-        expect(desktop.get_by_role("link",name="Mesa de ayuda por correo",exact=True)).to_have_attribute("href","/proyectos/17")
-        expect(desktop.get_by_role("link",name="Mesa de ayuda pública",exact=True)).to_have_attribute("href","/proyectos/18")
+        expect(desktop.get_by_role("link",name="Mesa de ayuda por correo",exact=True)).to_have_count(0)
+        expect(desktop.get_by_role("link",name="Mesa de ayuda pública",exact=True)).to_have_count(0)
+        assert desktop.locator(".project-card-item[href='/proyectos/17'],.project-card-item[href='/proyectos/18']").count()==0
+        # Internal projects remain available to administrative membership management.
+        expect(desktop.locator(".project-management select[name=project] option[value='17']")).to_have_count(1)
+        expect(desktop.locator(".project-management select[name=project] option[value='18']")).to_have_count(1)
         assert desktop.locator(".project-card-item").evaluate_all("els=>els.every(e=>e.getBoundingClientRect().bottom<=innerHeight&&e.getBoundingClientRect().right<=innerWidth)")
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         desktop.locator(".project-card-item").first.click()
