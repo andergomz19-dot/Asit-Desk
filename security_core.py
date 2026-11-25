@@ -69,6 +69,11 @@ def install(db, pg, ident):
                 c.decrypt(row["seed"].encode("ascii"))
             except InvalidToken as exc:
                 raise RuntimeError("ASIT_SECURITY_KEY no corresponde a los factores existentes") from exc
+    # Revocar cookies antiguas que no tienen evidencia de autenticación de la nueva versión.
+    db.run("DELETE FROM sessions WHERE uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM security_sessions s WHERE s.token=sessions.token)")
+
+def revoke_pending(db, uid):
+    db.run("DELETE FROM sessions WHERE token IN (SELECT token FROM security_pending WHERE uid=?)",uid)
 
 def source(env):
     # REMOTE_ADDR is the peer. Never trust arbitrary client X-Forwarded-For.

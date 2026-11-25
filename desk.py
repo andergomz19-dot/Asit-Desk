@@ -414,6 +414,7 @@ def portal(db, env, append_header):
             return page("mfa.html",**context,error="Código no válido. Usa un código vigente que no hayas utilizado.")
         if codes is not None:
             db.run("DELETE FROM sessions WHERE uid=?",account["id"])
+            security.revoke_pending(db,account["id"])
         csrf=new_session(account["id"],mfa=True)
         security.audit(db,env,now,"mfa_"+factor,"correcto",account["id"])
         security.audit(db,env,now,"inicio_sesion","correcto",account["id"])
@@ -437,11 +438,12 @@ def portal(db, env, append_header):
         usable=bool(row and row["active"] and row["password"]!="disabled" and row["locked_until"]<=now)
         valid=iam.verify_password(row["password"] if usable else iam.dummy_hash(),password)
         if not usable or not valid:
+            lock=0
             if usable:
                 failures = row["failures"] + 1
                 lock=now+min(3600,300*2**min(4,(failures//5)-1)) if failures>=5 and failures%5==0 else 0
                 db.run("UPDATE users SET failures=?,locked_until=? WHERE id=?",failures,lock,row["id"])
-            security.audit(db,env,now,"inicio_sesion","bloqueado" if row and row["locked_until"]>now else "denegado",row["id"] if row else None)
+            security.audit(db,env,now,"inicio_sesion","bloqueado" if lock>now or (row and row["locked_until"]>now) else "denegado",row["id"] if row else None)
             return page("login.html", **ctx, error="Acceso no disponible. Revisa tus datos o inténtalo más tarde.")
         db.run("UPDATE users SET failures=0,locked_until=0 WHERE id=?", row["id"])
         if iam.needs_rehash(row["password"]):
@@ -483,6 +485,7 @@ def portal(db, env, append_header):
             return page("clave.html",**ctx,error="Usa una contraseña nueva de 15 a 256 caracteres que no sea común.")
         db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", iam.hash_password(new), uid)
         db.run("DELETE FROM sessions WHERE uid=?", uid)
+        security.revoke_pending(db,uid)
         new_session(uid,mfa=admin)
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")

@@ -211,6 +211,7 @@ def status_change(db,row,status,actor,now,notice):
            active,(row["deactivated_at"] or now) if not active else None,first,row["id"])
     if not active or (first and not row["first_login"]):
         db.run("DELETE FROM sessions WHERE uid=?",row["id"])
+        security.revoke_pending(db,row["id"])
 
 def physical_delete(db,row,actor,notice):
     protect(db,row,actor,row["role"],False,notice)
@@ -301,6 +302,7 @@ def api(db,env,path,method,data,user,now,pg,notice):
         revoked=role!=row["role"] or rfc!=row["rfc"] or status=="baja" or (status=="temporal" and not row["first_login"])
         if revoked:
             db.run("DELETE FROM sessions WHERE uid=?",uid)
+            security.revoke_pending(db,uid)
         return reply(dict(ok=True,relogin=revoked and uid==actor))
     if method=="PATCH" and action=="status":
         status_change(db,row,data.get("estatus_cuenta"),actor,now,notice)
@@ -309,7 +311,7 @@ def api(db,env,path,method,data,user,now,pg,notice):
         hashed,first,raw=credentials(data,notice)
         # A password reset always invalidates all authenticated and pending sessions.
         revoke=True
-        db.run("DELETE FROM sessions WHERE token IN (SELECT token FROM security_pending WHERE uid=?)",uid)
+        security.revoke_pending(db,uid)
         db.run("UPDATE users SET password=?,first_login=?,failures=0,locked_until=0 WHERE id=?",hashed,first,uid)
         if revoke:
             db.run("DELETE FROM sessions WHERE uid=?",uid)

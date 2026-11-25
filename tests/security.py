@@ -8,6 +8,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ.pop("DATABASE_URL",None)
         os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        # Only an explicitly selected throwaway CI database is allowed.
+        if os.getenv("ASIT_TEST_POSTGRES")=="1":
+            os.environ["DATABASE_URL"]="postgresql://asit_test:asit_test@127.0.0.1:5432/asit_test"
         os.environ.update(SQLITE_PATH=tmp+"/desk.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345",ASIT_SECURITY_KEY=Fernet.generate_key().decode())
         import desk
         sec=desk.security
@@ -88,7 +91,35 @@ def main():
         req("/clave",dict(current="SoloPrueba12345",password="Una frase única y muy larga",confirm="Una frase única y muy larga"),status=303)
         assert db.one("SELECT password FROM users WHERE id=1")["password"].startswith("$argon2id$")
         req("/seguridad")
-        req("/salir",{},status=303)
+        # Reconfigure factor using a remaining recovery code. Previous seed stays
+        # valid until the new TOTP is proven; other sessions and old codes then expire.
+        old_cipher=db.one("SELECT seed FROM security_mfa WHERE uid=1")["seed"]
+        req("/seguridad",dict(action="replace_mfa",password="Una frase única y muy larga",code=recovery[2].decode()),status=303)
+        req("/mfa")
+        pending=db.one("SELECT * FROM security_pending WHERE token=?",desk.digest(cookie))
+        new_seed=sec.unseal(pending["seed"])
+        assert new_seed!=seed
+        assert db.one("SELECT seed FROM security_mfa WHERE uid=1")["seed"]==old_cipher
+        raw,_=req("/mfa",dict(code=sec.totp(new_seed,int(time.time())//30)))
+        new_codes=re.findall(rb"[0-9a-f]{8}(?:-[0-9a-f]{8}){3}",raw)
+        assert len(new_codes)==8
+        assert db.one("SELECT seed FROM security_mfa WHERE uid=1")["seed"]!=old_cipher
+        assert not db.one("SELECT code_hash FROM security_recovery WHERE uid=1 AND code_hash=?",sec.recovery_hash(recovery[3].decode()))
+        req("/seguridad")
+        assert all(desk.iam_catalogs.effective(db,1,"Administrador").values())
+        # Absolute lifetime is enforced independently of last activity.
+        db.run("UPDATE security_sessions SET created=?,seen=? WHERE token=?",int(time.time())-28801,int(time.time()),desk.digest(cookie));db.conn.commit()
+        req("/api/admin/usuarios",status=401)
+        # Non-administrators need no factor; their idle threshold is 30 minutes.
+        regular=db.one("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES('TEST000101ABC','Prueba','Sistemas','Usuario',?,0) RETURNING id",desk.iam.hash_password("Una frase para el técnico"))["id"]
+        db.conn.commit()
+        req("/login")
+        req("/login",dict(rfc="TEST000101ABC",password="Una frase para el técnico"),status=303)
+        assert db.one("SELECT uid FROM sessions WHERE token=?",desk.digest(cookie))["uid"]==regular
+        assert db.one("SELECT mfa FROM security_sessions WHERE token=?",desk.digest(cookie))["mfa"]==0
+        req("/seguridad",status=403)
+        db.run("UPDATE security_sessions SET seen=? WHERE token=?",int(time.time())-1801,desk.digest(cookie));db.conn.commit()
+        req("/api/admin/usuarios",status=401)
         # Unknown usernames are limited and forwarded spoofed source is ignored.
         req("/login")
         for _ in range(10):req("/login",dict(rfc="NOEXISTE",password="incorrecta"))
