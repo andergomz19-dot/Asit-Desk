@@ -619,21 +619,27 @@ def portal(db, env, append_header):
     if direct_chat:
         if not permissions["slack"]:
             raise Notice("No tienes acceso al chat interno.",403)
-        people=db.rows("""SELECT u.id,u.name,u.role,
+        people=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS department_name,d.active AS department_active,
             EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) AS active_session,
             (SELECT COUNT(*) FROM staff_messages sm WHERE sm.sender=u.id AND sm.recipient=?
              AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
             EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
-            ON p.uid=u.id AND p.permission='slack' WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
+            ON p.uid=u.id AND p.permission='slack' LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
             AND (u.role='Administrador' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
             ORDER BY u.name,u.id""",now,uid,uid,uid)
         live = triage.presence(db,now)
+        departments={r["name"].casefold():r["name"] for r in db.rows("SELECT name FROM iam_departments WHERE active=1")}
         people = [dict(person,presence=live.get(person["id"],"offline"),
-                       presence_label=triage.LABELS[live.get(person["id"],"offline")]) for person in people]
+                       presence_label=triage.LABELS[live.get(person["id"],"offline")],
+                       department_group=(person["department_name"] if person["department_active"] else None) if person["department_id"] else departments.get((person["department"] or "").strip().casefold())) for person in people]
+        for person in people:
+            person["department_group"]=person["department_group"] or ("Administración" if person["role"]=="Administrador" else "Sin departamento")
+        people.sort(key=lambda p:(p["department_group"].casefold(),p["name"].casefold(),p["id"]))
         contact=None
         messages=[]
         attachments={}
         assignable=[]
+        can_assign=False
         if direct_chat[1]:
             contact=next((person for person in people if person["id"]==int(direct_chat[1])),None)
             if not contact:
@@ -649,6 +655,8 @@ def portal(db, env, append_header):
                 args.append(uid)
             chat_directory=triage.directory(db,uid,admin,now)
             eligible_pairs={(a,int(u["project"])) for a,users in chat_directory["users"].items() for u in users if u["id"]==str(recipient)}
+            can_assign=bool(permissions["manage"] and eligible_pairs)
+            # Presence is informative only: assignment eligibility never depends on a live session.
             if eligible_pairs:
                 conditions=[]
                 for a,pid in sorted(eligible_pairs):
@@ -699,7 +707,7 @@ def portal(db, env, append_header):
                     attachments.setdefault(f["message"],[]).append(f)
         elif method!="GET":
             raise Notice("Selecciona un destinatario.")
-        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments,assignable=assignable)
+        return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments,assignable=assignable,can_assign=can_assign)
     if path in ("/reportes","/reportes/excel","/api/reportes/bi-data","/reportes/exportar-excel-bi") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
     scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"

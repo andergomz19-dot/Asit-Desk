@@ -80,6 +80,14 @@ def main():
         call(route,data=dict(action="assign",assignee=tech,version=version),status=303)
         call("/chat-interno/"+str(same_admin),data=dict(assignment=iid),status=404)
         call("/chat-interno/"+str(wrong),data=dict(assignment=iid),status=404)
+        # The technician has a session but no recorded active presence.
+        assert desk.triage.presence(db,now).get(tech,"offline")=="offline"
+        raw,_=call("/chat-interno/"+str(tech),cookie="admin")
+        assert b'data-chat-tip="Asignar incidencia"' in raw
+        call("/chat-interno/"+str(tech),data=dict(assignment=iid),cookie="admin",status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",iid)["assignee"]==tech
+        assert db.one("SELECT m.id FROM staff_messages m JOIN staff_chat_assignments a ON a.message=m.id WHERE a.issue=? AND m.recipient=?",iid,tech)
+
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
             call(data=dict(data,**change),cookie="tech",status=400)

@@ -93,10 +93,11 @@ def serve(route):
         assert route.request.post_data_json==dict(campo="area",valor="CAT",version=1795450000)
         route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
     elif path in ("/chat-interno", "/chat-interno/2"):
-        peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=True, unread=3)
+        peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=False, unread=3, department_group="Sistemas", presence="offline", presence_label="Desconectado")
+        other = dict(id=3, name="Contacto Redes", role="Agente", active_session=True, unread=0, department_group="Redes", presence="online", presence_label="En línea")
         templates.filters.update(fecha=str, chat_emojis=str)
         html = templates.get_template("chat_interno.html").render(
-            path=path, people=[peer], contact=peer if path.endswith("/2") else None,
+            path=path, people=[peer,other], contact=peer if path.endswith("/2") else None, can_assign=True,
             messages=[dict(id=i, sender=2, body="Mensaje de prueba", stamp=i) for i in range(50)],
             attachments={}, assignable=[dict(id=9, folio="PEXINS-00009", title="Prueba")], emoji_packs={}, **context)
         route.fulfill(body=html, content_type="text/html")
@@ -211,10 +212,17 @@ with sync_playwright() as playwright:
         page.locator(".chat-bubble").tap()
         widget = page.locator(".asit-chat-widget")
         search = widget.locator("input[type=search]")
+        expect(widget.locator("[data-chat-department-group]")).to_have_count(2)
+        search.fill("Redes")
+        expect(widget.locator("[data-chat-department-group]:visible")).to_have_count(1)
+        expect(widget.locator(".chat-person-card:visible")).to_have_count(1)
         search.fill("sin resultado")
         assert widget.locator("[data-no-match]").is_visible()
         search.fill("brandon")
-        widget.locator(".chat-person-card").tap()
+        widget.locator(".chat-person-card:visible").tap()
+        expect(widget.locator(".chat-conversation-topbar .chat-presence-dot")).to_have_attribute("aria-label","Desconectado")
+        expect(widget.locator(".chat-conversation-topbar")).not_to_contain_text("Desconectado")
+        expect(widget.locator(".chat-back-btn")).to_have_attribute("data-chat-tip","Volver a contactos")
         stream = widget.locator(".chat-messages-stream")
         stream.wait_for()
         page.wait_for_function("""() => {
@@ -239,6 +247,7 @@ with sync_playwright() as playwright:
         widget.locator("textarea").press("Enter")
         assert page.evaluate("window.sent") == [expected_text, "prueba.txt", None], page.evaluate("window.sent")
         widget.locator(".chat-options > summary").tap()
+        expect(widget.locator(".chat-assignment summary")).to_have_attribute("data-chat-tip","Asignar incidencia")
         widget.locator(".chat-assignment summary").tap()
         widget.locator("button[name=assignment]").tap()
         assert page.evaluate("window.sent[2]") == "9"
