@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "hex-icon.html" import hex %}{% from "ui-icon.html" import art %}{% block content %}<p class="eyebrow">Espacio de trabajo</p><h1>Proyectos</h1><section class="card project-directory-compact" aria-label="Directorio de proyectos"><h2>Directorio de proyectos</h2><div class="projects-directory-grid">{% for p in projects %}
 {% set key=p.client_key or project_client(p.name) %}
-<a class="project-card-item" href="/proyectos/{{p.id}}">
-  <span class="project-card-top" aria-hidden="true">{% if key in clients %}{{hex(key,'clientes')}}{% else %}{{art('folder-kanban')}}{% endif %}</span>
+{% set hide_icon=p.name|trim|lower in ['mesa de ayuda por correo','mesa de ayuda pública'] %}
+<a class="project-card-item{% if hide_icon %} project-card-item--no-icon{% endif %}" href="/proyectos/{{p.id}}">
+  {% if not hide_icon %}<span class="project-card-top" aria-hidden="true">{% if key in clients %}{{hex(key,'clientes')}}{% else %}{{art('folder-kanban')}}{% endif %}</span>{% endif %}
   <strong>{{p.name}}</strong>
 </a>{% else %}<p class="empty">Aún no tienes proyectos.</p>{% endfor %}</div></section>
 {% if admin %}<details class="card project-management"><summary>Administrar proyectos</summary><div class="cols"><form method="post" class="card">{{token()}}<h2>Nuevo proyecto</h2><label>Nombre<input name="name" maxlength="200" required></label><label>Descripción<textarea name="description" maxlength="4000"></textarea></label><label>Responsable<select name="owner">{% for u in staff %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select></label><button class="primary">Crear proyecto</button></form>{% if projects %}<form action="/miembros" method="post" class="card">{{token()}}<h2>Agregar integrante</h2><label>Proyecto<select name="project">{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label><label>Integrante<select name="member">{% for u in staff %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select></label><button>Agregar al proyecto</button></form>{% endif %}</div></details>{% endif %}{% endblock %}
