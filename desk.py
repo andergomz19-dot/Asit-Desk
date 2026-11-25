@@ -452,7 +452,7 @@ def portal(db, env, append_header):
         if iam.needs_rehash(row["password"]):
             db.run("UPDATE users SET password=? WHERE id=?",iam.hash_password(password),row["id"])
             row=db.one("SELECT * FROM users WHERE id=?",row["id"])
-        if row["role"]=="Administrador":
+        if security.mfa_required(db,row):
             new_session(None)
             security.begin(db,issued_key,row,now)
             security.audit(db,env,now,"contraseña_correcta_mfa_pendiente","pendiente",row["id"])
@@ -486,10 +486,13 @@ def portal(db, env, append_header):
             return page("clave.html",**ctx,error="La contraseña actual es incorrecta.")
         if not security.password_ok(new) or new != form.get("confirm") or new == old:
             return page("clave.html",**ctx,error="Usa una contraseña nueva de 15 a 256 caracteres que no sea común.")
+        verified=db.one("SELECT mfa FROM security_sessions WHERE token=?",key)
+        if not verified or (security.mfa_required(db,user) and not verified["mfa"]):
+            return redirect("/login")
         db.run("UPDATE users SET password=?,first_login=0 WHERE id=?", iam.hash_password(new), uid)
         db.run("DELETE FROM sessions WHERE uid=?", uid)
         security.revoke_pending(db,uid)
-        new_session(uid,mfa=admin)
+        new_session(uid,mfa=bool(verified["mfa"]))
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
@@ -521,7 +524,7 @@ def portal(db, env, append_header):
         if not admin:
             raise Notice("Solo administración puede consultar la auditoría de seguridad.",403)
         if method=="POST":
-            if form.get("action")!="replace_mfa":
+            if form.get("action")!="replace_mfa" or not security.mfa_required(db,user):
                 raise Notice("Acción no disponible.")
             if not security.consume(db,"mfa-replace:"+str(uid),5,600,now):
                 security.audit(db,env,now,"reemplazo_mfa","limitado",uid)
@@ -538,7 +541,7 @@ def portal(db, env, append_header):
             ctx["error"]="Verifica tu contraseña y un código vigente no utilizado, o un código de recuperación."
         events=db.rows("""SELECT e.*,u.name FROM security_events e LEFT JOIN users u ON u.id=e.uid
             ORDER BY e.stamp DESC,e.id DESC LIMIT 200""")
-        return page("seguridad.html",**ctx,events=events,recovery_count=db.one("SELECT COUNT(*) AS n FROM security_recovery WHERE uid=?",uid)["n"])
+        return page("seguridad.html",**ctx,events=events,mfa_enabled=security.mfa_required(db,user),recovery_count=db.one("SELECT COUNT(*) AS n FROM security_recovery WHERE uid=?",uid)["n"])
     if path == "/api/presence/heartbeat" and method=="POST":
         age=form.get("age")
         tab=form.get("tab","")

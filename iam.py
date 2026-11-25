@@ -116,6 +116,8 @@ def public_state(db,uid,now):
         p.update(department_tone=COLORS.index(r["department_color"]) if r["department_color"] in COLORS else 0,
             status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
             projects=assigned.get(r["id"],[]),overrides={} if r["role"]=="Administrador" else overrides.get(r["id"],{}),
+            mfa_policy=security.mfa_policy(db,r["id"]),mfa_enabled=security.mfa_required(db,r),
+            mfa_enrolled=bool(db.one("SELECT uid FROM security_mfa WHERE uid=?",r["id"])),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
         people.append(p)
     return dict(users=people,departments=departments,projects=projects,roles=iam_catalogs.active_roles(db),
@@ -237,6 +239,27 @@ def physical_delete(db,row,actor,notice):
 def reply(data,status=200):
     return status,[("Content-Type","application/json; charset=utf-8")],json.dumps(data,ensure_ascii=False).encode()
 
+def mfa_choice(data, current, notice):
+    policy=data.get("mfa_policy",current)
+    if policy not in ("role","enabled","disabled"):
+        raise notice("Configuración de verificación de dos pasos inválida.")
+    return policy
+
+def confirm_mfa_change(db,env,data,actor,now,pg):
+    if not security.consume(db,"mfa-policy:"+str(actor),5,600,now):
+        security.audit(db,env,now,"politica_mfa","limitado",actor)
+        return reply({"error":"Demasiados intentos. Intenta más tarde."},429)
+    account=db.one("SELECT * FROM users WHERE id=?"+(" FOR UPDATE" if pg else ""),actor)
+    password=data.get("mfa_admin_password","")
+    code=data.get("mfa_admin_code","")
+    valid=account and account["active"] and account["role"]=="Administrador" and verify_password(account["password"],password)
+    if valid and security.mfa_required(db,account):
+        valid=isinstance(code,str) and bool(security.check_factor(db,actor,code.strip()[:40],now))
+    if not valid:
+        security.audit(db,env,now,"politica_mfa","denegado",actor)
+        return reply({"error":"Confirma tu contraseña y, si está habilitado, un código de verificación vigente o de recuperación."},403)
+    return None
+
 def api(db,env,path,method,data,user,now,pg,notice):
     actor=user["id"]
     if user["role"]!="Administrador":
@@ -270,18 +293,25 @@ def api(db,env,path,method,data,user,now,pg,notice):
         return reply({"ok":True,"department":{k:dep[k] for k in ("id","name","color","active")}})
     if path=="/api/admin/usuarios" and method=="POST":
         name,rfc,email,role,dep,projects,settings=profile(db,data,None,notice)
+        policy=mfa_choice(data,"role",notice)
         hashed,first,raw=credentials(data,notice)
         status=data.get("estatus_cuenta","activo")
         if status not in ("activo","temporal","baja"):
             raise notice("Estatus inválido.")
         first=int(first or status=="temporal")
         active=int(status!="baja")
+        if policy!="role":
+            denied=confirm_mfa_change(db,env,data,actor,now,pg)
+            if denied:return denied
         row=db.one("""INSERT INTO users(rfc,name,department,department_id,role,password,first_login,email,active,deactivated_at)
             VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(rfc) DO NOTHING RETURNING id""",
             rfc,name,dep["name"],dep["id"],role,hashed,first,email,active,None if active else now)
         if not row:
             raise notice("El RFC ya existe.",409)
         assign(db,row["id"],projects);permissions(db,row["id"],settings)
+        if policy!="role":
+            security.set_mfa_policy(db,row["id"],policy,role)
+            security.audit(db,env,now,"politica_mfa_"+policy+"_por_"+str(actor),"correcto",row["id"])
         env["desk.action"]="Alta de usuario #"+str(row["id"])
         return reply(dict(ok=True,id=row["id"],rfc=rfc,temp_password=raw))
     match=re.fullmatch(r"/api/admin/usuarios/([1-9][0-9]{0,8})(?:/(status|password|clientes))?",path)
@@ -295,11 +325,20 @@ def api(db,env,path,method,data,user,now,pg,notice):
         if status not in ("activo","temporal","baja"):
             raise notice("Estatus inválido.")
         protect(db,row,actor,role,status!="baja",notice)
+        current_policy=security.mfa_policy(db,uid)
+        policy=mfa_choice(data,current_policy,notice)
+        policy_changed=policy!=current_policy
+        if policy_changed:
+            denied=confirm_mfa_change(db,env,data,actor,now,pg)
+            if denied:return denied
         db.run("UPDATE users SET name=?,rfc=?,email=?,role=?,department=?,department_id=? WHERE id=?",
                name,rfc,email,role,dep["name"],dep["id"],uid)
         assign(db,uid,projects);permissions(db,uid,settings)
         status_change(db,row,status,actor,now,notice)
-        revoked=role!=row["role"] or rfc!=row["rfc"] or status=="baja" or (status=="temporal" and not row["first_login"])
+        if policy_changed:
+            security.set_mfa_policy(db,uid,policy,role)
+            security.audit(db,env,now,"politica_mfa_"+policy+"_por_"+str(actor),"correcto",uid)
+        revoked=policy_changed or role!=row["role"] or rfc!=row["rfc"] or status=="baja" or (status=="temporal" and not row["first_login"])
         if revoked:
             db.run("DELETE FROM sessions WHERE uid=?",uid)
             security.revoke_pending(db,uid)

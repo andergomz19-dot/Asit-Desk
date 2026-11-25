@@ -72,7 +72,16 @@ function projects(selected){
  for(const p of state.projects){const label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.value=p.id;input.checked=selected.includes(p.id);span.textContent=p.name;label.append(input,span);host.append(label);}
  globalAccess();
 }
+function mfaControls(){
+ const p=form.elements.mfa_policy.value, active=p==='enabled';
+ const visible=mode!=='clients', changed=visible&&p!==(target?.mfa_policy||'role'), actor=byId(state.actor);
+ $('#iam-mfa').hidden=!visible;form.elements.mfa_policy.disabled=!visible;
+ $('#iam-mfa-status').textContent=active?(target?.mfa_enrolled?'Autenticador registrado':'Se configurará al iniciar sesión'):'Solo contraseña';
+ $('#iam-mfa-confirm').hidden=!changed;$('#iam-mfa-code-label').hidden=!actor?.mfa_enabled;
+ for(const n of ['mfa_admin_password','mfa_admin_code']){const e=form.elements[n];e.required=changed&&(n==='mfa_admin_password'||!!actor?.mfa_enabled);e.disabled=!e.required;if(e.disabled)e.value='';}
+}
 function globalAccess(){
+ mfaControls();
  const admin=form.elements.rol.value==='Administrador';
  const dep=form.elements.departamento_id;
  dep.required=!admin;
@@ -93,6 +102,7 @@ function departments(id){
 function openUser(u,kind='edit'){
  target=u||null;mode=kind;form.reset();form.querySelector('.iam-error').textContent='';
  $('#iam-drawer-title').textContent=kind==='clients'?'Asignar clientes · '+u.name:u?'Editar usuario · '+u.name:'Registrar usuario';
+ form.elements.mfa_policy.value=u?.mfa_policy||'role';
  const values={nombre_completo:u?.name||'',rfc:u?.rfc||'',email:u?.email||'',rol:u?.role||'Usuario',estatus_cuenta:u?.status||'activo'};
  for(const [k,v] of Object.entries(values))form.elements[k].value=v;
  departments(u?.department_id);projects(u?.projects||[]);$('#iam-project-search').value='';
@@ -103,7 +113,7 @@ function openUser(u,kind='edit'){
  if(u?.id===state.actor&&kind!=='clients'){form.elements.rol.disabled=true;form.elements.estatus_cuenta.disabled=true;}
  drawer.showModal();if(kind==='clients')$('#iam-project-search').focus();
 }
-$('#iam-new').onclick=()=>openUser(null);form.elements.rfc.oninput=()=>form.elements.rfc.value=form.elements.rfc.value.toUpperCase();form.elements.rol.onchange=globalAccess;
+$('#iam-new').onclick=()=>openUser(null);form.elements.rfc.oninput=()=>form.elements.rfc.value=form.elements.rfc.value.toUpperCase();form.elements.rol.onchange=globalAccess;form.elements.mfa_policy.onchange=mfaControls;
 $('#iam-project-search').oninput=e=>{for(const label of all('#iam-projects label'))label.hidden=!norm(label.textContent).includes(norm(e.target.value));};
 $('#iam-select-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=true);
 $('#iam-clear-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=false);
@@ -123,6 +133,8 @@ form.addEventListener('submit',async e=>{
   let payload={proyectos_ids:projects};
   if(mode!=='clients'){
    payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:form.elements.rol.value==='Administrador'?{}:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
+   payload.mfa_policy=form.elements.mfa_policy.value;
+   if(payload.mfa_policy!==(target?.mfa_policy||'role'))Object.assign(payload,{mfa_admin_password:form.elements.mfa_admin_password.value,mfa_admin_code:form.elements.mfa_admin_code.value});
    if(!id)Object.assign(payload,passwordValue(form));
   }
   const r=await api('/api/admin/usuarios'+(id?'/'+id:'')+(mode==='clients'?'/clientes':''),id?'PUT':'POST',payload);
