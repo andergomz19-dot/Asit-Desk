@@ -10,7 +10,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 def main():
     failures=[]
+    checks=[]
     def check(name, condition, evidence=""):
+        checks.append(name)
         print(("PASS" if condition else "FAIL")+" | "+name+" | "+str(evidence),flush=True)
         if not condition:
             failures.append(name)
@@ -18,6 +20,15 @@ def main():
         os.environ.pop("DATABASE_URL",None)
         os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
         os.environ.update(SQLITE_PATH=tmp+"/audit.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345",ASIT_SECURITY_KEY=Fernet.generate_key().decode())
+        postgres=os.getenv("ASIT_AUDIT_POSTGRES")=="1"
+        if postgres:
+            import psycopg2
+            dsn="postgresql://asit_test:asit_test@127.0.0.1:5432/asit_test"
+            with psycopg2.connect(dsn) as connection:
+                with connection.cursor() as cur:
+                    cur.execute("CREATE SCHEMA audit_regression")
+            connection.close()
+            os.environ["DATABASE_URL"]=dsn+"?options=-csearch_path%3Daudit_regression"
         import desk
         desk.initialize()
         db=desk.DB()
@@ -93,9 +104,37 @@ def main():
         db.conn.commit()
         assignee=db.one("SELECT assignee FROM issues WHERE id=?",public)["assignee"]
         check("CHAT_EXCLUYE_ADMIN",assignee!=1,f"asignado_admin={assignee==1}")
-        check("INTEGRIDAD_FK",not db.rows("PRAGMA foreign_key_check"))
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",public,"official-sla-16",pm)
+        for person in (tech,other,requester,denied):
+            db.run("INSERT INTO support_presence(uid,stamp) VALUES(?,?)",person,now)
+        db.conn.commit()
+        for actor in (other,requester,denied):
+            desk.portal_chat.dispatch(db,now,issue=public,agent=actor)
+            db.conn.commit()
+        check("CHAT_BLOQUEA_NO_ELEGIBLES",db.one("SELECT assignee FROM issues WHERE id=?",public)["assignee"] is None)
+        desk.portal_chat.dispatch(db,now,issue=public,agent=tech)
+        db.conn.commit()
+        ticket=db.one("SELECT assignee,state FROM issues WHERE id=?",public)
+        check("CHAT_ASIGNA_TECNICO_VALIDO",ticket["assignee"]==tech and ticket["state"]=="En atención")
+        # Verify actual server-side priority updates, not just the rendered options.
+        import json
+        iid=new_ticket("Prueba cambio de prioridad")
+        version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
+        def quick(cookie):
+            payload=json.dumps(dict(campo="prioridad",valor="Alta",version=version)).encode()
+            env=dict(PATH_INFO="/incidencias/"+str(iid)+"/quick-update",QUERY_STRING="",REQUEST_METHOD="POST",CONTENT_TYPE="application/json",CONTENT_LENGTH=str(len(payload)),HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN="csrf")
+            env["wsgi.input"]=io.BytesIO(payload)
+            out=[]
+            b"".join(desk.application(env,lambda s,h:out.append(int(s.split()[0]))))
+            return out[0]
+        check("PRIORIDAD_AREA_AJENA",quick("farm")==403 and db.one("SELECT priority FROM issues WHERE id=?",iid)["priority"]=="Media")
+        check("PRIORIDAD_AREA_AUTORIZADA",quick("pm")==200 and db.one("SELECT priority FROM issues WHERE id=?",iid)["priority"]=="Alta")
+        if postgres:
+            check("INTEGRIDAD_FK",not db.one("""SELECT 1 FROM pg_constraint WHERE connamespace=current_schema()::regnamespace AND contype=\x27f\x27 AND NOT convalidated LIMIT 1"""))
+        else:
+            check("INTEGRIDAD_FK",not db.rows("PRAGMA foreign_key_check"))
         db.conn.close()
-    print("AUDIT_TOTAL | "+str(len(failures))+" fallos de 9 comprobaciones",flush=True)
+    print("AUDIT_TOTAL | "+str(len(failures))+" fallos de "+str(len(checks))+" comprobaciones",flush=True)
     if failures:
         raise SystemExit(1)
 
