@@ -43,3 +43,11 @@
 #closure-dialog select:disabled{opacity:1;cursor:default;background:var(--paper);color:inherit}
 #closure-dialog .closure-send-note{margin:.3rem 0;font-size:.85rem}
 @media(max-width:780px){.issue-detail-layout{grid-template-columns:minmax(0,1fr)}.issue-follow-form .follow-actions{flex-wrap:wrap}}
+
+/* Keep action buttons in their own non-scrolling row, even on small screens. */
+#closure-dialog{overflow:hidden}
+#closure-dialog form{display:flex;flex-direction:column;max-height:calc(90dvh - 6px);min-height:0}
+#closure-dialog header,#closure-dialog footer{flex:none}
+#closure-dialog .closure-fields{min-height:0;overflow:auto;overscroll-behavior:contain}
+#closure-dialog footer{position:relative;bottom:auto;z-index:1;flex-wrap:wrap}
+#closure-dialog #closure-error{flex:none}
