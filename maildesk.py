@@ -28,6 +28,39 @@ def install(db, ident):
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
 
+def status_recipient(db,iid):
+    # The original email sender takes precedence over any account profile.
+    row=db.one("""SELECT t.address,u.email FROM issues i JOIN users u ON u.id=i.reporter
+        LEFT JOIN mail_threads t ON t.issue=i.id WHERE i.id=?""",iid)
+    address=(row["address"] or row["email"] or "").strip() if row else ""
+    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+",address) or address.casefold()==MAILBOX.casefold():
+        return None
+    if address.split("@")[0].casefold() in ("mailer-daemon","postmaster"):
+        return None
+    return address
+
+def queue_status(db,iid,old,new,body="",file_ids=()):
+    # Call only after a successful version-checked state change, in the same transaction.
+    # Never include internal notes. A resolution and its status share one message.
+    if old==new:
+        return None
+    address=status_recipient(db,iid)
+    if not address:
+        return None
+    db.run("INSERT INTO mail_threads(issue,address,tag) VALUES(?,?,?) ON CONFLICT(issue) DO NOTHING",
+           iid,address,secrets.token_hex(8))
+    ticket=db.one("""SELECT i.title,f.folio FROM issues i
+        LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?""",iid)
+    folio=ticket["folio"] or f"{iid:05d}"
+    message=f"ASIT DESK · Actualización de solicitud {folio}\nAsunto: {ticket['title']}\nEstado anterior: {old or 'Sin registro'}\nNuevo estado: {new}\n"
+    if body:
+        message+="\nRespuesta del equipo de soporte:\n"+body+"\n"
+    message+="\nSaludos,\nMesa de servicio ASIT DESK"
+    outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
+    for fid in file_ids:
+        db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
+    return outgoing
+
 def ensure_chat_link(db,iid,address):
     code=secrets.token_urlsafe(32)
     result=db.run("""INSERT INTO public_reports(issue,access_hash,requester) VALUES(?,?,?)
@@ -108,6 +141,7 @@ def receive(db, message):
         ).rowcount:
             db.run("DELETE FROM resolutions WHERE issue=?", iid)
             event_body = "Estado: Resuelta → En atención\n" + event_body
+            queue_status(db,iid,"Resuelta","En atención")
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
@@ -129,7 +163,7 @@ def receive(db, message):
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
         if not automatic:
             link=ensure_chat_link(db,iid,address)
-            db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}. Continúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
+            db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
@@ -174,9 +208,10 @@ def sync(db):
         db.conn.commit()
         if "@odata.nextLink" not in page:
             break
-    for item in db.rows("""SELECT o.*,t.address,m.message FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
-            JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
-            WHERE m.conversation LIKE ? AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
+    for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
+            JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
+            LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
+            WHERE (m.issue IS NULL OR m.conversation LIKE ?) AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
             ORDER BY o.id LIMIT 50""", MAILBOX + ":%", int(time.time())):
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
@@ -190,7 +225,11 @@ def sync(db):
             DO UPDATE SET status='por confirmar',retry_at=0""",item["id"])
         db.conn.commit()
         try:
-            graph(GRAPH+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
+            if item["message"]:
+                graph(GRAPH+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
+            else:
+                reply["subject"]="ASIT DESK · Solicitud "+(item["folio"] or f"{item['issue']:05d}")+" · "+item["title"]
+                graph(GRAPH+"/sendMail",token,{"message":reply,"saveToSentItems":True})
         except HTTPError as exc:
             retry = exc.code in (401,429)
             delay = exc.headers.get("Retry-After","60")
