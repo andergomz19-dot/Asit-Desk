@@ -177,10 +177,10 @@ def main():
         check_class("v2-ambiguous","Liberación de NUR y cambio de EAN BANCOMEX","Apoyo por favor.", None,"bancomext")
         check_class("v2-conflict","Liberación de NUR BANCOMEX","Solicitud para PEMEX.", None,None)
         check_class("v2-negated","No se requiere liberación de NUR BANCOMEX","Gracias.", None,"bancomext")
-        check_class("v2-quoted","Solicitud sin detalle BANCOMEX","Gracias.\\nDe: otro@example.test\\nLiberación de NUR PEMEX", None,"bancomext")
+        check_class("v2-quoted","Solicitud sin detalle BANCOMEX","Gracias.\nDe: otro@example.test\nLiberación de NUR PEMEX", None,"bancomext")
         # Aliases configured in the description are only used for an active
         # catalog entry, without trusting arbitrary email instructions.
-        db.run("UPDATE classification_catalog SET description=? WHERE code='official-sla-4'","Liberación de NUR\\nSinónimos: habilitar folio nur")
+        db.run("UPDATE classification_catalog SET description=? WHERE code='official-sla-4'","Liberación de NUR\nSinónimos: habilitar folio nur")
         check_class("v2-custom","Habilitar folio NUR BANCOMEX","Apoyo.", "official-sla-4","bancomext",operator)
         db.run("UPDATE users SET active=0 WHERE id=?",operator)
         check_class("v2-disabled","Desbloquear NUR BANCOMEX","Apoyo.", "official-sla-4","bancomext")
