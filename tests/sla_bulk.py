@@ -30,6 +30,8 @@ def main():
         pid=db.one("SELECT id FROM projects WHERE name='Cliente prueba'")["id"]
         db.run("INSERT INTO issues(project,title,impact,priority,state,reporter,updated) VALUES(?,?,?,'Media','Nueva',1,?)",pid,"Prueba SLA","Prueba",now)
         iid=db.one("SELECT id FROM issues WHERE title='Prueba SLA'")["id"]
+        resolver=db.one("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,?,?,0) RETURNING id","TEST960101ABC","Agente de resolución","Redes Personas Morales","Agente","test")["id"]
+        db.run("INSERT INTO members VALUES(?,?)",pid,resolver)
         db.conn.commit()
         def call(path,method="GET",payload=None,status=200,csrf="token"):
             route,_,query=path.partition("?")
@@ -65,8 +67,9 @@ def main():
             raw=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
             assert got==[status],(got,raw[:500])
         closure=dict(state="Resuelta",version=priority["version"],body="Solución verificada.",
-            closure_client="pemex",closure_resolver="1",closure_solution="solution-type-cliente")
+            closure_client="pemex",closure_resolver=str(resolver),closure_solution="solution-type-cliente")
         close_detail(dict(closure,closure_solution=""),400)
+        close_detail(dict(closure,closure_resolver="1"),400)
         close_detail(closure)
         closed=sla_catalog.snapshot(db,iid)
         assert closed["sla_completed_at"] and closed["classification_close"]=="official-sla-16"

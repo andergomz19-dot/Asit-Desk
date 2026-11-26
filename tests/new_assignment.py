@@ -309,6 +309,33 @@ def main():
         lv=db.one("SELECT updated FROM issues WHERE id=?",legacy)["updated"]
         call("/incidencias/"+str(legacy)+"/eliminar",data=dict(version=lv,confirmacion=f"{legacy:05d}",motivo="Prueba recuperación"),status=303)
         assert not db.one("SELECT issue FROM mail_attachment_scans WHERE issue=?",legacy)
+        # The closure catalogue must be derived from the ticket and live IAM.
+        db.run("INSERT INTO projects(name,description,owner) VALUES('PEMEX','',1),('Nacional Financiera','',1)")
+        db.run("INSERT INTO closure_options(code,category,name,normalized,active) VALUES('obsolete-area','area','Área obsoleta','área obsoleta',1)")
+        db.run("UPDATE issues SET assignee=NULL WHERE id=?",rid)
+        db.run("UPDATE issue_class SET area=?,kind=? WHERE issue=?","Redes Personas Morales","official-sla-16",rid)
+        db.conn.commit()
+        desk.closure_catalog.install(db)
+        db.conn.commit()
+        assert db.one("SELECT active FROM closure_options WHERE code='obsolete-area'")["active"]==0
+        assert set(desk.closure_catalog.client_options(db))==set(desk.CLIENTS)|{"general"}
+        scope=dict(id=rid,project=pid,client_key="pemex",project_name="PEMEX",area="Redes Personas Morales",kind="official-sla-16",assignee=None)
+        catalog=desk.closure_catalog.directory(db,1,scope)
+        assert catalog["clients"]=={"pemex":"PEMEX"}
+        assert [a["name"] for a in catalog["areas"]]==["Redes Personas Morales"]
+        assert {u["id"] for u in catalog["people"]}=={tech}
+        assert desk.closure_catalog.directory(db,1,dict(scope,area="Área obsoleta"))["people"]==[]
+        db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'manage',0)",tech)
+        assert desk.closure_catalog.directory(db,1,scope)["people"]==[]
+        db.run("DELETE FROM user_permissions WHERE uid=? AND permission='manage'",tech)
+        db.conn.commit()
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        closure=dict(version=v,state="Resuelta",body="Solución validada",closure_solution="solution-type-cliente",closure_resolver=str(tech))
+        call("/incidencias/"+str(rid),data=dict(closure,closure_client="nafin"),status=400)
+        for invalid in (1,other,inactive,wrong,requester):
+            call("/incidencias/"+str(rid),data=dict(closure,closure_resolver=str(invalid)),status=400)
+        call("/incidencias/"+str(rid),data=closure,status=303)
+        assert db.one("SELECT resolver FROM issue_closure WHERE issue=?",rid)["resolver"]==tech
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None

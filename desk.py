@@ -730,7 +730,8 @@ def portal(db, env, append_header):
             env["desk.action"]="Actualizar catálogo de cierre"
             return redirect(path)
         show_inactive=parse_qs(env.get("QUERY_STRING","")).get("inactivas",["0"])[-1]=="1"
-        return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive)
+        return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive,
+                    departments=closure_catalog.department_options(db),canonical_clients=CLIENTS)
     if path == "/clasificaciones":
         if not admin:
             raise Notice("Solo administración puede gestionar clasificaciones.", 403)
@@ -1052,10 +1053,11 @@ def portal(db, env, append_header):
                 if not result.rowcount:
                     raise Notice("Otra persona actualizó la incidencia. Recarga el detalle.",409)
                 if closing:
-                    form=closure_catalog.prepare_resolution(db,dict(item,area=area,kind=kind,assignee=assignee),form,body,uid,Notice)
+                    closing_item=dict(item,area=area,kind=kind,assignee=assignee)
+                    form=closure_catalog.prepare_resolution(db,closing_item,form,body,uid,Notice)
                 sla_catalog.update(db,dict(item,priority=priority),area,kind,state,uid,now,Notice,form.get("closure_classification",""))
                 if closing:
-                    closure_catalog.save(db,item,form,state,uid,now,Notice)
+                    closure_catalog.save(db,closing_item,form,state,uid,now,Notice)
                 elif state!=item["state"]:
                     triage.resolution(db,iid,uid,state)
             else:
@@ -1095,7 +1097,8 @@ def portal(db, env, append_header):
         ctx["has_notification_email"]=bool(maildesk.status_recipient(db,iid)) if manage else False
         ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
-            ctx.update(closure_data=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{item["project"]})),
+            ctx.update(closure_client=closure_catalog.client_for_issue(item),
+                       closure_data=dict(closure_catalog.directory(db,uid,item),classifications=sla_catalog.choices(db,{item["project"]})),
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if params.get("borrador")==["1"] else {}

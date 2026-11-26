@@ -6,7 +6,6 @@ import sla_catalog
 TERMINAL = ("Resuelta", "Cerrada")
 REQUEST_TYPES = ("INTERNA", "CLIENTE", "DERECHOHABIENTE", "PROVEEDOR")
 DEFAULTS = {
-    "area": ("Sistemas", "Redes Personas Físicas", "Redes Personas Morales", "Redes Farmacia", "Atención a Clientes (CAT)"),
     "solution": ("Interna", "Cliente", "Derechohabiente", "Proveedor"),
 }
 
@@ -34,33 +33,59 @@ def install(db):
         for name in DEFAULTS["solution"]:
             db.run("UPDATE closure_options SET active=1 WHERE category=\'solution\' AND normalized=?",name.casefold())
 
+    # The IAM department catalogue is the only live source of areas. Preserve old codes
+    # for historical closures, but retire the duplicate independently managed catalogue.
+    db.run("UPDATE closure_options SET active=0 WHERE category='area' AND active<>0")
+
 def options(db, active=True):
     return [dict(x) for x in db.rows("SELECT * FROM closure_options"+(" WHERE active=1" if active else "")+" ORDER BY category,name")]
 
 def client_options(db):
-    values = dict(CLIENTS)
-    for row in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
-        LEFT JOIN project_clients pc ON pc.project=p.id
-        WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)
-        AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)"""):
-        if row["client"] not in values:
-            values["project:"+str(row["id"])]=row["name"]
-    values["general"]="Sin cliente externo / Interna"
-    return values
+    # Projects are not clients. Several projects may refer to the same client.
+    return dict(CLIENTS, general="Sin cliente externo / Interna")
 
-def directory(db, uid):
-    people=[dict(x) for x in db.rows("""SELECT id,name FROM users
-        WHERE password<>'disabled' AND active=1 AND (id=? OR role='Administrador' OR COALESCE((SELECT p.enabled FROM user_permissions p WHERE p.uid=users.id AND p.permission='manage'),(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=users.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
-        ORDER BY name,id""",uid)]
-    areas=[x for x in options(db) if x["category"]=="area"]
-    known={sla_catalog.normalized_area(a["name"]) for a in areas}
-    for d in db.rows("SELECT id,name FROM iam_departments WHERE active=1 ORDER BY name"):
-        if sla_catalog.normalized_area(d["name"]) not in known:
-            areas.append(dict(code="department-"+str(d["id"]),name=d["name"]))
-            known.add(sla_catalog.normalized_area(d["name"]))
-    return dict(request_types=REQUEST_TYPES, clients=client_options(db), people=people,
-        areas=areas,
-        solutions=[x for x in options(db) if x["category"]=="solution"], actor=str(uid))
+def client_for_issue(issue):
+    key=issue["client_key"]
+    if key in CLIENTS or key=="general":
+        return key
+    return project_client(issue["project_name"]) or ""
+
+def department_options(db):
+    # The legacy CAT alias and the long display name refer to the same area.
+    result={}
+    for d in db.rows("SELECT id,name FROM iam_departments WHERE active=1 AND deleted=0 ORDER BY id"):
+        norm=sla_catalog.normalized_area(d["name"])
+        if norm not in result:
+            result[norm]=dict(code="department-"+str(d["id"]),name=d["name"],category="area",active=1)
+    return list(result.values())
+
+def directory(db, uid, issue=None):
+    import iam_catalogs
+    areas=department_options(db)
+    clients=client_options(db)
+    people=[]
+    if issue is not None:
+        client=client_for_issue(issue)
+        if client:
+            clients={client:clients[client]}
+        target=sla_catalog.normalized_area(issue["area"] or "")
+        areas=[a for a in areas if sla_catalog.normalized_area(a["name"])==target] if target else []
+        if areas:
+            for u in db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS department_name,
+                       d.active AS department_active,d.deleted AS department_deleted
+                FROM users u JOIN members m ON m.uid=u.id AND m.project=?
+                LEFT JOIN iam_departments d ON d.id=u.department_id
+                JOIN iam_roles r ON r.name=u.role AND r.active=1
+                WHERE u.active=1 AND u.password<>'disabled' AND u.role<>'Administrador'
+                ORDER BY u.name,u.id""",issue["project"]):
+                department=(u["department_name"] if u["department_active"] and not u["department_deleted"] else "") if u["department_id"] else u["department"]
+                if sla_catalog.normalized_area(department or "")!=target:
+                    continue
+                if not iam_catalogs.effective(db,u["id"],u["role"])["manage"]:
+                    continue
+                people.append(dict(id=u["id"],name=u["name"]))
+    return dict(request_types=REQUEST_TYPES,clients=clients,people=people,areas=areas,
+                solutions=[x for x in options(db) if x["category"]=="solution"],actor=str(uid))
 
 def existing(db,iid):
     row=db.one("SELECT * FROM issue_closure WHERE issue=?",iid)
@@ -73,18 +98,24 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
     if not isinstance(body,str) or not body.strip():
         raise notice("Redacta la respuesta antes de resolver o cerrar la incidencia.")
-    data=directory(db,uid)
+    data=directory(db,uid,issue)
     result=dict(form)
-    client=issue["client_key"] or project_client(issue["project_name"]) or ""
-    if client not in data["clients"]:
-        client=form.get("closure_client","")
+    client=client_for_issue(issue)
+    submitted_client=form.get("closure_client","")
+    if client and submitted_client and submitted_client!=client:
+        raise notice("El cliente no coincide con el de la incidencia.")
+    if not client:
+        client=submitted_client
     if client not in data["clients"]:
         raise notice("Selecciona el cliente de la resolución.")
     assigned=str(issue["assignee"] or "")
     people={str(p["id"]) for p in data["people"]}
-    resolver=assigned if assigned in people else form.get("closure_resolver","")
+    submitted_resolver=form.get("closure_resolver","")
+    if assigned in people and submitted_resolver and submitted_resolver!=assigned:
+        raise notice("La persona que resolvió debe coincidir con el responsable del ticket.")
+    resolver=assigned if assigned in people else submitted_resolver
     if resolver not in people:
-        raise notice("Selecciona la persona que resolvió.")
+        raise notice("Selecciona una persona activa del área, con permiso de gestión y acceso al proyecto.")
     normalized=sla_catalog.normalized_area(issue["area"] or "")
     area=next((a for a in data["areas"] if sla_catalog.normalized_area(a["name"])==normalized),None) if normalized else None
     if not area:
@@ -107,7 +138,7 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     return result
 
 def save(db,issue,form,state,uid,now,notice):
-    directory_data=directory(db,uid)
+    directory_data=directory(db,uid,issue)
     def field(key):
         v=form.get("closure_"+key,"")
         return v.strip() if isinstance(v,str) else ""
@@ -141,6 +172,8 @@ def manage_option(db,form,notice):
     name=form.get("name","").strip()
     if action!="add" and not code:
         raise notice("Selecciona una opción del catálogo.")
+    if category=="area":
+        raise notice("Las áreas se administran únicamente en Configuración / Departamentos.",403)
     if category not in DEFAULTS or action not in ("add","rename","disable","enable"):
         raise notice("Acción de catálogo inválida.")
     if action in ("add","rename") and not 0<len(name)<=100:
