@@ -3,7 +3,8 @@
 <div class="workspace-toolbar"><div><p class="eyebrow">Recursos</p><h2>Disponibilidad de usuarios</h2></div>{{opener('availability-filters')}}</div>
 {% call dialog('availability-filters','Filtros de disponibilidad') %}<label>Grupo<select data-availability-project><option value="">Todos los grupos</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label><label>Técnico<select data-availability-user><option value="">Todos los técnicos</option>{% for u in dashboard_people %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select></label>{% endcall %}
 <div class="calendar-nav"><button type="button" data-availability-prev>‹</button><strong data-availability-month></strong><button type="button" data-availability-next>›</button><button type="button" data-availability-today>Hoy</button></div>
-<p class="availability-note">Las celdas ocupadas representan solicitudes activas con actividad durante el mes. El punto verde indica una sesión reciente en el portal.</p>
+<p class="availability-note">Actividad de solicitudes abiertas por día · Punto verde: sesión reciente.</p>
 <div class="availability-scroll"><table class="availability-table"><thead data-availability-head></thead><tbody data-availability-body></tbody></table></div>
+<div class="availability-pages"><button type="button" data-availability-page-prev aria-label="Usuarios anteriores">‹</button><span data-availability-page-label aria-live="polite"></span><button type="button" data-availability-page-next aria-label="Usuarios siguientes">›</button></div>
 <div hidden>{% for u in dashboard_people %}<span data-person data-id="{{u.id}}" data-name="{{u.name}}" data-active="{{1 if u.active else 0}}"></span>{% endfor %}{% for i in all_issues if i.assignee and i.state not in ['Resuelta','Cerrada'] %}<span data-load data-user="{{i.assignee}}" data-project="{{i.project}}" data-stamp="{{i.updated}}"></span>{% endfor %}</div>
 </section>
