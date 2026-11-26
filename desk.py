@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import issue_lifecycle
+import routing_policy
 import classification_catalog
 import closure_catalog
 import iam
@@ -989,6 +990,8 @@ def portal(db, env, append_header):
         entries = classification_catalog.records(db)
         detail_directory=triage.directory(db,uid,admin,now)
         allowed_areas=detail_directory["areas"]
+        if method=="POST" and manage and classification["area"] and not routing_policy.can_manage_area(db,uid,admin,classification["area"]):
+            raise Notice("Solo el departamento responsable puede modificar esta incidencia.",403)
         kinds = {r["code"]:r["name"] for r in sla_catalog.all_records(db) if not r["archived"] and r["project"] in (None,item["project"]) and any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(b) for a in r["areas"] for b in allowed_areas)}
         if classification["kind"] and classification["kind"] not in kinds:
             kinds[classification["kind"]]=next((r["name"] for r in entries if r["code"]==classification["kind"]),classification["kind"])
@@ -998,8 +1001,8 @@ def portal(db, env, append_header):
             if not manage:
                 raise Notice("Acceso restringido.",403)
             assignee=number(form,"assignee") if form.get("assignee") else None
-            names={int(u["id"]):u["name"] for u in detail_directory["users"].get(classification["area"],[]) if u["project"]==str(item["project"])}
-            if classification["area"] not in allowed_areas:
+            names={int(u["id"]):u["name"] for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
+            if not classification["area"] or not any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(classification["area"]) for a in allowed_areas):
                 raise Notice("Canaliza la incidencia a un departamento autorizado antes de asignarla.",403)
             if assignee is not None and assignee not in names:
                 raise Notice("Selecciona un integrante del proyecto.")
@@ -1049,7 +1052,7 @@ def portal(db, env, append_header):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
                     raise Notice("No puedes canalizar fuera de tu departamento.",403)
-                eligible={int(u["id"]) for u in detail_directory["users"].get(area,[]) if u["project"]==str(item["project"])}
+                eligible={int(u["id"]) for u in routing_policy.area_people(detail_directory,area) if u["project"]==str(item["project"])}
                 if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
                     raise Notice("Selecciona un responsable del departamento autorizado.",403)
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
@@ -1124,7 +1127,7 @@ def portal(db, env, append_header):
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
             templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
         suggested = None
-        eligible_ids={int(u["id"]) for u in detail_directory["users"].get(classification["area"],[]) if u["project"]==str(item["project"])}
+        eligible_ids={int(u["id"]) for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
         if manage and not item["assignee"] and eligible_ids:
             candidates=db.rows("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
                 JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')

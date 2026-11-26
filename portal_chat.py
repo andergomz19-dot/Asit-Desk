@@ -31,21 +31,33 @@ def dispatch(db, now, issue=None, agent=None):
     if agent is not None:
         filters.append("u.id=?")
         args.append(agent)
-    match = db.one("""SELECT i.id, i.state, u.id AS uid FROM waiting_public_chats q
-        JOIN issues i ON i.id=q.issue CROSS JOIN support_presence presence
+    from routing_policy import candidates
+    from sla_catalog import normalized_area
+    rows=db.rows("""SELECT i.id,i.project,i.state,i.updated,COALESCE(c.area,'') AS area,u.id AS uid
+        FROM waiting_public_chats q JOIN issues i ON i.id=q.issue
+        LEFT JOIN issue_class c ON c.issue=i.id CROSS JOIN support_presence presence
         JOIN users u ON u.id=presence.uid
-        LEFT JOIN user_permissions perm ON perm.uid=u.id AND perm.permission='manage'
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
-        AND u.first_login=0 AND u.password<>'disabled' AND u.active=1 AND i.assignee IS NULL
+        AND u.first_login=0 AND u.active=1 AND u.password<>'disabled' AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
-        AND (u.role='Administrador' OR COALESCE(perm.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='manage'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
+        AND u.role NOT IN ('Administrador','Usuario')
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
-        AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id))
-        """ + "".join(" AND "+f for f in filters) + """
+        AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id)
+        """+"".join(" AND "+f for f in filters)+"""
         ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
-            AND work.state NOT IN ('Resuelta','Cerrada')), u.id LIMIT 1""", *args)
-    if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
-                        match["uid"],now,match["id"]).rowcount:
+            AND work.state NOT IN ('Resuelta','Cerrada')),u.id""",*args)
+    eligible={}
+    match=None
+    for row in rows:
+        project=row["project"]
+        if project not in eligible:
+            eligible[project]={u["id"]:u["area"] for u in candidates(db,project=project)}
+        area=eligible[project].get(row["uid"])
+        if area and (not row["area"] or normalized_area(row["area"])==normalized_area(area)):
+            match=row
+            break
+    if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
+                        match["uid"],max(now,match["updated"]+1),match["id"],match["updated"]).rowcount:
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
         db.run("""INSERT INTO events(issue,author,body,stamp)
             SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=?""",now,match["id"])

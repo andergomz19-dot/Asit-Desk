@@ -116,11 +116,9 @@ def classify_mail(db,subject,body,intake,diagnostic=None):
         return client,intake,None,None,None
     row,area=winner["row"],winner["area"]
     # Only a unique, active catalog-authorized person in the project's area.
-    people=[u["id"] for u in db.rows("""SELECT u.id FROM users u
-        JOIN iam_departments d ON d.id=u.department_id
-        WHERE u.active=1 AND u.password<>'disabled' AND d.active=1 AND d.name=?
-        AND u.role<>'Administrador' AND EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.project=?)""",area,project)
-        if u["id"] in row["people"]]
+    from routing_policy import candidates
+    people=[u["id"] for u in candidates(db,project=project)
+            if sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(area) and u["id"] in row["people"]]
     assignee=people[0] if len(people)==1 else None
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION)
     return client,project,row,area,assignee
@@ -156,9 +154,12 @@ def receive(db, message, attachments=(), skipped=()):
         db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                iid,"Solicitante · correo",body,now)["id"]
-        if not automatic and db.run(
+        previous=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
+            FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?"""+(" FOR UPDATE OF i" if not isinstance(db.conn,__import__("sqlite3").Connection) else ""),iid)
+        if not automatic and previous["state"]=="Resuelta" and db.run(
             "UPDATE issues SET state='En atención' WHERE id=? AND state='Resuelta'", iid
         ).rowcount:
+            sla_catalog.update(db,dict(previous),previous["area"],previous["kind"],"En atención",uid,now,ValueError)
             db.run("DELETE FROM resolutions WHERE issue=?", iid)
             event_body = "Estado: Resuelta → En atención\n" + event_body
             queue_status(db,iid,"Resuelta","En atención")
