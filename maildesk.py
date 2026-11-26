@@ -23,6 +23,7 @@ def install(db, ident):
     for table in [
         "mail_threads(issue INTEGER PRIMARY KEY REFERENCES issues, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE)",
         "mail_seen(message TEXT PRIMARY KEY)",
+        "mail_attachment_scans(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id))",
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
     ]:
@@ -124,7 +125,7 @@ def classify_mail(db,subject,body,intake,diagnostic=None):
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION)
     return client,project,row,area,assignee
 
-def receive(db, message):
+def receive(db, message, attachments=(), skipped=()):
     if "@removed" in message:
         return
     address = message.get("from", {}).get("emailAddress", {}).get("address", "").strip().lower()
@@ -149,11 +150,12 @@ def receive(db, message):
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
     event_body = "De: " + address + "\n" + body
+    chat_id=None
     if thread:
         iid = thread["issue"]
         db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
-        db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",
-               iid,"Solicitante · correo",body,now)
+        chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
+               iid,"Solicitante · correo",body,now)["id"]
         if not automatic and db.run(
             "UPDATE issues SET state='En atención' WHERE id=? AND state='Resuelta'", iid
         ).rowcount:
@@ -190,6 +192,7 @@ def receive(db, message):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
+    store_attachments(db,iid,message["id"],attachments,skipped,uid,now,chat_id)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
@@ -198,6 +201,87 @@ def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-c
     with urlopen(Request(url, data=json.dumps(payload).encode() if payload is not None else None, headers=headers), timeout=25) as response:
         data = response.read()
         return json.loads(data) if data else {}
+
+MAX_INBOUND_FILES=5
+MAX_INBOUND_BYTES=5*1024*1024
+
+def fetch_attachments(message_id,token):
+    """Retrieve actual file bytes from Graph, not attachment names in HTML."""
+    root=GRAPH+"/messages/"+quote(message_id,safe="")+"/attachments"
+    url=root+"?$select=id,name,size,isInline&$top=50"
+    files,skipped=[],[]
+    total=0
+    for _ in range(10):
+        page=graph(url,token)
+        for item in page.get("value",[]):
+            if item.get("isInline"):
+                continue
+            name="".join(ch for ch in str(item.get("name") or "archivo") if ch.isprintable()).replace("/", "_").replace("\\", "_")[:180] or "archivo"
+            if item.get("@odata.type")!="#microsoft.graph.fileAttachment":
+                skipped.append(name+" (tipo no admitido)")
+                continue
+            size=item.get("size")
+            if len(files)>=MAX_INBOUND_FILES or not isinstance(size,int) or size<0 or size>MAX_INBOUND_BYTES-total:
+                skipped.append(name+" (límite de archivos o tamaño)")
+                continue
+            detail=graph(root+"/"+quote(item["id"],safe=""),token)
+            encoded=detail.get("contentBytes")
+            if not isinstance(encoded,str):
+                raise ValueError("Graph no devolvió los bytes del adjunto")
+            if len(encoded)>4*((MAX_INBOUND_BYTES-total+2)//3):
+                skipped.append(name+" (límite de tamaño)")
+                continue
+            data=base64.b64decode(encoded,validate=True)
+            if len(data)>MAX_INBOUND_BYTES-total:
+                skipped.append(name+" (límite de tamaño)")
+                continue
+            files.append((name,data))
+            total+=len(data)
+        url=page.get("@odata.nextLink")
+        if not url:
+            return files,skipped
+    skipped.append("Listado de adjuntos excedió el límite de páginas")
+    return files,skipped
+
+def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None):
+    if not db.run("INSERT INTO mail_attachment_scans(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid).rowcount:
+        return
+    if files:
+        if chat_id is None:
+            chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
+                           iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
+        for filename,data in files:
+            fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
+            db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
+        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,actor,
+               "Archivos recibidos por correo: "+", ".join(n for n,_ in files),now)
+        db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+    if skipped:
+        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
+                     "Adjuntos de correo no importados: "+", ".join(skipped)[:2000],now)["id"]
+        db.run("INSERT INTO internal_events VALUES(?)",event)
+
+def recover_attachments(db,token):
+    """Bounded backfill for the last inbound message retained on existing tickets."""
+    for row in db.rows("""SELECT o.issue,o.message,t.address,o.conversation,i.reporter
+        FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue JOIN issues i ON i.id=o.issue
+        LEFT JOIN mail_attachment_scans s ON s.message=o.message
+        WHERE s.message IS NULL AND o.conversation LIKE ? ORDER BY o.issue DESC LIMIT 10""",MAILBOX+":%"):
+        try:
+            message=graph(GRAPH+"/messages/"+quote(row["message"],safe="")+"?$select=id,conversationId,from,hasAttachments",token)
+            sender=(message.get("from") or {}).get("emailAddress",{}).get("address","").strip().lower()
+            if sender!=row["address"].strip().lower() or MAILBOX+":"+(message.get("conversationId") or message["id"])!=row["conversation"]:
+                files,skipped=[],["No se pudo comprobar la correspondencia del mensaje original"]
+            elif message.get("hasAttachments"):
+                files,skipped=fetch_attachments(row["message"],token)
+            else:
+                files,skipped=[],[]
+        except HTTPError as exc:
+            if exc.code!=404:
+                raise
+            files,skipped=[],["Mensaje o adjunto original no disponible en Outlook"]
+        store_attachments(db,row["issue"],row["message"],files,skipped,row["reporter"],int(time.time()))
+        db.conn.commit()
 
 def sync(db):
     account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",MAILBOX)
@@ -222,17 +306,19 @@ def sync(db):
             if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", row["id"]):
                 continue
             try:
-                message = graph(GRAPH+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders",token)
+                message = graph(GRAPH+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders,hasAttachments",token)
             except HTTPError as exc:
                 if exc.code == 404:
                     continue
                 raise
-            receive(db, message)
+            files,skipped=fetch_attachments(message["id"],token) if message.get("hasAttachments") else ([],[])
+            receive(db,message,files,skipped)
         url = page.get("@odata.nextLink") or page["@odata.deltaLink"]
         db.run("UPDATE mail_cursor SET url=? WHERE mailbox=?",url,MAILBOX)
         db.conn.commit()
         if "@odata.nextLink" not in page:
             break
+    recover_attachments(db,token)
     for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
             LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
