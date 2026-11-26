@@ -332,39 +332,47 @@ with sync_playwright() as playwright:
         assert_detail_fits()
 
         expect(page.locator("#issue-follow-form select[name=kind],#issue-follow-form select[name=area],#issue-follow-form select[name=assignee]")).to_have_count(0)
+        expect(page.locator("#closure-inline")).to_be_hidden()
+        expect(page.locator("#closure-dialog")).to_have_count(0)
         for target in ("Resuelta","Cerrada"):
-            page.locator("#issue-follow-form textarea[name=body]").fill("   ")
             page.locator("#issue-follow-form select[name=state]").select_option(target)
-            expect(page.locator("#closure-dialog")).to_be_hidden()
-            expect(page.locator("#issue-follow-error")).to_contain_text("obligatoria")
-            expect(page.locator("#issue-follow-form select[name=state]")).to_have_value("En atención")
-        page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
-        page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
-        expect(page.locator("#closure-dialog")).to_be_visible()
+            expect(page.locator("#closure-inline")).to_be_visible()
+            expect(page.locator("#issue-follow-form select[name=state]")).to_have_value(target)
         expect(page.locator("[name=closure_client]")).to_have_value("pemex")
         expect(page.locator("[name=closure_resolver]")).to_have_value("1")
         expect(page.locator("[name=closure_area]")).to_have_value("area-0")
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
         assert set(page.locator("[name=closure_solution] option").all_text_contents())=={"Seleccionar…","Interna","Cliente","Derechohabiente","Proveedor"}
-        # Both action buttons must occupy a separate, unobstructed row.
-        assert page.locator("#closure-dialog").evaluate("""d=>{
-            const fields=d.querySelector('.closure-fields').getBoundingClientRect();
-            const actions=d.querySelector('.closure-actions').getBoundingClientRect();
-            return fields.bottom <= actions.top+1 && Math.abs(actions.bottom-d.getBoundingClientRect().bottom)<=3;
-        }""")
-        page.locator("#closure-cancel").tap(trial=True)
-        page.locator("#closure-cancel").tap()
-        expect(page.locator("#issue-follow-form select[name=state]")).to_have_value("En atención")
+        page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
+        page.locator("#issue-follow-form select[name=state]").select_option("En atención")
+        expect(page.locator("#closure-inline")).to_be_hidden()
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
-        page.evaluate("""document.querySelector('#issue-follow-form').addEventListener('submit', event => {event.preventDefault();window.resolutionSent=Object.fromEntries(new FormData(event.target));});""")
+        page.evaluate("""window.fetchOriginal=window.fetch;window.fetch=async (url, opts)=>{
+          if(url==='/incidencias/9' && opts?.method==='POST'){
+            window.resolutionSent=Object.fromEntries(opts.body);
+            return new Response(JSON.stringify({error:'Conflicto de prueba'}),{status:409,headers:{'Content-Type':'application/json'}});
+          }
+          return window.fetchOriginal(url,opts);
+        };""")
         page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
         page.locator("[name=closure_solution]").select_option("solution-type-cliente")
-        page.locator("#closure-form button[type=submit]").tap()
+        page.locator("#issue-follow-form input[type=file]").set_input_files({"name":"evidencia.txt","mimeType":"text/plain","buffer":b"prueba"})
+        assert_detail_fits()
+        page.locator("#issue-follow-form button[value=send]").tap()
+        expect(page.locator("#issue-follow-error")).to_contain_text("Conflicto de prueba")
+        expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
+        assert page.locator("#issue-follow-form input[type=file]").evaluate("e=>e.files[0].name")=="evidencia.txt"
         assert page.evaluate("window.resolutionSent.body")=="Respuesta de prueba"
         assert page.evaluate("window.resolutionSent.closure_solution")=="solution-type-cliente"
         assert page.evaluate("window.resolutionSent.state")=="Resuelta"
+        expect(page.locator("#issue-follow-form button[value=send]")).to_be_enabled()
         assert_detail_fits()
+        page.evaluate("""window.fetch=async (url,opts)=>url==='/incidencias/9'&&opts?.method==='POST'
+          ?new Response(JSON.stringify({ok:true,location:'/incidencias?resultado=resuelta&folio=9'}),{headers:{'Content-Type':'application/json'}})
+          :window.fetchOriginal(url,opts);""")
+        page.locator("#issue-follow-form button[value=send]").tap()
+        page.wait_for_url("**/incidencias?resultado=resuelta&folio=9")
         page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
         expect(page.locator("#new-assignee")).to_be_disabled()
         page.locator("#new-area").select_option("Sistemas")
