@@ -214,6 +214,58 @@ def main():
         assert status_count(pending,"Escalada")==1
         assert db.one("SELECT address FROM mail_threads WHERE issue=?",pending)["address"]=="solicitante@example.test"
         assert not db.one("SELECT issue FROM outlook_threads WHERE issue=?",pending)
+        # All effective updates notify once; private drafts and no-op updates do not.
+        def mail_count(issue):
+            return db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",issue)["n"]
+        def quick_update(field,val,expected=200):
+            import json
+            current=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+            raw=json.dumps(dict(campo=field,valor=val,version=current)).encode()
+            env=dict(PATH_INFO="/incidencias/"+str(rid)+"/quick-update",QUERY_STRING="",REQUEST_METHOD="POST",
+                     CONTENT_LENGTH=str(len(raw)),CONTENT_TYPE="application/json",HTTP_X_CSRFTOKEN="csrf",HTTP_COOKIE="desk=admin")
+            env["wsgi.input"]=io.BytesIO(raw)
+            got=[]
+            data=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
+            assert got==[expected],(got,data)
+        n=mail_count(rid)
+        p=db.one("SELECT priority FROM issues WHERE id=?",rid)["priority"]
+        next_priority="Crítica" if p!="Crítica" else "Baja"
+        quick_update("prioridad",next_priority)
+        assert mail_count(rid)==n+1
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Prioridad:%")
+        quick_update("prioridad",next_priority)
+        assert mail_count(rid)==n+1
+        quick_update("responsable","")
+        assert mail_count(rid)==n+2
+        quick_update("responsable",str(tech))
+        assert mail_count(rid)==n+3
+        quick_update("kind","")
+        assert mail_count(rid)==n+4
+        quick_update("kind","official-sla-16")
+        assert mail_count(rid)==n+5
+        quick_update("area","Sistemas")
+        assert mail_count(rid)==n+6
+        quick_update("area","Sistemas")
+        assert mail_count(rid)==n+6
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        detail="/incidencias/"+str(rid)
+        assert b"Destino de la respuesta" not in call(detail)[0]
+        call(detail,data=dict(version=v,state="En espera",body="Borrador no enviado",action="draft"),status=303)
+        assert mail_count(rid)==n+6
+        call(detail,data=dict(version=v,state="En espera",body="Seguimiento visible sin cambio de estado"),status=303)
+        assert mail_count(rid)==n+7
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Seguimiento visible sin cambio de estado%")
+        call(detail+"/chat",data=dict(message="Mensaje adicional de soporte"),status=303)
+        assert mail_count(rid)==n+8
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Mensaje adicional de soporte%")
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call(detail,data=dict(version=v,state="En espera",body="Seguimiento privado anterior",mode="internal"),status=303)
+        assert mail_count(rid)==n+8
+        # Initial receipt for an authenticated requester with a registered email.
+        _,new_headers=call(data=dict(data,area="",kind="",assignee="",title="Alta con confirmación"),cookie="requester",status=303)
+        created_id=int(new_headers["Location"].split("/")[-1])
+        assert mail_count(created_id)==1
+        assert db.one("SELECT body FROM mail_out WHERE issue=?",created_id)["body"].startswith("ASIT DESK · Registro")
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
