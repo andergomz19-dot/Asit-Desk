@@ -1,0 +1,103 @@
+"""Diagnostic regression tests against the unchanged production application.
+Uses an isolated throwaway SQLite database and no real mail/network calls.
+A failing policy check is reported individually; all checks still execute.
+"""
+import io, os, sys, tempfile, time
+from pathlib import Path
+from urllib.parse import urlencode
+from cryptography.fernet import Fernet
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    failures=[]
+    def check(name, condition, evidence=""):
+        print(("PASS" if condition else "FAIL")+" | "+name+" | "+str(evidence),flush=True)
+        if not condition:
+            failures.append(name)
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/audit.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345",ASIT_SECURITY_KEY=Fernet.generate_key().decode())
+        import desk
+        desk.initialize()
+        db=desk.DB()
+        now=int(time.time())
+        pm="Redes Personas Morales"
+        farm="Redes Farmacia"
+        db.run("UPDATE users SET first_login=0 WHERE id=1")
+        def user(rfc,name,area,role):
+            dep=db.one("SELECT id FROM iam_departments WHERE name=?",area)["id"]
+            return db.one("INSERT INTO users(rfc,name,department,department_id,role,password,first_login) VALUES(?,?,?,?,?,'test',0) RETURNING id",rfc,name,area,dep,role)["id"]
+        tech=user("TEST000101ABC","Agente PM",pm,"Agente")
+        other=user("TEST000102ABC","Agente Farmacia",farm,"Agente")
+        requester=user("TEST000103ABC","Solicitante",pm,"Usuario")
+        denied=user("TEST000104ABC","Agente sin gestionar",pm,"Agente")
+        db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'manage',0)",denied)
+        pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto auditoría','',1) RETURNING id")["id"]
+        for uid in (tech,other,requester,denied):
+            db.run("INSERT INTO members VALUES(?,?)",pid,uid)
+        for cookie,uid in (("admin",1),("pm",tech),("farm",other),("requester",requester)):
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(cookie),uid,"csrf",now+7200)
+            desk.security.record_session(db,desk.digest(cookie),now,True)
+        db.conn.commit()
+        def request(path, data=None, cookie="admin"):
+            payload=urlencode(dict(csrf="csrf",**data)).encode() if data is not None else b""
+            env=dict(PATH_INFO=path,QUERY_STRING="",REQUEST_METHOD="POST" if data is not None else "GET",CONTENT_LENGTH=str(len(payload)),HTTP_COOKIE="desk="+cookie,CONTENT_TYPE="application/x-www-form-urlencoded")
+            env["wsgi.input"]=io.BytesIO(payload)
+            result=[]
+            raw=b"".join(desk.application(env,lambda s,h:result.append((int(s.split()[0]),dict(h)))))
+            return result[0][0],raw
+        def new_ticket(title,mail=False):
+            if mail:
+                message=dict(id="audit-original",conversationId="audit-thread",subject=title,body=dict(content="Prueba aislada"),**{"from":{"emailAddress":{"address":"audit@example.test"}}})
+                desk.maildesk.receive(db,message)
+                iid=db.one("SELECT id FROM issues WHERE title=?",title)["id"]
+                db.run("UPDATE issues SET project=?,assignee=?,state='En atención' WHERE id=?",pid,tech,iid)
+            else:
+                iid=desk.issue_lifecycle.create(db,pid,title,"Prueba","Media","En atención",requester,tech,now)
+                desk.assign_folio(db,iid,"pemex")
+            db.run("INSERT INTO issue_clients(issue,client) VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET client=excluded.client",iid,"pemex")
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area",iid,"official-sla-16",pm)
+            desk.sla_catalog.update(db,dict(id=iid,project=pid,priority="Media",area="",kind="",state="Nueva"),pm,"official-sla-16","En atención",1,now,desk.Notice)
+            db.conn.commit()
+            return iid
+        def resolve(iid,cookie):
+            version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
+            return request("/incidencias/"+str(iid),dict(version=version,state="Resuelta",body="Evidencia sintética de auditoría",closure_solution="solution-type-cliente"),cookie)[0]
+        iid=new_ticket("Prueba control de actor")
+        status=resolve(iid,"farm")
+        state=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
+        check("ACL_ACTOR_AREA",status in (403,404) and state=="En atención",f"HTTP={status}; estado={state}")
+        scope=dict(id=iid,project=pid,client_key="pemex",project_name="Proyecto auditoría",area=pm,kind="official-sla-16",assignee=tech)
+        closure=desk.closure_catalog.directory(db,1,scope)
+        valid={u["id"] for u in closure["people"]}
+        check("CATALOGO_RESOLUTOR",valid=={tech},f"candidatos={len(valid)}")
+        candidates={int(u["id"]) for u in desk.triage.directory(db,1,True,now)["users"].get(pm,[]) if u["project"]==str(pid)}
+        check("ASIGNACION_SOLICITANTE",requester not in candidates,f"solicitante_incluido={requester in candidates}")
+        check("ASIGNACION_PERMISO_DENEGADO",denied not in candidates,f"sin_gestion_incluido={denied in candidates}")
+        iid=new_ticket("Prueba resolución y reapertura",mail=True)
+        status=resolve(iid,"pm")
+        clock=desk.sla_catalog.snapshot(db,iid)
+        check("RESOLUCION_AUTORIZADA",status==303 and db.one("SELECT state FROM issues WHERE id=?",iid)["state"]=="Resuelta" and bool(clock.get("sla_completed_at")),f"HTTP={status}; SLA_finalizado={bool(clock.get('sla_completed_at'))}")
+        # Simulate a reply received later, with no Graph API or real outbound send.
+        desk.maildesk.receive(db,dict(id="audit-reply",conversationId="audit-thread",subject="Respuesta",body=dict(content="Persiste la incidencia"),**{"from":{"emailAddress":{"address":"audit@example.test"}}}))
+        db.conn.commit()
+        reopened=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
+        clock=desk.sla_catalog.snapshot(db,iid)
+        check("REAPERTURA_ESTADO",reopened=="En atención",reopened)
+        check("REAPERTURA_SLA",reopened=="En atención" and clock.get("sla_completed_at") is None and clock.get("resolved_at") is None and clock.get("classification_close") is None,f"finalizado={bool(clock.get('sla_completed_at'))}; resuelto={bool(clock.get('resolved_at'))}; cierre={bool(clock.get('classification_close'))}")
+        public=desk.issue_lifecycle.create(db,pid,"Chat público de prueba","Prueba","Media","Nueva",requester,None,now)
+        db.run("INSERT INTO waiting_public_chats(issue) VALUES(?)",public)
+        db.run("INSERT INTO support_presence(uid,stamp) VALUES(?,?)",1,now)
+        desk.portal_chat.dispatch(db,now,issue=public,agent=1)
+        db.conn.commit()
+        assignee=db.one("SELECT assignee FROM issues WHERE id=?",public)["assignee"]
+        check("CHAT_EXCLUYE_ADMIN",assignee!=1,f"asignado_admin={assignee==1}")
+        check("INTEGRIDAD_FK",not db.rows("PRAGMA foreign_key_check"))
+        db.conn.close()
+    print("AUDIT_TOTAL | "+str(len(failures))+" fallos de 9 comprobaciones",flush=True)
+    if failures:
+        raise SystemExit(1)
+
+if __name__=="__main__":
+    main()
