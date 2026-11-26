@@ -321,6 +321,13 @@ with sync_playwright() as playwright:
         expect(page.locator("[name=closure_area]")).to_have_value("area-0")
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
+        # Both action buttons must occupy a separate, unobstructed row.
+        assert page.locator("#closure-dialog").evaluate("""d=>{
+            const fields=d.querySelector('.closure-fields').getBoundingClientRect();
+            const actions=d.querySelector('.closure-actions').getBoundingClientRect();
+            return fields.bottom <= actions.top+1 && actions.bottom <= d.getBoundingClientRect().bottom+1;
+        }""")
+        page.locator("#closure-cancel").tap(trial=True)
         page.locator("#closure-cancel").tap()
         expect(page.locator("#issue-follow-form select[name=state]")).to_have_value("En atención")
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
