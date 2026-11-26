@@ -1092,6 +1092,7 @@ def portal(db, env, append_header):
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             WHERE o.issue=? ORDER BY o.id""",iid) if manage else []
         ctx["deliveries"]=pending
+        ctx["has_notification_email"]=bool(maildesk.status_recipient(db,iid)) if manage else False
         ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
             ctx.update(closure_data=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{item["project"]})),
