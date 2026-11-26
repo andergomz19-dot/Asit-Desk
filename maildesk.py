@@ -73,10 +73,17 @@ def ensure_chat_link(db,iid,address):
 def mail_words(text):
     return " "+" ".join(re.findall(r"[a-z0-9]+",unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()))+" "
 
-def classify_mail(db,subject,body,intake):
-    # Coincidencias literales de frases completas del catálogo, no inferir por palabras sueltas.
-    text=(subject+"\n"+body)[:4200]
-    client=project_client(text)
+def classify_mail(db,subject,body,intake,diagnostic=None):
+    import smart_triage
+    def note(reason,**extra):
+        if diagnostic is not None:
+            diagnostic.update(reason=reason,**extra)
+    # Client identification uses only the current subject and unquoted body.
+    clients=smart_triage.clients_in(subject[:200])|smart_triage.clients_in(smart_triage.clean_body(body))
+    if len(clients)>1:
+        note("varios clientes mencionados")
+        return None,intake,None,None,None
+    client=next(iter(clients),None)
     project=intake
     if client in CLIENTS:
         candidates=[p["id"] for p in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
@@ -84,27 +91,25 @@ def classify_mail(db,subject,body,intake):
             WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)
             AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)""")
             if (p["client"] or project_client(p["name"]))==client]
+        if len(candidates)>1:
+            note("varios proyectos activos para el cliente")
+            return client,intake,None,None,None
         if len(candidates)==1:project=candidates[0]
     active={sla_catalog.normalized_area(a):a for a in sla_catalog.area_names(db)}
-    matches=[]
-    words=mail_words(text)
-    for r in sla_catalog.all_records(db):
-        phrase=mail_words(r["name"])
-        if r["archived"] or r["project"] not in (None,project) or len(phrase.split())<2 or phrase not in words:
-            continue
-        for area in r["areas"]:
-            name=active.get(sla_catalog.normalized_area(area))
-            if name and (r["code"],name) not in [(m[0]["code"],m[1]) for m in matches]:
-                matches.append((r,name))
-    if len(matches)!=1:return client,intake,None,None,None
-    row,area=matches[0]
-    # Solo una persona expresamente autorizada por la clasificación y por el proyecto.
+    winner,reason=smart_triage.decide(subject,body,sla_catalog.all_records(db),active,project,intake)
+    if winner is None:
+        note(reason)
+        return client,intake,None,None,None
+    row,area=winner["row"],winner["area"]
+    # Only a unique, active catalog-authorized person in the project's area.
     people=[u["id"] for u in db.rows("""SELECT u.id FROM users u
         JOIN iam_departments d ON d.id=u.department_id
         WHERE u.active=1 AND u.password<>'disabled' AND d.active=1 AND d.name=?
         AND u.role<>'Administrador' AND EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.project=?)""",area,project)
         if u["id"] in row["people"]]
-    return client,project,row,area,people[0] if len(people)==1 else None
+    assignee=people[0] if len(people)==1 else None
+    note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION)
+    return client,project,row,area,assignee
 
 def receive(db, message):
     if "@removed" in message:
@@ -146,7 +151,8 @@ def receive(db, message):
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
-        client,project,classification,area,assignee=classify_mail(db,subject,body,pid) if not automatic else (project_client(subject),pid,None,None,None)
+        diagnostic={}
+        client,project,classification,area,assignee=classify_mail(db,subject,body,pid,diagnostic) if not automatic else (project_client(subject),pid,None,None,None)
         priority=default_priority(db)
         from issue_lifecycle import create as create_issue
         state="En atención" if assignee is not None else "Nueva"
@@ -154,7 +160,10 @@ def receive(db, message):
         if classification:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
-            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática por coincidencia de catálogo: "+area+" · "+classification["name"],now)
+            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+" | Puntuación de regla: "+str(diagnostic["score"])+"/100 | "+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados."),now)
+            db.run("INSERT INTO internal_events VALUES(?)",e["id"])
+        elif not automatic:
+            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
