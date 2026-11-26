@@ -312,6 +312,18 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/9")
         expect(page.locator(".issue-detail-layout")).to_be_visible()
+        # Check genuine viewport containment, before and after resolution.
+        def assert_detail_fits():
+            metrics=page.evaluate("""() => ({
+                width: innerWidth, scroll: document.documentElement.scrollWidth,
+                overflowing: [...document.querySelectorAll('main .issue-detail-layout *')].filter(e=>{
+                    const r=e.getBoundingClientRect();return r.width && (r.right>innerWidth+1 || r.left < -1);
+                }).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right})).slice(0,20)
+            })""")
+            assert metrics["scroll"]<=metrics["width"],metrics
+            assert not metrics["overflowing"],metrics
+        assert_detail_fits()
+
         expect(page.locator("#issue-follow-form select[name=kind],#issue-follow-form select[name=area],#issue-follow-form select[name=assignee]")).to_have_count(0)
         page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
         page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
@@ -338,7 +350,7 @@ with sync_playwright() as playwright:
         assert page.evaluate("window.resolutionSent.body")=="Respuesta de prueba"
         assert page.evaluate("window.resolutionSent.closure_solution")=="solution-0"
         assert page.evaluate("window.resolutionSent.state")=="Resuelta"
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_detail_fits()
         page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
         expect(page.locator("#new-assignee")).to_be_disabled()
         page.locator("#new-area").select_option("Sistemas")
