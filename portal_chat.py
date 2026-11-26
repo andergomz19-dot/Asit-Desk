@@ -49,9 +49,8 @@ def dispatch(db, now, issue=None, agent=None):
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
         db.run("""INSERT INTO events(issue,author,body,stamp)
             SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=?""",now,match["id"])
-        if match["state"]=="Nueva":
-            from maildesk import queue_status
-            queue_status(db,match["id"],"Nueva","En atención")
+        from maildesk import queue_update
+        queue_update(db,match["id"],match["state"],"En atención" if match["state"]=="Nueva" else match["state"],["Solicitud asignada al equipo de soporte."])
         return True
     return False
 
@@ -102,12 +101,20 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
         message=form.get("message","").strip()
         if (not message and not files) or len(message)>2000:
             raise Notice("Escribe un mensaje de hasta 2,000 caracteres o adjunta un archivo.")
+        from maildesk import queue_update,status_recipient
+        support=speaker.startswith("Equipo · ")
+        if support and status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
+            raise Notice("Para enviar archivos por correo, deben sumar como máximo 2.8 MB.")
         limit(db,f"chat:{iid}",40,600,Notice)
         now=int(time.time())
         mid=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,speaker,message,now)["id"]
+        file_ids=[]
         for filename,data in files:
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
             db.run("INSERT INTO chat_files VALUES(?,?)",mid,fid)
+            file_ids.append(fid)
+        queue_update(db,iid,ticket["state"],ticket["state"],["Nuevo mensaje en el chat de la incidencia."],
+                     message if support else "",file_ids if support else ())
         return redirect(path)
     messages=db.rows("SELECT id,speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 100",iid)[::-1]
     linked={}

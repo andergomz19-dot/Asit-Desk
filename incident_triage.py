@@ -87,7 +87,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if field == "area":
         if value not in directory["areas"]:
             raise notice("Selecciona un área registrada.")
-        changes.append(f"Área: {area or 'Sin área'} → {value}")
+        if area!=value:
+            changes.append(f"Área: {area or 'Sin área'} → {value}")
         area = value
         if area!=issue["area"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,issue["project"],area)):
             kind=""
@@ -95,8 +96,9 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if field=="kind":
         if value and not any(r["code"]==value for r in sla_catalog.available(db,issue["project"],area)):
             raise notice("Selecciona una clasificación activa de esta área.")
+        if kind!=value:
+            changes.append("Clasificación: "+(next((r["name"] for r in sla_catalog.available(db,issue["project"],area) if r["code"]==value),None) or "Sin clasificar"))
         kind=value
-        changes.append("Clasificación: "+(next((r["name"] for r in sla_catalog.available(db,issue["project"],area) if r["code"]==kind),None) or "Sin clasificar"))
     if field in ("area","responsable"):
         eligible = {u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==project}
         if field=="responsable" and (not area or (value and value not in eligible)):
@@ -112,7 +114,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if field=="prioridad":
         if value not in priorities and value!=priority:
             raise notice("Prioridad inválida.")
-        changes.append(f"Prioridad: {priority} → {value}")
+        if priority!=value:
+            changes.append(f"Prioridad: {priority} → {value}")
         priority=value
     if form.get("version") != issue["updated"]:
         raise notice("Otra persona modificó esta incidencia. Actualiza la bandeja antes de continuar.",409)
@@ -128,9 +131,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         closure_catalog.save(db,issue,form,state,uid,now,notice)
     elif state!=issue["state"]:
         resolution(db,iid,uid,state)
-    if state!=issue["state"]:
-        from maildesk import queue_status
-        queue_status(db,iid,issue["state"],state)
+    from maildesk import queue_update
+    queue_update(db,iid,issue["state"],state,[x for x in changes if not x.startswith("Estado:")])
     if changes:
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                      iid,uid,"\n".join(changes),now)

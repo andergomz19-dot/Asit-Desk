@@ -43,7 +43,7 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
         "DELETE FROM internal_events WHERE event IN (SELECT id FROM events WHERE issue=?)",
     ):
         db.run(sql,iid)
-    for table in ("mail_out","outlook_threads","mail_threads","public_access","public_reports",
+    for table in ("mail_attachment_scans","mail_out","outlook_threads","mail_threads","public_access","public_reports",
                   "waiting_public_chats","issue_chat","staff_chat_assignments","draft_files","issue_drafts",
                   "sla_history","issue_sla","issue_closure","resolutions","issue_class","issue_clients",
                   "issue_folio_history","issue_folios","issue_files","events"):

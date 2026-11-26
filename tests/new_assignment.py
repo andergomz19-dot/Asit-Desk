@@ -214,6 +214,101 @@ def main():
         assert status_count(pending,"Escalada")==1
         assert db.one("SELECT address FROM mail_threads WHERE issue=?",pending)["address"]=="solicitante@example.test"
         assert not db.one("SELECT issue FROM outlook_threads WHERE issue=?",pending)
+        # All effective updates notify once; private drafts and no-op updates do not.
+        def mail_count(issue):
+            return db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",issue)["n"]
+        def quick_update(field,val,expected=200):
+            import json
+            current=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+            raw=json.dumps(dict(campo=field,valor=val,version=current)).encode()
+            env=dict(PATH_INFO="/incidencias/"+str(rid)+"/quick-update",QUERY_STRING="",REQUEST_METHOD="POST",
+                     CONTENT_LENGTH=str(len(raw)),CONTENT_TYPE="application/json",HTTP_X_CSRFTOKEN="csrf",HTTP_COOKIE="desk=admin")
+            env["wsgi.input"]=io.BytesIO(raw)
+            got=[]
+            data=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
+            assert got==[expected],(got,data)
+        n=mail_count(rid)
+        p=db.one("SELECT priority FROM issues WHERE id=?",rid)["priority"]
+        next_priority="Crítica" if p!="Crítica" else "Baja"
+        quick_update("prioridad",next_priority)
+        assert mail_count(rid)==n+1
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Prioridad:%")
+        quick_update("prioridad",next_priority)
+        assert mail_count(rid)==n+1
+        quick_update("responsable","")
+        assert mail_count(rid)==n+2
+        quick_update("responsable",str(tech))
+        assert mail_count(rid)==n+3
+        quick_update("kind","")
+        assert mail_count(rid)==n+4
+        quick_update("kind","official-sla-16")
+        assert mail_count(rid)==n+5
+        quick_update("area","Sistemas")
+        assert mail_count(rid)==n+6
+        quick_update("area","Sistemas")
+        assert mail_count(rid)==n+6
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        detail="/incidencias/"+str(rid)
+        assert b"Destino de la respuesta" not in call(detail)[0]
+        call(detail,data=dict(version=v,state="En espera",body="Borrador no enviado",action="draft"),status=303)
+        assert mail_count(rid)==n+6
+        call(detail,data=dict(version=v,state="En espera",body="Seguimiento visible sin cambio de estado"),status=303)
+        assert mail_count(rid)==n+7
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Seguimiento visible sin cambio de estado%")
+        call(detail+"/chat",data=dict(message="Mensaje adicional de soporte"),status=303)
+        assert mail_count(rid)==n+8
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Mensaje adicional de soporte%")
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call(detail,data=dict(version=v,state="En espera",body="Seguimiento privado anterior",mode="internal"),status=303)
+        assert mail_count(rid)==n+8
+        # Initial receipt for an authenticated requester with a registered email.
+        _,new_headers=call(data=dict(data,area="",kind="",assignee="",title="Alta con confirmación"),cookie="requester",status=303)
+        created_id=int(new_headers["Location"].split("/")[-1])
+        assert mail_count(created_id)==1
+        assert db.one("SELECT body FROM mail_out WHERE issue=?",created_id)["body"].startswith("ASIT DESK · Registro")
+        # Incoming files must remain downloadable and not duplicate on repeated delivery.
+        incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",
+                           body=dict(content="Archivo de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}})
+        evidence=b"contenido de prueba"
+        desk.maildesk.receive(db,incoming_file,[("CambioEAN.xlsx",evidence)])
+        desk.maildesk.receive(db,incoming_file,[("CambioEAN.xlsx",evidence)])
+        aid=db.one("SELECT id FROM issues WHERE title=?",incoming_file["subject"])["id"]
+        db.conn.commit()
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",aid)["n"]==1
+        saved=db.one("SELECT id,filename,content FROM issue_files WHERE issue=?",aid)
+        assert saved["filename"]=="CambioEAN.xlsx" and bytes(saved["content"])==evidence
+        assert db.one("SELECT file FROM chat_files WHERE file=?",saved["id"])
+        assert b"CambioEAN.xlsx" in call("/incidencias/"+str(aid))[0]
+        desk.maildesk.receive(db,dict(incoming_file,id="attachment-reply"),[("Seguimiento.xlsx",evidence)])
+        db.conn.commit()
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",aid)["n"]==2
+        # Historical recovery uses the original message and preserves the existing folio.
+        import base64
+        legacy_message=dict(incoming_file,id="attachment-legacy",conversationId="legacy-thread",subject="Adjunto histórico")
+        desk.maildesk.receive(db,legacy_message)
+        legacy=db.one("SELECT id FROM issues WHERE title=?",legacy_message["subject"])["id"]
+        db.run("DELETE FROM mail_attachment_scans WHERE message=?",legacy_message["id"])
+        db.conn.commit()
+        original_graph=desk.maildesk.graph
+        def attachment_graph(url,token):
+            if url.endswith("?$select=id,conversationId,from,hasAttachments"):
+                return dict(legacy_message,hasAttachments=True)
+            if "/attachments?" in url:
+                return {"value":[{"id":"file-test","name":"Original.xlsx","size":len(evidence),"isInline":False,"@odata.type":"#microsoft.graph.fileAttachment"}]}
+            if url.endswith("/attachments/file-test"):
+                return {"contentBytes":base64.b64encode(evidence).decode()}
+            raise AssertionError(url)
+        desk.maildesk.graph=attachment_graph
+        try:
+            desk.maildesk.recover_attachments(db,"test")
+            desk.maildesk.recover_attachments(db,"test")
+        finally:
+            desk.maildesk.graph=original_graph
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",legacy)["n"]==1
+        assert bytes(db.one("SELECT content FROM issue_files WHERE issue=?",legacy)["content"])==evidence
+        lv=db.one("SELECT updated FROM issues WHERE id=?",legacy)["updated"]
+        call("/incidencias/"+str(legacy)+"/eliminar",data=dict(version=lv,confirmacion=f"{legacy:05d}",motivo="Prueba recuperación"),status=303)
+        assert not db.one("SELECT issue FROM mail_attachment_scans WHERE issue=?",legacy)
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
