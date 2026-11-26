@@ -49,7 +49,7 @@ def main():
         _,h=call(data=data,cookie="tech",status=303)
         iid=int(h["Location"].split("/")[-1])
         issue=db.one("SELECT * FROM issues WHERE id=?",iid)
-        assert issue["assignee"]==tech and issue["state"]=="Nueva"
+        assert issue["assignee"]==tech and issue["state"]=="En atención"
         assert db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)["folio"]==f"{iid:05d}"
         assert f"{iid:05d}".encode() in call(h["Location"],cookie="tech")[0]
         assert db.one("SELECT area,kind FROM issue_class WHERE issue=?",iid)["kind"]=="official-sla-16"
