@@ -99,3 +99,7 @@ jobs:
           ASIT_TEST_POSTGRES: '1'
       - run: python tests/regression_audit.py
         if: always()
+      - run: python tests/regression_audit.py
+        if: always()
+        env:
+          ASIT_AUDIT_POSTGRES: '1'
