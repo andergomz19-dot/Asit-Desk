@@ -149,6 +149,36 @@ def main():
         assert db.one("SELECT message FROM mail_seen WHERE message=?","delete-mail")
         _,h=call(data=dict(data,area="",kind="",assignee="",title="Folio no reutilizado"),cookie="admin",status=303)
         assert int(h["Location"].split("/")[-1])>mid
+        # A correctly routed mail ticket needs only the solution in the closure form.
+        desk.maildesk.receive(db,dict(id="resolution-mail",conversationId="resolution-thread",subject="Respuesta de prueba",body=dict(content="Solicitud de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}}))
+        ticket=db.one("SELECT id,updated FROM issues WHERE title=?","Respuesta de prueba")
+        rid=ticket["id"]
+        db.run("UPDATE issues SET project=?,assignee=?,state='En atención' WHERE id=?",pid,tech,rid)
+        db.run("INSERT INTO issue_clients(issue,client) VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET client=excluded.client",rid,"pemex")
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area",rid,"official-sla-16","Redes Personas Morales")
+        db.conn.commit()
+        response="Se corrigió la solicitud y se adjunta evidencia."
+        boundary="ASIT-test-boundary"
+        parts=[]
+        for key,value in dict(csrf="csrf",version=ticket["updated"],state="Resuelta",body=response,closure_solution="solution-0").items():
+            parts.append(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+key+"\"\r\n\r\n"+str(value)+"\r\n").encode())
+        parts.append(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"files\"; filename=\"evidencia.txt\"\r\nContent-Type: text/plain\r\n\r\n").encode()+b"evidencia\r\n")
+        raw=b"".join(parts)+("--"+boundary+"--\r\n").encode()
+        def submit_resolution(expected):
+            env=dict(PATH_INFO="/incidencias/"+str(rid),QUERY_STRING="",REQUEST_METHOD="POST",CONTENT_LENGTH=str(len(raw)),HTTP_COOKIE="desk=admin",CONTENT_TYPE="multipart/form-data; boundary="+boundary)
+            env["wsgi.input"]=io.BytesIO(raw)
+            got=[]
+            result=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
+            assert got==[expected],(got,result[:500])
+        submit_resolution(303)
+        assert db.one("SELECT state FROM issues WHERE id=?",rid)["state"]=="Resuelta"
+        closed=db.one("SELECT * FROM issue_closure WHERE issue=?",rid)
+        assert closed["client"]=="pemex" and closed["resolver"]==tech and closed["description"]==response
+        outgoing=db.one("SELECT id,body FROM mail_out WHERE issue=? AND body=?",rid,response)
+        assert outgoing and db.one("SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file WHERE x.outgoing=?",outgoing["id"])["filename"]=="evidencia.txt"
+        assert db.one("SELECT message FROM issue_chat WHERE issue=? AND message=?",rid,response)
+        submit_resolution(409)
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=? AND body=?",rid,response)["n"]==1
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")
