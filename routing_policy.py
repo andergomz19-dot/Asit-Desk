@@ -3,8 +3,10 @@ import iam_catalogs
 from sla_catalog import normalized_area
 
 def active_departments(db):
-    return {normalized_area(r["name"]):r["name"] for r in db.rows(
-        "SELECT name FROM iam_departments WHERE active=1 AND deleted=0 ORDER BY id")}
+    result={}
+    for row in db.rows("SELECT name FROM iam_departments WHERE active=1 AND deleted=0 ORDER BY id"):
+        result.setdefault(normalized_area(row["name"]),row["name"])
+    return result
 
 def department_name(row, active):
     if row is None:
@@ -55,3 +57,8 @@ def can_manage_area(db,uid,admin,area):
         return True
     own=actor_department(db,uid)
     return bool(own and area and normalized_area(own)==normalized_area(area))
+
+def area_people(directory,area):
+    target=normalized_area(area or "")
+    return next((people for name,people in directory["users"].items()
+                 if normalized_area(name)==target),[])
