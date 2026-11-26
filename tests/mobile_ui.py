@@ -166,7 +166,14 @@ with sync_playwright() as playwright:
                 entry.press("Escape")
                 expect(page.locator(".menu-tooltip")).to_be_hidden()
                 assert page.locator("[data-home-tabs] button").count() == 6
-                assert page.locator(".activity-kpis article").count() == 7
+                assert page.locator(".activity-kpis article").count() == 16
+                assert page.locator("#home-panel table").count()==0
+                expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
+                page.locator("[data-kpi=total]").tap()
+                expect(page.locator("#dashboard-drill")).to_be_visible()
+                expect(page.locator(".dashboard-result")).to_have_count(1)
+                expect(page.locator(".dashboard-result")).to_have_attribute("href","/incidencias/9")
+                page.locator("#dashboard-drill [data-dashboard-close]").last.tap()
                 page.get_by_role("tab", name="Programador").tap()
                 assert "tab=programador" in page.url
                 assert page.locator(".calendar-day").count() >= 28
@@ -527,6 +534,14 @@ with sync_playwright() as playwright:
         desktop.keyboard.press("Escape")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         desktop.goto("https://desk.test/incidencias?multi=1",wait_until="domcontentloaded")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
+        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_hidden()
+        desktop.locator("#open-filters").click()
+        desktop.locator('[data-filter=estatus][value="Cerrada"]').check()
+        desktop.locator("#apply-filters").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_visible()
+        desktop.locator("#reset").click()
         desktop.locator("#open-filters").click()
         desktop.locator('[data-filter=area][value="SISTEMAS"]').check()
         desktop.locator('[data-filter=area][value="CAT"]').check()
@@ -546,7 +561,7 @@ with sync_playwright() as playwright:
         desktop.locator("#cancel-filters").click()
         expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
         desktop.locator("#reset").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 4 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
         desktop.close()
         browser.close()
 
