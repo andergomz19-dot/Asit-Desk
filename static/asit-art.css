@@ -183,3 +183,9 @@ th[aria-sort=none] button[data-sort]>span{font-size:0;width:1rem;height:1rem}
 #triage .triage-preview-trigger>.asit-art,#triage-preview-close>.asit-art,#close-filters>.asit-art,#erase>.asit-art,#dismiss>.asit-art{--art-size:1rem;transition:none!important;transform:none!important}
 #triage .asit-action-art::before,.triage-actions .asit-action-art::before{transition:none!important;transform:none!important}
 #triage .triage-pill.asit-action-art::before{vertical-align:middle}
+
+/* Atlas cells are square; never stretch them or decorate icon-only controls twice. */
+.layout .icon-submenu .asit-art,.layout>.module-menu .asit-art{aspect-ratio:1;flex:none;box-sizing:content-box;padding:0;overflow:visible}
+.layout .icon-submenu :is(button,a):has(>.asit-art)::before,.layout>.module-menu :is(button,a):has(>.asit-art)::before{content:none!important}
+.layout .icon-submenu :is(button,a),.layout>.module-menu :is(button,a){overflow:visible}
+.layout>.module-menu .asit-hex.asit-art{width:var(--hex-size);height:var(--hex-size)}
