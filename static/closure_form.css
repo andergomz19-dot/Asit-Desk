@@ -47,3 +47,25 @@
 #closure-dialog .closure-send-note{margin:.3rem 0;font-size:.85rem}
 @media(max-width:780px){.issue-detail-layout{grid-template-columns:minmax(0,1fr)}.issue-follow-form .follow-actions{flex-wrap:wrap}}
 
+
+/* Incident detail is not a global toolbar. Preserve content without clipping. */
+.issue-detail-layout{width:100%;max-width:100%;min-width:0}
+.issue-detail-layout .issue-detail-hero{display:block;min-height:0;width:100%;max-width:100%;color:var(--ink);padding:clamp(.85rem,2vw,1.4rem);overflow-wrap:anywhere}
+.issue-detail-hero>*{max-width:100%;min-width:0}
+.issue-detail-hero .client-badge{display:inline-flex;align-items:center;flex-wrap:wrap;white-space:normal}
+.issue-detail-hero .sla-indicator{white-space:normal;flex-wrap:wrap}
+.issue-detail-hero .issue-delete-link{white-space:normal;flex-wrap:wrap}
+.issue-request-column,.issue-follow-form,.issue-compose-tools,.issue-history{width:100%;max-width:100%;min-width:0;overflow-wrap:anywhere}
+.issue-request-column{grid-template-columns:minmax(0,1fr)}
+.issue-request-column .card,.issue-follow-form>*{min-width:0;max-width:100%}
+.issue-follow-form :is(textarea,select,input[type=file]){width:100%;max-width:100%;min-width:0}
+.issue-follow-form .issue-attach-label input[type=file]{flex:1 1 160px;width:100%;min-width:0}
+.issue-follow-form .follow-actions{min-width:0;max-width:100%;gap:.5rem}
+.issue-follow-form .follow-actions>*{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:780px){
+  .issue-detail-layout .card{padding:.85rem}
+  .issue-detail-hero h1{font-size:clamp(1.35rem,5.5vw,1.9rem);line-height:1.2}
+  .issue-follow-form .follow-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  .issue-follow-form .follow-actions>*{text-align:center;padding:.55rem .45rem;font-size:.84rem}
+}
+@media(max-width:340px){.issue-follow-form .follow-actions{grid-template-columns:minmax(0,1fr)}}
