@@ -60,7 +60,7 @@ def department_options(db):
     return list(result.values())
 
 def directory(db, uid, issue=None):
-    import iam_catalogs
+    import routing_policy
     areas=department_options(db)
     clients=client_options(db)
     people=[]
@@ -71,19 +71,8 @@ def directory(db, uid, issue=None):
         target=sla_catalog.normalized_area(issue["area"] or "")
         areas=[a for a in areas if sla_catalog.normalized_area(a["name"])==target] if target else []
         if areas:
-            for u in db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS department_name,
-                       d.active AS department_active,d.deleted AS department_deleted
-                FROM users u JOIN members m ON m.uid=u.id AND m.project=?
-                LEFT JOIN iam_departments d ON d.id=u.department_id
-                JOIN iam_roles r ON r.name=u.role AND r.active=1
-                WHERE u.active=1 AND u.password<>'disabled' AND u.role<>'Administrador'
-                ORDER BY u.name,u.id""",issue["project"]):
-                department=(u["department_name"] if u["department_active"] and not u["department_deleted"] else "") if u["department_id"] else u["department"]
-                if sla_catalog.normalized_area(department or "")!=target:
-                    continue
-                if not iam_catalogs.effective(db,u["id"],u["role"])["manage"]:
-                    continue
-                people.append(dict(id=u["id"],name=u["name"]))
+            people=[dict(id=u["id"],name=u["name"]) for u in routing_policy.candidates(db,project=issue["project"])
+                    if sla_catalog.normalized_area(u["area"])==target]
     return dict(request_types=REQUEST_TYPES,clients=clients,people=people,areas=areas,
                 solutions=[x for x in options(db) if x["category"]=="solution"],actor=str(uid))
 
@@ -98,6 +87,10 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
     if not isinstance(body,str) or not body.strip():
         raise notice("Redacta la respuesta antes de resolver o cerrar la incidencia.")
+    import routing_policy
+    actor=db.one("SELECT role FROM users WHERE id=?",uid)
+    if not actor or not routing_policy.can_manage_area(db,uid,actor["role"]=="Administrador",issue["area"]):
+        raise notice("Solo el área responsable puede resolver o cerrar esta incidencia.",403)
     data=directory(db,uid,issue)
     result=dict(form)
     client=client_for_issue(issue)
