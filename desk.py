@@ -667,7 +667,7 @@ def portal(db, env, append_header):
                 assignment_scope+=" AND ("+" OR ".join(conditions)+")"
             else:
                 assignment_scope+=" AND 1=0"
-            issue_fields="SELECT i.id,i.title,i.updated,i.state,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
+            issue_fields="SELECT i.id,i.title,i.updated,i.state,i.assignee,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
             if permissions["manage"] and method=="GET":
                 assignable=db.rows(issue_fields+assignment_scope+" ORDER BY i.updated DESC,i.id DESC LIMIT 20",*args)
             if method=="POST" and form.get("assignment"):
@@ -688,8 +688,8 @@ def portal(db, env, append_header):
                 db.run("INSERT INTO staff_chat_assignments VALUES(?,?)",message,iid)
                 db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",
                        iid,uid,"Responsable: "+contact["name"]+("\nEstado: Nueva → En atención" if issue["state"]=="Nueva" else ""),now)
-                if issue["state"]=="Nueva":
-                    maildesk.queue_status(db,iid,"Nueva","En atención")
+                maildesk.queue_update(db,iid,issue["state"],"En atención" if issue["state"]=="Nueva" else issue["state"],
+                    ["Responsable: "+contact["name"]] if issue["assignee"]!=recipient else [])
                 env["desk.action"]="Asignación desde chat"
                 return redirect(path)
             if method=="POST":
@@ -912,8 +912,8 @@ def portal(db, env, append_header):
                          ("\nClasificación: "+kind_name if kind_name else "")+("\nEstado: Nueva → En atención" if assignee is not None else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",event["id"])
         save_files(db, row["id"], files)
-        if initial_state!="Nueva":
-            maildesk.queue_status(db,row["id"],"Nueva",initial_state)
+        maildesk.queue_update(db,row["id"],None,initial_state,
+            [x for x in (("Área: "+area) if area else "",("Responsable: "+assigned_name) if assigned_name else "",("Clasificación: "+kind_name) if kind_name else "") if x],created=True)
         return redirect("/incidencias/"+str(row["id"]))
     allowed.update(p["id"] for p in db.rows("SELECT p.id FROM projects p"+scope,*args))
     chat = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/chat",path)
@@ -994,8 +994,8 @@ def portal(db, env, append_header):
             if not db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' AND CAST(? AS INTEGER) IS NOT NULL THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?",assignee,assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
                 raise Notice("La incidencia cambió. Actualiza la bandeja.",409)
             db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar")+("\nEstado: Nueva → En atención" if assignee is not None and item["state"]=="Nueva" else ""),now)
-            if assignee is not None and item["state"]=="Nueva":
-                maildesk.queue_status(db,iid,"Nueva","En atención")
+            maildesk.queue_update(db,iid,item["state"],"En atención" if assignee is not None and item["state"]=="Nueva" else item["state"],
+                ["Responsable: "+names.get(assignee,"Sin asignar")] if assignee!=item["assignee"] else [])
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
             if form.get("action")=="draft":
@@ -1011,14 +1011,14 @@ def portal(db, env, append_header):
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
             if closing and not body.strip():
                 raise Notice("La respuesta es obligatoria para resolver o cerrar la incidencia.")
-            mode="client" if closing else form.get("mode","internal" if manage else "client")
+            mode="client" if closing else form.get("mode","client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
             state_change=manage and form.get("state",item["state"])!=item["state"]
-            if mode=="client" and manage and not body and (closing or not state_change):
+            if mode=="client" and manage and not body and not files and (closing or not state_change) and not any(k in form for k in ("priority","assignee","area","kind")):
                 raise Notice("Escribe una respuesta para el cliente.")
-            if manage and mode=="client" and form.get("state")!=item["state"] and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
-                raise Notice("Para enviar la resolución por correo, los adjuntos deben sumar como máximo 2.8 MB.")
+            if manage and mode=="client" and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
+                raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
                 priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
@@ -1075,13 +1075,12 @@ def portal(db, env, append_header):
                            iid,user["name"],body,now)["id"]
                 for fid in file_ids:
                     db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
-                if mail and db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
-                    link=maildesk.ensure_chat_link(db,iid,mail["address"])
-                    if state==item["state"] and link:
-                        db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)",iid,
-                               "Consulta la respuesta de soporte en el chat de tu folio: "+link)
-            if manage and state!=item["state"]:
-                maildesk.queue_status(db,iid,item["state"],state,body if mode=="client" else "",file_ids if mode=="client" else ())
+            if manage:
+                public_changes=[x for x in changes if not x.startswith("Estado:") and (mode=="client" or not x.startswith("Archivos adjuntos:"))]
+                maildesk.queue_update(db,iid,item["state"],state,public_changes,
+                    body if mode=="client" else "",file_ids if mode=="client" else ())
+            elif body or files:
+                maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if mode=="internal":
                 db.run("INSERT INTO internal_events VALUES(?)",event)
