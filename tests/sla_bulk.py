@@ -65,7 +65,7 @@ def main():
             raw=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
             assert got==[status],(got,raw[:500])
         closure=dict(state="Resuelta",version=priority["version"],body="Solución verificada.",
-            closure_client="pemex",closure_resolver="1",closure_solution="solution-0")
+            closure_client="pemex",closure_resolver="1",closure_solution="solution-type-cliente")
         close_detail(dict(closure,closure_solution=""),400)
         close_detail(closure)
         closed=sla_catalog.snapshot(db,iid)
