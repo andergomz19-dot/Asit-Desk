@@ -1,6 +1,7 @@
 """Presencia por sesión y actualización atómica de incidencias."""
 import json
 import closure_catalog
+import routing_policy
 import sla_catalog
 import re
 from datetime import datetime, timezone
@@ -25,25 +26,14 @@ def presence(db, now):
 
 
 def directory(db, uid, admin, now):
-    scope = "" if admin else " AND p.id IN (SELECT project FROM members WHERE uid=?)"
-    # El acceso global del actor no convierte a los administradores en responsables.
-    rows = db.rows("""SELECT u.id,u.name,u.department,u.department_id,d.name AS configured_department,d.active AS department_active,p.id AS project FROM projects p JOIN users u
-                      ON EXISTS(SELECT 1 FROM members m WHERE m.project=p.id AND m.uid=u.id)
-                      LEFT JOIN iam_departments d ON d.id=u.department_id
-                      WHERE u.password<>'disabled' AND u.active=1 AND u.role<>'Administrador'""" + scope + " ORDER BY u.name,u.id",
-                   *(() if admin else (uid,)))
-    states = presence(db,now)
-    active={r["normalized"]:r["name"] for r in db.rows("SELECT normalized,name FROM iam_departments WHERE active=1")}
-    actor=db.one("""SELECT u.department,u.department_id,d.name AS configured_department,d.active AS department_active
-        FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id=?""",uid)
-    own=(actor["configured_department"] if actor["department_id"] and actor["department_active"] else
-         active.get(actor["department"].strip().casefold()) if not actor["department_id"] else None) if actor else None
-    areas=dict(active) if admin else ({own.casefold():own} if own else {})
-    by_area = {}
-    for row in rows:
-        department=(row["configured_department"] if row["department_active"] else None) if row["department_id"] else row["department"].strip()
-        eligible_areas=[areas[department.casefold()]] if department and department.casefold() in areas else []
-        for area in eligible_areas:
+    states=presence(db,now)
+    active=routing_policy.active_departments(db)
+    own=routing_policy.actor_department(db,uid)
+    areas=active if admin else ({sla_catalog.normalized_area(own):own} if own else {})
+    by_area={}
+    for row in routing_policy.candidates(db,actor=None if admin else uid):
+        area=areas.get(sla_catalog.normalized_area(row["area"]))
+        if area:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=False))
     return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own)
@@ -82,7 +72,9 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
     kind=issue["kind"]
     changes = []
-    if field in ("kind","responsable") and not directory.get("admin",False) and area not in directory["areas"]:
+    if not directory.get("admin",False) and area and not routing_policy.can_manage_area(db,uid,False,area):
+        raise notice("La incidencia pertenece a otro departamento.",403)
+    if field in ("kind","responsable") and not directory.get("admin",False) and not routing_policy.can_manage_area(db,uid,False,area):
         raise notice("La incidencia pertenece a otro departamento o está sin canalizar.",403)
     if field == "area":
         if value not in directory["areas"]:
