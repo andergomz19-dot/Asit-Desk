@@ -115,7 +115,7 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             file_ids.append(fid)
         if file_ids:
             from workflow import link_event_files
-            actor=(ctx.get("user") or {}).get("id") if support else ticket["reporter"]
+            actor=ctx["user"]["id"] if support and ctx.get("user") else ticket["reporter"]
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                          iid,actor or ticket["reporter"],"Chat · "+speaker+"\n"+message,now)["id"]
             link_event_files(db,event,file_ids)
