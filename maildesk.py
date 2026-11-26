@@ -39,10 +39,10 @@ def status_recipient(db,iid):
         return None
     return address
 
-def queue_status(db,iid,old,new,body="",file_ids=()):
-    # Call only after a successful version-checked state change, in the same transaction.
-    # Never include internal notes. A resolution and its status share one message.
-    if old==new:
+def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False):
+    """One transactional notification per effective operation, never for a draft."""
+    changes=[str(x) for x in changes if x]
+    if not (created or old!=new or changes or body or file_ids):
         return None
     address=status_recipient(db,iid)
     if not address:
@@ -52,14 +52,27 @@ def queue_status(db,iid,old,new,body="",file_ids=()):
     ticket=db.one("""SELECT i.title,f.folio FROM issues i
         LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?""",iid)
     folio=ticket["folio"] or f"{iid:05d}"
-    message=f"ASIT DESK · Actualización de solicitud {folio}\nAsunto: {ticket['title']}\nEstado anterior: {old or 'Sin registro'}\nNuevo estado: {new}\n"
+    message=f"ASIT DESK · {'Registro' if created else 'Actualización'} de solicitud {folio}\nAsunto: {ticket['title']}\n"
+    if old!=new and not created:
+        message+=f"Estado anterior: {old or 'Sin registro'}\nNuevo estado: {new}\n"
+    else:
+        message+=f"Estado actual: {new}\n"
+    if changes:
+        message+="\nCambios registrados:\n"+"\n".join("- "+x for x in changes)+"\n"
     if body:
         message+="\nRespuesta del equipo de soporte:\n"+body+"\n"
+    if file_ids:
+        message+="\nSe incluyen archivos adjuntos.\n"
     message+="\nSaludos,\nMesa de servicio ASIT DESK"
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
     for fid in file_ids:
         db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
     return outgoing
+
+def queue_status(db,iid,old,new,body="",file_ids=()):
+    if old==new:
+        return None
+    return queue_update(db,iid,old,new,body=body,file_ids=file_ids)
 
 def ensure_chat_link(db,iid,address):
     code=secrets.token_urlsafe(32)
