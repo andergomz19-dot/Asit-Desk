@@ -49,7 +49,7 @@ def initial_assignment(db,form,project,directory,manage,notice):
         raise notice("Selecciona un área registrada.")
     if (kind or assignee) and not area:
         raise notice("Selecciona un área antes de canalizar.")
-    eligible={u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==str(project)}
+    eligible={u["id"]:u["name"] for u in routing_policy.area_people(directory,area) if u["project"]==str(project)}
     if assignee and assignee not in eligible:
         raise notice("Selecciona una persona activa del área con acceso al proyecto.")
     selected=next((r for r in sla_catalog.available(db,project,area) if r["code"]==kind),None) if kind else None
@@ -92,7 +92,7 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
             changes.append("Clasificación: "+(next((r["name"] for r in sla_catalog.available(db,issue["project"],area) if r["code"]==value),None) or "Sin clasificar"))
         kind=value
     if field in ("area","responsable"):
-        eligible = {u["id"]:u["name"] for u in directory["users"].get(area,[]) if u["project"]==project}
+        eligible = {u["id"]:u["name"] for u in routing_policy.area_people(directory,area) if u["project"]==project}
         if field=="responsable" and (not area or (value and value not in eligible)):
             raise notice("Selecciona una persona del área con acceso al proyecto.")
         new = (int(value) if value else None) if field=="responsable" else (
