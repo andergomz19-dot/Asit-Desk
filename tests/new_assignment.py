@@ -174,11 +174,40 @@ def main():
         assert db.one("SELECT state FROM issues WHERE id=?",rid)["state"]=="Resuelta"
         closed=db.one("SELECT * FROM issue_closure WHERE issue=?",rid)
         assert closed["client"]=="pemex" and closed["resolver"]==tech and closed["description"]==response
-        outgoing=db.one("SELECT id,body FROM mail_out WHERE issue=? AND body=?",rid,response)
+        outgoing=db.one("SELECT id,body FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%"+response+"%")
+        assert "Nuevo estado: Resuelta" in outgoing["body"]
         assert outgoing and db.one("SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file WHERE x.outgoing=?",outgoing["id"])["filename"]=="evidencia.txt"
         assert db.one("SELECT message FROM issue_chat WHERE issue=? AND message=?",rid,response)
         submit_resolution(409)
-        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=? AND body=?",rid,response)["n"]==1
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%"+response+"%")["n"]==1
+        # Reopening by an email reply generates exactly one status notification.
+        incoming=dict(id="resolution-reopen",conversationId="resolution-thread",subject="Respuesta de prueba",body=dict(content="Necesito apoyo adicional"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}})
+        desk.maildesk.receive(db,incoming)
+        desk.maildesk.receive(db,incoming)
+        db.conn.commit()
+        assert db.one("SELECT state FROM issues WHERE id=?",rid)["state"]=="En atención"
+        def status_count(issue,state):
+            return db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=? AND body LIKE ?",issue,"%Nuevo estado: "+state+"%")["n"]
+        assert status_count(rid,"En atención")==1
+        # Internal comments are never exposed in the status notice.
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call("/incidencias/"+str(rid),data=dict(version=v,state="En espera",body="Nota privada de prueba",mode="internal"),status=303)
+        assert status_count(rid,"En espera")==1
+        assert not db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%Nota privada de prueba%")
+        v=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call("/incidencias/"+str(rid),data=dict(version=v,state="En espera",body="Sin cambio",mode="internal"),status=303)
+        assert status_count(rid,"En espera")==1
+        # Registered requesters with email receive notices without an Outlook thread.
+        db.run("UPDATE users SET email=? WHERE id=?","solicitante@example.test",requester)
+        db.conn.commit()
+        v=db.one("SELECT updated FROM issues WHERE id=?",pending)["updated"]
+        call("/incidencias/"+str(pending),data=dict(version=v,state="Escalada",body="Nota privada",mode="internal"),status=303)
+        assert status_count(pending,"Escalada")==1
+        assert db.one("SELECT address FROM mail_threads WHERE issue=?",pending)["address"]=="solicitante@example.test"
+        assert not db.one("SELECT issue FROM outlook_threads WHERE issue=?",pending)
+        # A ticket without a registered email must still be operable.
+        no_address=int(h["Location"].split("/")[-1])
+        assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")
