@@ -31,7 +31,7 @@ def dispatch(db, now, issue=None, agent=None):
     if agent is not None:
         filters.append("u.id=?")
         args.append(agent)
-    match = db.one("""SELECT i.id, u.id AS uid FROM waiting_public_chats q
+    match = db.one("""SELECT i.id, i.state, u.id AS uid FROM waiting_public_chats q
         JOIN issues i ON i.id=q.issue CROSS JOIN support_presence presence
         JOIN users u ON u.id=presence.uid
         LEFT JOIN user_permissions perm ON perm.uid=u.id AND perm.permission='manage'
@@ -44,11 +44,14 @@ def dispatch(db, now, issue=None, agent=None):
         """ + "".join(" AND "+f for f in filters) + """
         ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
             AND work.state NOT IN ('Resuelta','Cerrada')), u.id LIMIT 1""", *args)
-    if match and db.run("UPDATE issues SET assignee=?,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
+    if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
                         match["uid"],now,match["id"]).rowcount:
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
         db.run("""INSERT INTO events(issue,author,body,stamp)
             SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=?""",now,match["id"])
+        if match["state"]=="Nueva":
+            from maildesk import queue_status
+            queue_status(db,match["id"],"Nueva","En atención")
         return True
     return False
 

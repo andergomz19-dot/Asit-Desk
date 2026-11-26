@@ -170,7 +170,7 @@
         list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
         ctx.staged=opt.id; $('#pending').textContent=opt.name;
         save.disabled=ctx.staged===ctx.row.dataset[ctx.key];
-        if(!save.disabled && ctx.key==='estatus' && window.AsitClosure?.terminal(ctx.staged)) save.click();
+        
       };
       list.append(b);
     }
@@ -201,7 +201,7 @@
   }
   tbody.addEventListener('click',e=>{
     const button=e.target.closest('button[data-cell]');
-    if(!button || editor?.saving) return;
+    if(!button || button.dataset.cell==='estatus' || editor?.saving) return;
     if(editor) close();
     const row=button.closest('tr'),key=button.dataset.cell;
     editor={row,key,button,staged:row.dataset[key],saving:false};
@@ -228,20 +228,12 @@
     const ctx=editor;
     if(!ctx || ctx.saving || save.disabled) return;
     const {row,key,staged}=ctx;
-    let closure={};
-    if(key==='estatus' && window.AsitClosure?.terminal(staged)) {
-      ctx.saving=true; save.disabled=true;
-      try {
-        closure=await window.AsitClosure.open(data.closure,data.closure_records[row.dataset.id],staged,row.dataset.client,row.dataset.responsable==='ninguno'?'':row.dataset.responsable,row.dataset.area,row.dataset.project,row.dataset.kind);
-      } finally {ctx.saving=false;save.disabled=false;}
-      if(!closure){ctx.staged=row.dataset[key];choose(ctx);$('#pending').textContent=label(row,key);save.disabled=true;return;}
-    }
     ctx.saving=true; save.disabled=true; row.setAttribute('aria-busy','true');
     $('#choices').inert=true; $('#pending').textContent='Guardando…';
     try {
       const r=await fetch('/incidencias/'+row.dataset.id+'/quick-update',{method:'POST',
         headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},
-        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version),...closure})});
+        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version)})});
       const result=await r.json();
       if(!r.ok) throw new Error(result.error||'Error al guardar.');
       const {closure: savedClosure,sla,...rowResult}=result;

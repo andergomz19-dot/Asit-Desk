@@ -1,10 +1,9 @@
-<dialog id="closure-dialog" aria-labelledby="closure-title"><form id="closure-form"><header><h2 id="closure-title">Clasificación de resolución</h2><p id="closure-target"></p></header>
+<dialog id="closure-dialog" aria-labelledby="closure-title"><form id="closure-form"><div class="closure-head"><h2 id="closure-title">Clasificación de resolución</h2><p id="closure-target"></p></div>
 <div class="closure-fields">
-<label>Tipo de solicitud *<select required name="closure_request_type"></select></label>
 <label>Cliente *<select required name="closure_client"></select></label>
 <label>Persona que resolvió la incidencia *<select required name="closure_resolver"></select></label>
-<label>Área encargada *<select required name="closure_area"></select></label>
+<label>Área encargada *<select required name="closure_area" disabled></select></label>
 <label>Clasificación de cierre del área *<select required name="closure_classification"></select></label>
 <label>Tipo de solución *<select required name="closure_solution"></select></label>
-<label>Descripción breve de la solución *<textarea required name="closure_description" maxlength="500" rows="3"></textarea></label>
-</div><p id="closure-error" role="alert"></p><footer><button type="button" id="closure-cancel">Cancelar</button><button class="primary" type="submit">Guardar clasificación</button></footer></form></dialog>
+<p class="closure-send-note">Al guardar se enviará la respuesta redactada y los archivos adjuntos al cliente.</p>
+</div><p id="closure-error" role="alert"></p><div class="closure-actions"><button type="button" id="closure-cancel">Cancelar</button><button class="primary" type="submit">Guardar clasificación</button></div></form></dialog>

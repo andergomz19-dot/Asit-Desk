@@ -54,17 +54,26 @@ def main():
         version=select["version"]
         priority=json.loads(call(url,"POST",dict(campo="prioridad",valor="Alta",version=version)))
         assert priority["sla"]["area_assigned_at"]==start and priority["sla"]["sla_due_at"]==start+3*86400
-        closure=dict(campo="estatus",valor="Resuelta",version=priority["version"],
-            closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
-            closure_area="area-2",closure_solution="solution-0",closure_description="Solución verificada.",closure_classification="official-sla-1")
-        call(url,"POST",closure,status=400)
-        closure["closure_classification"]="official-sla-16"
-        closed=json.loads(call(url,"POST",closure))
-        assert closed["sla"]["sla_completed_at"] and closed["sla"]["classification_close"]=="official-sla-16"
-        frozen=closed["sla"]["sla_completed_at"]
-        closure.update(valor="Cerrada",version=closed["version"])
-        final=json.loads(call(url,"POST",closure))
-        assert final["sla"]["sla_completed_at"]==frozen
+        call(url,"POST",dict(campo="estatus",valor="Resuelta",version=priority["version"]),status=403)
+        from urllib.parse import urlencode
+        def close_detail(data,status=303):
+            body=urlencode(dict(data,csrf="token")).encode()
+            env=dict(PATH_INFO="/incidencias/"+str(iid),QUERY_STRING="",REQUEST_METHOD="POST",
+                     CONTENT_TYPE="application/x-www-form-urlencoded",CONTENT_LENGTH=str(len(body)),HTTP_COOKIE="desk=admin")
+            env["wsgi.input"]=io.BytesIO(body)
+            got=[]
+            raw=b"".join(desk.application(env,lambda s,h:got.append(int(s.split()[0]))))
+            assert got==[status],(got,raw[:500])
+        closure=dict(state="Resuelta",version=priority["version"],body="Solución verificada.",
+            closure_client="pemex",closure_resolver="1",closure_solution="solution-0")
+        close_detail(dict(closure,closure_solution=""),400)
+        close_detail(closure)
+        closed=sla_catalog.snapshot(db,iid)
+        assert closed["sla_completed_at"] and closed["classification_close"]=="official-sla-16"
+        frozen=closed["sla_completed_at"]
+        closure.update(state="Cerrada",version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"])
+        close_detail(closure)
+        assert sla_catalog.snapshot(db,iid)["sla_completed_at"]==frozen
         assert b"data-sla" in call("/incidencias") and b"data-sla" in call("/incidencias/"+str(iid))
         assert b"Carga masiva de usuarios" in call("/usuarios")
         base="/api/admin/usuarios/"

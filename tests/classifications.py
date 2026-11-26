@@ -72,7 +72,7 @@ def main():
         request("/clasificaciones",update,status=409)
         request("/clasificaciones",dict(action="archive",confirm="yes",code=code,revision="2"),status=303)
         desk.initialize()
-        assert "NUR revisado" in request("/incidencias/1")
+        assert "NUR revisado" in request("/incidencias")
         assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
         assert not any(r["kind"]=="reminder" for r in desk.notifications.feed(db,2,False,True,True,assigned_at+3600))
         def api(path, payload, user=1, csrf="token", status=200):
@@ -95,18 +95,23 @@ def main():
         api(url,dict(campo="responsable",valor="2",version=result["version"]),status=400)
         result=api(url,dict(campo="area",valor="CAT",version=result["version"]))
         result=api(url,dict(campo="responsable",valor="2",version=result["version"]))
+        assert result["estatus"]=="En atención"
+        assert 'button data-cell="estatus"' not in request("/incidencias")
         payload=dict(campo="estatus",valor="Resuelta",version=result["version"])
-        api(url,payload,status=400)
-        assert db.one("SELECT state FROM issues WHERE id=1")["state"]!="Resuelta"
-        payload.update(closure_request_type="CLIENTE",closure_client="pemex",closure_resolver="1",
-                       closure_area="area-0",closure_solution="solution-0",closure_description="Configuración validada.",closure_classification="official-sla-13")
-        closed=api(url,payload)
-        assert closed["estatus"]=="Resuelta"
-        assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==1
-        assert db.one("SELECT area_name FROM issue_closure WHERE issue=1")["area_name"]=="Sistemas"
-        api(url,dict(campo="estatus",valor="Cerrada",version=closed["version"]),status=400)
-        payload.update(valor="Cerrada",version=closed["version"])
-        assert api(url,payload)["estatus"]=="Cerrada"
+        api(url,payload,status=403)
+        assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="En atención"
+        # Complete classification only from detail; the resolver and area are derived from the ticket.
+        detail=dict(state="Resuelta",version=result["version"],body="Configuración validada.",
+                    closure_client="pemex",closure_solution="solution-0",closure_classification="official-sla-13")
+        request("/incidencias/1",dict(detail,closure_solution=""),status=400)
+        request("/incidencias/1",detail,status=303)
+        assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Resuelta"
+        assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==2
+        assert desk.sla_catalog.normalized_area(db.one("SELECT area_name FROM issue_closure WHERE issue=1")["area_name"])=="cat"
+        stamp=db.one("SELECT updated FROM issues WHERE id=1")["updated"]
+        api(url,dict(campo="estatus",valor="Cerrada",version=stamp),status=403)
+        request("/incidencias/1",dict(detail,state="Cerrada",version=stamp),status=303)
+        assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Cerrada"
         assert db.one("SELECT classification_close FROM issue_sla WHERE issue=1")["classification_close"]=="official-sla-13"
         assert db.one("SELECT archived FROM classification_catalog WHERE code=?",code)["archived"]==1
         beat=dict(tab="00000000-0000-4000-8000-000000000002",age=0)

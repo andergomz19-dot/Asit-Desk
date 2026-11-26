@@ -1,75 +1,75 @@
 (() => {
   'use strict';
-  const dialog=document.querySelector('#closure-dialog');
-  if(!dialog) return;
-  const form=dialog.querySelector('form');
-  let pending=null;
+  const dialog=document.querySelector('#closure-dialog'), detail=document.querySelector('#closure-detail-data');
+  if(!dialog||!detail) return;
+  const form=dialog.querySelector('form'),data=JSON.parse(detail.textContent),follow=detail.closest('form');
+  const state=follow.elements.namedItem('state'),body=follow.elements.namedItem('body'),send=follow.querySelector('button[value="send"]');
+  let pending=null, accepted=null,opening=false;
   const terminal=s=>['Resuelta','Cerrada'].includes(s);
-  function finish(result) {
-    const cb=pending; pending=null; dialog.close(); if(cb) cb(result);
-  }
-  function select(name,entries,current) {
+  const norm=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
+  const error=dialog.querySelector('#closure-error'),followError=follow.querySelector('#issue-follow-error');
+  function finish(result){const cb=pending;pending=null;dialog.close();if(cb)cb(result);}
+  function select(name,entries,current,lock=false){
     const el=form.elements.namedItem('closure_'+name);
-    el.replaceChildren(new Option('Seleccionar…',''),...entries.map(([value,label])=>new Option(label,String(value))));
+    el.disabled=false;
+    el.replaceChildren(new Option('Seleccionar…',''),...entries.map(([v,label])=>new Option(label,String(v))));
     el.value=String(current||'');
-    if(el.selectedIndex<0) el.selectedIndex=0;
+    if(el.selectedIndex<0)el.selectedIndex=0;
+    el.disabled=lock&&!!el.value;
+    return el;
   }
-  function open(catalog,record,target,client,assignee,area,project,kind) {
-    if(pending) return Promise.resolve(null);
-    record=record||{};
+  function open(target){
+    if(pending)return Promise.resolve(null);
+    const catalog=data.catalog;
     form.reset();
-    select('request_type',catalog.request_types.map(x=>[x,x]),record.request_type);
-    select('client',Object.entries(catalog.clients),record.client||client);
-    select('resolver',catalog.people.map(x=>[x.id,x.name]),record.resolver||assignee||catalog.actor);
-    const areaMatch=catalog.areas.find(a=>String(a.name).toLowerCase()===String(area||'').toLowerCase()||(area==='CAT'&&a.name==='Atención a Clientes (CAT)'));
-    select('area',catalog.areas.map(x=>[x.code,x.name]),record.area_code||areaMatch?.code);
-    select('solution',catalog.solutions.map(x=>[x.code,x.name]),record.solution_code);
-    const field=form.elements.namedItem('closure_classification');
-    const norm=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-    const choices=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===String(project))&&c.areas.some(a=>norm(a)===norm(area)));
-    field.replaceChildren(new Option(choices.length?'Seleccionar clasificación…':'No hay clasificaciones activas para esta área',''));
-    for(const track of [...new Set(choices.map(c=>c.subarea||'General'))]){
-      const g=document.createElement('optgroup');g.label=track;
-      for(const c of choices.filter(c=>(c.subarea||'General')===track))g.append(new Option(c.name,c.code));
-      field.append(g);
-    }
-    field.value=record.classification||kind||'';if(field.selectedIndex<0)field.selectedIndex=0;
-    form.elements.namedItem('closure_description').value=record.description||'';
-    dialog.querySelector('#closure-target').textContent='Nuevo estatus: '+target+' · Todos los campos son obligatorios.';
-    dialog.querySelector('#closure-error').textContent=choices.length?'':'Asigna un área con clasificaciones activas antes de cerrar.';
+    select('client',Object.entries(catalog.clients),data.client,true);
+    select('resolver',catalog.people.map(x=>[x.id,x.name]),data.assignee,true);
+    const areaMatch=catalog.areas.find(a=>norm(a.name)===norm(data.area));
+    const areaField=select('area',catalog.areas.map(x=>[x.code,x.name]),areaMatch?.code);
+    areaField.disabled=true;
+    select('solution',catalog.solutions.map(x=>[x.code,x.name]),'');
+    const choices=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===String(data.project))&&c.areas.some(a=>norm(a)===norm(data.area)));
+    select('classification',choices.map(c=>[c.code,(c.subarea?c.subarea+' · ':'')+c.name]),data.kind,true);
+    dialog.querySelector('#closure-target').textContent='Nuevo estado: '+target+' · Verifica los datos y elige el tipo de solución.';
+    const blocked=!areaMatch||!choices.length;
+    form.querySelector('button[type=submit]').disabled=blocked;
+    error.textContent=blocked?'Clasifica el área de la incidencia en la bandeja antes de resolverla.':'';
     return new Promise(resolve=>{pending=resolve;dialog.showModal();});
   }
   form.addEventListener('submit',e=>{
-    e.preventDefault(); if(!form.reportValidity()) return;
-    const values=Object.fromEntries(new FormData(form));
-    if(!values.closure_description.trim()){dialog.querySelector('#closure-error').textContent='Describe la solución aplicada.';return;}
-    finish(values);
+    e.preventDefault();
+    if(form.querySelector('button[type=submit]').disabled||!form.reportValidity())return;
+    finish(Object.fromEntries(new FormData(form)));
   });
   dialog.querySelector('#closure-cancel').onclick=()=>finish(null);
   dialog.addEventListener('cancel',e=>{e.preventDefault();finish(null);});
-  window.AsitClosure={open,terminal};
-  const detail=document.querySelector('#closure-detail-data');
-  if(!detail) return;
-  const data=JSON.parse(detail.textContent), follow=detail.closest('form'), state=follow.elements.namedItem('state');
-  let accepted=null, opening=false;
   const required=()=>terminal(state.value)&&state.value!==data.state;
-  async function classify() {
-    if(opening)return false;
+  async function classifyAndSend(){
+    if(opening)return;
+    followError.textContent='';
+    if(!body.value.trim()){
+      followError.textContent='Redacta la respuesta para el cliente antes de resolver o cerrar.';
+      state.value=data.state;body.focus();return;
+    }
+    if(!follow.reportValidity()){state.value=data.state;return;}
     opening=true;
-    try {
-      const result=await open(data.catalog,data.record,state.value,data.client,follow.elements.namedItem('assignee').value||data.assignee,follow.elements.namedItem('area').value,data.project,follow.elements.namedItem('kind').value);
-      if(!result){state.value=data.state;accepted=null;return false;}
+    try{
+      const target=state.value,result=await open(target);
+      if(!result){state.value=data.state;accepted=null;return;}
       follow.querySelectorAll('input[data-closure-value]').forEach(x=>x.remove());
-      for(const [name,value] of Object.entries(result)){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;el.dataset.closureValue='1';follow.append(el);}
-      accepted=state.value;return true;
+      for(const [name,value] of Object.entries(result)){
+        const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;el.dataset.closureValue='1';follow.append(el);
+      }
+      follow.elements.namedItem('mode').value='client';
+      accepted=target;
+      // Native multipart submit preserves attachments and the full response.
+      follow.requestSubmit(send);
     }finally{opening=false;}
   }
-  state.addEventListener('change',()=>{accepted=null;if(required())classify();});
-  follow.elements.namedItem('area').addEventListener('change',()=>accepted=null);
-  follow.elements.namedItem('kind').addEventListener('change',()=>accepted=null);
-  follow.addEventListener('submit',async e=>{
-    if(e.submitter?.value==='draft'||!required()||accepted===state.value)return;
-    e.preventDefault();const submitter=e.submitter;
-    if(await classify())follow.requestSubmit(submitter||undefined);
+  state.addEventListener('change',()=>{accepted=null;if(required())classifyAndSend();});
+  follow.addEventListener('submit',e=>{
+    if(e.submitter?.value==='draft'||!required())return;
+    if(accepted===state.value){send.disabled=true;return;}
+    e.preventDefault();classifyAndSend();
   });
 })();
