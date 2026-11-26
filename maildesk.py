@@ -250,11 +250,15 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None):
         if chat_id is None:
             chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                            iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
+        file_ids=[]
         for filename,data in files:
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
             db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
-        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,actor,
-               "Archivos recibidos por correo: "+", ".join(n for n,_ in files),now)
+            file_ids.append(fid)
+        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
+               "Archivos recibidos por correo: "+", ".join(n for n,_ in files),now)["id"]
+        from workflow import link_event_files
+        link_event_files(db,event,file_ids)
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
     if skipped:
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
