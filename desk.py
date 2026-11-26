@@ -1009,6 +1009,8 @@ def portal(db, env, append_header):
             body = value(form,"body",4000,False)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
+            if closing and not body.strip():
+                raise Notice("La respuesta es obligatoria para resolver o cerrar la incidencia.")
             mode="client" if closing else form.get("mode","internal" if manage else "client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
