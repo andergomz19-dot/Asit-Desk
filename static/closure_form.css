@@ -1,17 +1,20 @@
-#closure-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:90dvh;overflow:auto;border:1px solid #64748b;border-top:4px solid #22c55e;border-radius:14px;padding:0;background:#142239;color:#f1f5f9;box-shadow:0 18px 65px #0008}
+/* Resolution dialog: independent grid tracks; only the field list scrolls. */
+#closure-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(560px,calc(100vw - 24px));height:auto;max-height:calc(100dvh - 24px);overflow:hidden;border:1px solid #64748b;border-top:4px solid #22c55e;border-radius:14px;padding:0;background:#142239;color:#f1f5f9;box-shadow:0 18px 65px #0008}
 [data-theme="light"] #closure-dialog{background:#fff;color:#142239}
 #closure-dialog::backdrop{background:#030712aa}
-#closure-dialog form{display:block;margin:0}
-#closure-dialog header,#closure-dialog footer{display:flex;gap:.6rem;padding:1rem;background:#20344e;color:#f1f5f9}
-#closure-dialog header{display:block}#closure-dialog header h2,#closure-dialog header p{margin:.2rem 0}
-#closure-dialog footer{justify-content:flex-end;position:sticky;bottom:0}
-#closure-dialog .closure-fields{display:grid;gap:.8rem;padding:1rem}
-#closure-dialog label{display:grid;gap:.3rem;font-weight:600}
-#closure-dialog select,#closure-dialog textarea{width:100%;box-sizing:border-box;color:inherit;background:#101b30;border:1px solid #64748b;border-radius:6px;padding:.6rem}
+#closure-dialog>#closure-form{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:0;position:relative;max-height:calc(100dvh - 30px);width:100%;min-width:0;min-height:0;margin:0;padding:0;overflow:hidden}
+#closure-dialog .closure-head,#closure-dialog .closure-actions{position:relative;inset:auto;min-height:0;margin:0;padding:.85rem 1rem;background:#20344e;color:#f1f5f9}
+#closure-dialog .closure-head h2,#closure-dialog .closure-head p{margin:.2rem 0;color:inherit}
+#closure-dialog .closure-actions{display:flex;align-items:center;justify-content:flex-end;gap:.55rem;flex-wrap:wrap;z-index:2;isolation:isolate}
+#closure-dialog .closure-actions button{position:relative;inset:auto;flex:0 1 auto;min-height:44px;max-width:100%;margin:0;touch-action:manipulation}
+#closure-dialog .closure-fields{display:grid;align-content:start;grid-auto-rows:max-content;gap:.55rem;padding:.85rem 1rem;overflow-y:auto;overflow-x:hidden;min-height:0;min-width:0;position:relative;isolation:isolate;overscroll-behavior:contain}
+#closure-dialog .closure-fields label{display:grid;gap:.25rem;font-weight:600;margin:0;min-width:0;min-height:0}
+#closure-dialog select,#closure-dialog textarea{width:100%;min-width:0;box-sizing:border-box;color:inherit;background:#101b30;border:1px solid #64748b;border-radius:6px;padding:.55rem;margin:0}
 [data-theme="light"] #closure-dialog select,[data-theme="light"] #closure-dialog textarea{background:#f8fafc;color:#142239}
-#closure-dialog #closure-error{color:#fb7185;padding:0 1rem;margin:0}
+#closure-dialog #closure-error{color:#fb7185;padding:.3rem 1rem;margin:0;min-height:0}
+#closure-dialog #closure-error:empty{display:none}
 #closure-dialog button.primary{background:#15803d;color:#fff}
-
+@media(max-width:480px){#closure-dialog .closure-head,#closure-dialog .closure-actions,#closure-dialog .closure-fields{padding:.65rem .8rem}#closure-dialog .closure-actions button{flex:1 1 auto;font-size:.82rem;padding:.5rem .55rem}#closure-dialog .closure-head h2{font-size:1rem}#closure-dialog .closure-head p{font-size:.8rem}}
 /* Compact two-column follow-up, stacking on mobile. */
 .issue-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:1rem}
 .issue-request-column{display:grid;gap:.65rem;min-width:0}
@@ -44,10 +47,3 @@
 #closure-dialog .closure-send-note{margin:.3rem 0;font-size:.85rem}
 @media(max-width:780px){.issue-detail-layout{grid-template-columns:minmax(0,1fr)}.issue-follow-form .follow-actions{flex-wrap:wrap}}
 
-/* Keep action buttons in their own non-scrolling row, even on small screens. */
-#closure-dialog{overflow:hidden}
-#closure-dialog form{display:flex;flex-direction:column;max-height:calc(90dvh - 6px);min-height:0}
-#closure-dialog header,#closure-dialog footer{flex:none}
-#closure-dialog .closure-fields{min-height:0;overflow:auto;overscroll-behavior:contain}
-#closure-dialog footer{position:relative;bottom:auto;z-index:1;flex-wrap:wrap}
-#closure-dialog #closure-error{flex:none}
