@@ -21,10 +21,30 @@
   }
   tabs.forEach(tab=>tab.addEventListener('click',()=>activate(tab.dataset.tabTarget)));
   document.querySelector('[data-home-tabs]')?.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;const index=tabs.indexOf(document.activeElement),next=(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;tabs[next].focus();activate(tabs[next].dataset.tabTarget);});
-  document.querySelector('[data-dashboard-project]')?.addEventListener('change',event=>document.querySelectorAll('.compact-issue-table tr[data-project]').forEach(row=>row.hidden=Boolean(event.target.value&&row.dataset.project!==event.target.value)));
+  const source=[...document.querySelectorAll('[data-dashboard-ticket]')];
+  const kpis=[...document.querySelectorAll('[data-kpi]')],projectFilter=document.querySelector('[data-dashboard-project]'),drill=document.querySelector('#dashboard-drill');
+  const active=t=>!['Resuelta','Cerrada'].includes(t.dataset.state);
+  const predicates={total:()=>true,active,new:t=>t.dataset.state==='Nueva',working:t=>t.dataset.state==='En atención',waiting:t=>t.dataset.state==='En espera',escalated:t=>t.dataset.state==='Escalada',unassigned:t=>active(t)&&!t.dataset.assignee,high:t=>active(t)&&t.dataset.priority==='Alta',critical:t=>active(t)&&t.dataset.priority==='Crítica',overdue:t=>active(t)&&t.dataset.slaTone==='red',due:t=>active(t)&&t.dataset.slaTone==='yellow',nosla:t=>active(t)&&t.dataset.slaTone==='neutral',reopened:t=>active(t)&&t.dataset.reopened==='1',resolved:t=>t.dataset.state==='Resuelta',closed:t=>t.dataset.state==='Cerrada',ontime:t=>active(t)&&t.dataset.slaTone==='green'};
+  function matching(key){return source.filter(t=>(!projectFilter?.value||t.dataset.project===projectFilter.value)&&predicates[key](t));}
+  function refreshKpis(){for(const k of kpis)k.querySelector('[data-kpi-value]').textContent=matching(k.dataset.kpi).length;}
+  projectFilter?.addEventListener('change',refreshKpis);
+  function showTickets(label,tickets){
+    if(!drill)return;
+    drill.querySelector('h2').textContent=label;
+    drill.querySelector('[data-dashboard-count]').textContent=tickets.length+' incidencias';
+    const results=drill.querySelector('[data-dashboard-results]');results.replaceChildren();
+    for(const ticket of tickets){const row=document.createElement('a');row.href=ticket.getAttribute('href');row.className='dashboard-result';const title=document.createElement('strong'),meta=document.createElement('small');title.textContent=(ticket.dataset.folio||'')+' · '+ticket.textContent;meta.textContent=[ticket.dataset.state,ticket.dataset.priority,ticket.dataset.name].filter(Boolean).join(' · ');row.append(title,meta);results.append(row);}
+    if(!tickets.length){const p=document.createElement('p');p.textContent='No hay incidencias para este indicador.';results.append(p);}
+    if(!drill.open)drill.showModal();
+  }
+  for(const k of kpis)k.addEventListener('click',()=>showTickets(k.dataset.label,matching(k.dataset.kpi)));
+  drill?.querySelectorAll('[data-dashboard-close]').forEach(b=>b.addEventListener('click',()=>drill.close()));
+  refreshKpis();
   document.querySelector('[data-fullscreen]')?.addEventListener('click',()=>document.fullscreenElement?document.exitFullscreen?.():document.querySelector('.layout main')?.requestFullscreen?.());
 
   const scheduler=document.querySelector('[data-scheduler]');
+  function fitCalendar(){if(!scheduler||scheduler.closest('[hidden]'))return;const grid=scheduler.querySelector('[data-calendar-grid]');const weeks=Number(grid.dataset.weeks)||6;grid.style.removeProperty('height');const available=Math.floor(window.innerHeight-grid.getBoundingClientRect().top-14);if(window.innerWidth>=900&&available>=weeks*44)grid.style.height=available+'px';}
+  window.addEventListener('resize',fitCalendar);scheduler?.querySelector('.reading-guide')?.addEventListener('toggle',fitCalendar);
   function renderCalendar(){
     if(!scheduler)return;
     const grid=scheduler.querySelector('[data-calendar-grid]');grid.replaceChildren();
@@ -32,15 +52,20 @@
     scheduler.querySelector('[data-calendar-month]').textContent=calendarDate.toLocaleDateString('es-MX',{month:'long',year:'numeric'});
     const kind=scheduler.querySelector('[data-calendar-kind]').value,user=scheduler.querySelector('[data-calendar-user]').value,state=scheduler.querySelector('[data-calendar-state]').value;
     const events=[...scheduler.querySelectorAll('[data-event]')].filter(item=>(!kind||item.dataset.kind===kind)&&(!user||item.dataset.user===user)&&(!state||item.dataset.state===state));
-    for(let index=0;index<offset+days;index++){
+    const weeks=Math.ceil((offset+days)/7);
+    grid.dataset.weeks=weeks;
+    for(let index=0;index<weeks*7;index++){
       const article=document.createElement('article');article.className='calendar-day';
-      if(index<offset){article.classList.add('is-empty');grid.append(article);continue;}
+      if(index<offset||index>=offset+days){article.classList.add('is-empty');grid.append(article);continue;}
       const day=index-offset+1,date=new Date(year,month,day),label=document.createElement('strong');label.textContent=day;article.append(label);
       if(date.toDateString()===new Date().toDateString())article.classList.add('is-today');
       if([0,6].includes(date.getDay()))article.classList.add('is-weekend');
-      events.filter(item=>{const d=new Date(Number(item.dataset.stamp)*1000);return d.getFullYear()===year&&d.getMonth()===month&&d.getDate()===day;}).slice(0,4).forEach(item=>{const link=item.cloneNode(true);link.hidden=false;link.classList.add('calendar-event',stateClass(item.dataset.state));if(item.dataset.priority==='Crítica')link.classList.add('priority-critical');if(item.dataset.priority==='Alta')link.classList.add('priority-high');link.textContent=(item.dataset.folio?item.dataset.folio+' · ':'')+item.textContent;article.append(link);});
+      const matches=events.filter(item=>{const d=new Date(Number(item.dataset.stamp)*1000);return d.getFullYear()===year&&d.getMonth()===month&&d.getDate()===day;});
+      if(matches.length){const link=matches[0].cloneNode(true);link.hidden=false;link.classList.add('calendar-event',stateClass(matches[0].dataset.state));if(matches[0].dataset.priority==='Crítica')link.classList.add('priority-critical');if(matches[0].dataset.priority==='Alta')link.classList.add('priority-high');link.textContent=(matches[0].dataset.folio?matches[0].dataset.folio+' · ':'')+matches[0].textContent;article.append(link);}
+      if(matches.length>1){const more=document.createElement('button');more.type='button';more.className='calendar-more';more.textContent='+'+(matches.length-1)+' más';more.addEventListener('click',()=>showTickets(date.toLocaleDateString('es-MX',{dateStyle:'long'}),matches));article.append(more);}
       grid.append(article);
     }
+    fitCalendar();
   }
   scheduler?.querySelector('[data-calendar-prev]')?.addEventListener('click',()=>{calendarDate.setMonth(calendarDate.getMonth()-1);renderCalendar();});
   scheduler?.querySelector('[data-calendar-next]')?.addEventListener('click',()=>{calendarDate.setMonth(calendarDate.getMonth()+1);renderCalendar();});
@@ -48,6 +73,10 @@
   scheduler?.querySelectorAll('select').forEach(select=>select.addEventListener('change',renderCalendar));
 
   const availability=document.querySelector('[data-availability]');
+  let availabilityPage=0;const pageSize=()=>Math.max(4,Math.min(24,Math.floor((innerHeight-(availability?.querySelector('.availability-scroll')?.getBoundingClientRect().top||0)-85)/29)));
+  availability?.querySelector('[data-availability-page-prev]')?.addEventListener('click',()=>{availabilityPage=Math.max(0,availabilityPage-1);renderAvailability();});
+  availability?.querySelector('[data-availability-page-next]')?.addEventListener('click',()=>{availabilityPage++;renderAvailability();});
+  window.addEventListener('resize',()=>{if(availability&&!availability.closest('[hidden]'))renderAvailability();});
   function renderAvailability(){
     if(!availability)return;
     const year=availabilityDate.getFullYear(),month=availabilityDate.getMonth(),days=new Date(year,month+1,0).getDate(),head=availability.querySelector('[data-availability-head]'),body=availability.querySelector('[data-availability-body]');head.replaceChildren();body.replaceChildren();
@@ -55,11 +84,15 @@
     const hr=document.createElement('tr'),first=document.createElement('th');first.textContent='Técnico';hr.append(first);
     for(let day=1;day<=days;day++){const cell=document.createElement('th'),d=new Date(year,month,day);cell.innerHTML='<small>'+'DLMMJVS'[d.getDay()]+'</small>'+day;if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');hr.append(cell);}head.append(hr);
     const user=availability.querySelector('[data-availability-user]').value,project=availability.querySelector('[data-availability-project]').value,loads=[...availability.querySelectorAll('[data-load]')].filter(load=>!project||load.dataset.project===project);
-    [...availability.querySelectorAll('[data-person]')].filter(person=>!user||person.dataset.id===user).forEach(person=>{const row=document.createElement('tr'),name=document.createElement('th');const dot=document.createElement('span');dot.className='presence '+(person.dataset.active==='1'?'is-online':'');name.append(dot,document.createTextNode(person.dataset.name));row.append(name);for(let day=1;day<=days;day++){const cell=document.createElement('td'),d=new Date(year,month,day);if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');const count=loads.filter(load=>{const stamp=new Date(Number(load.dataset.stamp)*1000);return load.dataset.user===person.dataset.id&&stamp.getFullYear()===year&&stamp.getMonth()===month&&stamp.getDate()===day;}).length;if(count){cell.classList.add('is-busy');cell.textContent=count;cell.title=count+' solicitud(es) activa(s)';}row.append(cell);}body.append(row);});
+    const persons=[...availability.querySelectorAll('[data-person]')].filter(person=>!user||person.dataset.id===user),size=pageSize(),pages=Math.max(1,Math.ceil(persons.length/size));availabilityPage=Math.min(availabilityPage,pages-1);
+    availability.querySelector('[data-availability-page-label]').textContent=persons.length?((availabilityPage*size+1)+'–'+Math.min((availabilityPage+1)*size,persons.length)+' de '+persons.length+' usuarios'):'Sin usuarios';
+    availability.querySelector('[data-availability-page-prev]').disabled=availabilityPage===0;
+    availability.querySelector('[data-availability-page-next]').disabled=availabilityPage>=pages-1;
+    persons.slice(availabilityPage*size,(availabilityPage+1)*size).forEach(person=>{const row=document.createElement('tr'),name=document.createElement('th');const dot=document.createElement('span');dot.className='presence '+(person.dataset.active==='1'?'is-online':'');name.append(dot,document.createTextNode(person.dataset.name));row.append(name);for(let day=1;day<=days;day++){const cell=document.createElement('td'),d=new Date(year,month,day);if([0,6].includes(d.getDay()))cell.classList.add('is-weekend');if(d.toDateString()===new Date().toDateString())cell.classList.add('is-today');const count=loads.filter(load=>{const stamp=new Date(Number(load.dataset.stamp)*1000);return load.dataset.user===person.dataset.id&&stamp.getFullYear()===year&&stamp.getMonth()===month&&stamp.getDate()===day;}).length;if(count){cell.classList.add('is-busy');cell.textContent=count;cell.title=count+' solicitud(es) activa(s)';}row.append(cell);}body.append(row);});
   }
   availability?.querySelector('[data-availability-prev]')?.addEventListener('click',()=>{availabilityDate.setMonth(availabilityDate.getMonth()-1);renderAvailability();});
   availability?.querySelector('[data-availability-next]')?.addEventListener('click',()=>{availabilityDate.setMonth(availabilityDate.getMonth()+1);renderAvailability();});
   availability?.querySelector('[data-availability-today]')?.addEventListener('click',()=>{availabilityDate=new Date();availabilityDate.setDate(1);renderAvailability();});
-  availability?.querySelectorAll('select').forEach(select=>select.addEventListener('change',renderAvailability));
+  availability?.querySelectorAll('select').forEach(select=>select.addEventListener('change',()=>{availabilityPage=0;renderAvailability();}));
   activate(new URL(location.href).searchParams.get('tab')||'panel',false);
 })();
