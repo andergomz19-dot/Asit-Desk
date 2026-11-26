@@ -7,7 +7,7 @@ TERMINAL = ("Resuelta", "Cerrada")
 REQUEST_TYPES = ("INTERNA", "CLIENTE", "DERECHOHABIENTE", "PROVEEDOR")
 DEFAULTS = {
     "area": ("Sistemas", "Redes Personas Físicas", "Redes Personas Morales", "Redes Farmacia", "Atención a Clientes (CAT)"),
-    "solution": ("Configuración", "Corrección de error", "Restablecimiento de servicio", "Asesoría", "Gestión administrativa", "Otra"),
+    "solution": ("Interna", "Cliente", "Derechohabiente", "Proveedor"),
 }
 
 def install(db):
@@ -21,10 +21,18 @@ def install(db):
         resolver_name TEXT NOT NULL, area_code TEXT NOT NULL, area_name TEXT NOT NULL,
         solution_code TEXT NOT NULL, solution_name TEXT NOT NULL, description TEXT NOT NULL,
         state TEXT NOT NULL, actor INTEGER NOT NULL REFERENCES users(id), stamp BIGINT NOT NULL)""")
+    # New stable codes must never reuse the historical solution-0..5 codes.
     for category, names in DEFAULTS.items():
         for index, name in enumerate(names):
             db.run("""INSERT INTO closure_options(code,category,name,normalized) VALUES(?,?,?,?)
-                ON CONFLICT DO NOTHING""", category+"-"+str(index),category,name,name.casefold())
+                ON CONFLICT DO NOTHING""", ("solution-type-"+name.casefold() if category=="solution" else category+"-"+str(index)),category,name,name.casefold())
+    db.run("CREATE TABLE IF NOT EXISTS closure_catalog_migrations(version INTEGER PRIMARY KEY)")
+    if db.run("INSERT INTO closure_catalog_migrations(version) VALUES(2) ON CONFLICT DO NOTHING").rowcount:
+        # Retire only obsolete standard names; preserve custom options and historical records.
+        for name in ("Configuración", "Corrección de error", "Restablecimiento de servicio", "Asesoría", "Gestión administrativa", "Otra"):
+            db.run("UPDATE closure_options SET active=0 WHERE category=\'solution\' AND normalized=?",name.casefold())
+        for name in DEFAULTS["solution"]:
+            db.run("UPDATE closure_options SET active=1 WHERE category=\'solution\' AND normalized=?",name.casefold())
 
 def options(db, active=True):
     return [dict(x) for x in db.rows("SELECT * FROM closure_options"+(" WHERE active=1" if active else "")+" ORDER BY category,name")]
@@ -63,6 +71,8 @@ def needs(old,new):
 
 def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
+    if not isinstance(body,str) or not body.strip():
+        raise notice("Redacta la respuesta antes de resolver o cerrar la incidencia.")
     data=directory(db,uid)
     result=dict(form)
     client=issue["client_key"] or project_client(issue["project_name"]) or ""
@@ -84,8 +94,13 @@ def prepare_resolution(db,issue,form,body,uid,notice):
     kind=issue["kind"] if issue["kind"] in codes else form.get("closure_classification","")
     if kind not in codes:
         raise notice("Selecciona la clasificación de cierre del área.")
+    selected=next((s for s in data["solutions"] if s["code"]==form.get("closure_solution")),None)
+    if not selected:
+        raise notice("Selecciona un tipo de solución vigente.")
     previous=existing(db,issue["id"])
-    request_type=previous.get("request_type") if previous.get("client")==client else None
+    request_type=selected["name"].strip().upper()
+    if request_type not in REQUEST_TYPES:
+        request_type=previous.get("request_type") if previous.get("client")==client else None
     result.update(closure_request_type=request_type if request_type in REQUEST_TYPES else ("INTERNA" if client=="general" else "CLIENTE"),
                    closure_client=client,closure_resolver=resolver,closure_area=area["code"],
                    closure_classification=kind,closure_description=body[:500])
