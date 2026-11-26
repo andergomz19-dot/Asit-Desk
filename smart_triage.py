@@ -1,5 +1,4 @@
 """Conservative, explainable local routing. No external model or email data transfer."""
-from functools import lru_cache
 import re
 import unicodedata
 from clients import ALIASES
@@ -27,7 +26,6 @@ SYNONYMS = {
 STOP = frozenset("de del la las el los un una unos unas a al en por para y o con se que su sus".split())
 GENERIC = frozenset(("otros","otras","otro","otra","general","solicitud","incidencia","soporte","ayuda","consulta"))
 # Short identifiers must be exact. Never confuse NUR/EAN/ABC or numeric identifiers.
-@lru_cache(maxsize=8192)
 def tokens(text):
     normalized=unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()
     return tuple(re.findall(r"[a-z0-9]+",normalized))
@@ -46,7 +44,6 @@ def clean_body(body):
         lines.append(re.sub(r"https?://\S+", " ", line))
     return "\n".join(lines)
 
-@lru_cache(maxsize=16384)
 def near(a,b):
     if a==b:return True
     if min(len(a),len(b))<5 or any(ch.isdigit() for ch in a+b) or abs(len(a)-len(b))>1:
@@ -88,6 +85,12 @@ def evidence(row,words):
     for phrase in aliases(row):
         if phrase_match(words,phrase):return (96,"sinónimo")
         if phrase_match(words,phrase,True):return (90,"sinónimo ortográfico")
+        core_alias=tuple(w for w in phrase if w not in STOP and w not in GENERIC)
+        if len(core_alias)==2 and any(len(w)<=4 for w in core_alias):
+            # Permit a few intervening words around a precise acronym, never a fuzzy acronym.
+            for i in range(len(words)):
+                if words[i]==core_alias[0] and core_alias[1] in words[i+1:i+5]:
+                    return (93,"sinónimo contextual")
     # Context with two strong anchors in the same short window. At least one
     # exact anchor and no fuzzy short identifiers. No arbitrary word overlap.
     core=tuple(w for w in name if w not in STOP and w not in GENERIC)
@@ -105,6 +108,9 @@ def clients_in(text):
 def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
     head=tokens(subject[:200]);content=tokens(clean_body(body))
+    for words in (head,content):
+        if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud)\b"," ".join(words)):
+            return None,"solicitud negada o cancelada; requiere revisión"
     candidates=[]
     for row in records:
         if row["archived"] or row["project"] not in (None,project):continue
