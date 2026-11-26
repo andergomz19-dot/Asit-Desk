@@ -282,6 +282,33 @@ def main():
         desk.maildesk.receive(db,dict(incoming_file,id="attachment-reply"),[("Seguimiento.xlsx",evidence)])
         db.conn.commit()
         assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",aid)["n"]==2
+        # Historical recovery uses the original message and preserves the existing folio.
+        import base64
+        legacy_message=dict(incoming_file,id="attachment-legacy",conversationId="legacy-thread",subject="Adjunto histórico")
+        desk.maildesk.receive(db,legacy_message)
+        legacy=db.one("SELECT id FROM issues WHERE title=?",legacy_message["subject"])["id"]
+        db.run("DELETE FROM mail_attachment_scans WHERE message=?",legacy_message["id"])
+        db.conn.commit()
+        original_graph=desk.maildesk.graph
+        def attachment_graph(url,token):
+            if url.endswith("?$select=id,conversationId,from,hasAttachments"):
+                return dict(legacy_message,hasAttachments=True)
+            if "/attachments?" in url:
+                return {"value":[{"id":"file-test","name":"Original.xlsx","size":len(evidence),"isInline":False,"@odata.type":"#microsoft.graph.fileAttachment"}]}
+            if url.endswith("/attachments/file-test"):
+                return {"contentBytes":base64.b64encode(evidence).decode()}
+            raise AssertionError(url)
+        desk.maildesk.graph=attachment_graph
+        try:
+            desk.maildesk.recover_attachments(db,"test")
+            desk.maildesk.recover_attachments(db,"test")
+        finally:
+            desk.maildesk.graph=original_graph
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",legacy)["n"]==1
+        assert bytes(db.one("SELECT content FROM issue_files WHERE issue=?",legacy)["content"])==evidence
+        lv=db.one("SELECT updated FROM issues WHERE id=?",legacy)["updated"]
+        call("/incidencias/"+str(legacy)+"/eliminar",data=dict(version=lv,confirmacion=f"{legacy:05d}",motivo="Prueba recuperación"),status=303)
+        assert not db.one("SELECT issue FROM mail_attachment_scans WHERE issue=?",legacy)
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
