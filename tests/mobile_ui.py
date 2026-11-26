@@ -89,6 +89,11 @@ def serve(route):
                    dict(first,id=12,folio="#PEXINS-00012",title="Cierre CAT",area="CAT",state="Cerrada",priority="Alta")]
             data.update(issues=[first,*extra],visible_ids={9,10,11,12})
         route.fulfill(body=templates.get_template("incidencias.html").render(**data),content_type="text/html")
+    elif path=="/incidencias/9":
+        item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
+        catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-0",name="Configuración")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
+        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
+        route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
     elif path=="/incidencias/9/quick-update":
         assert route.request.post_data_json==dict(campo="area",valor="CAT",version=1795450000)
         route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
@@ -269,6 +274,8 @@ with sync_playwright() as playwright:
         assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
         expect(page.locator("th")).to_have_count(7)
+        expect(row.locator("button[data-cell=estatus]")).to_have_count(0)
+        expect(row.locator("[data-cell=estatus]")).to_be_visible()
         expect(page.locator("#filters-modal")).to_be_hidden()
         page.locator("#open-filters").tap()
         expect(page.locator("#filters-modal")).to_be_visible()
@@ -302,6 +309,28 @@ with sync_playwright() as playwright:
         page.locator("#group").select_option("area")
         page.locator("#apply-filters").tap()
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto("https://desk.test/incidencias/9")
+        expect(page.locator(".issue-detail-layout")).to_be_visible()
+        expect(page.locator("#issue-follow-form select[name=kind],#issue-follow-form select[name=area],#issue-follow-form select[name=assignee]")).to_have_count(0)
+        page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
+        page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
+        expect(page.locator("#closure-dialog")).to_be_visible()
+        expect(page.locator("[name=closure_client]")).to_have_value("pemex")
+        expect(page.locator("[name=closure_resolver]")).to_have_value("1")
+        expect(page.locator("[name=closure_area]")).to_have_value("area-0")
+        expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
+        expect(page.locator("[name=closure_request_type]")).to_have_count(0)
+        page.locator("#closure-cancel").tap()
+        expect(page.locator("#issue-follow-form select[name=state]")).to_have_value("En atención")
+        expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
+        page.evaluate("""document.querySelector('#issue-follow-form').addEventListener('submit', event => {event.preventDefault();window.resolutionSent=Object.fromEntries(new FormData(event.target));});""")
+        page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
+        page.locator("[name=closure_solution]").select_option("solution-0")
+        page.locator("#closure-form button[type=submit]").tap()
+        assert page.evaluate("window.resolutionSent.body")=="Respuesta de prueba"
+        assert page.evaluate("window.resolutionSent.closure_solution")=="solution-0"
+        assert page.evaluate("window.resolutionSent.state")=="Resuelta"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
         expect(page.locator("#new-assignee")).to_be_disabled()
