@@ -1009,6 +1009,8 @@ def portal(db, env, append_header):
             body = value(form,"body",4000,False)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
+            if closing and not body.strip():
+                raise Notice("La respuesta es obligatoria para resolver o cerrar la incidencia.")
             mode="client" if closing else form.get("mode","internal" if manage else "client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
@@ -1120,6 +1122,8 @@ def portal(db, env, append_header):
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
         filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")).casefold()]
         if path=="/incidencias":
+            if not query_values.get("estado"):
+                filtered=[i for i in filtered if i["state"] not in ("Resuelta","Cerrada")]
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
@@ -1185,6 +1189,8 @@ def portal(db, env, append_header):
                         selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
         dashboard_people=[]
         reopened_count=0
+        reopened=set()
+        dashboard_sla={}
         if path=="/":
             dashboard_people=db.rows("""SELECT DISTINCT u.id,u.name,CASE WHEN EXISTS(
                 SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) THEN 1 ELSE 0 END AS active
@@ -1194,8 +1200,9 @@ def portal(db, env, append_header):
             reopened={row["issue"] for row in db.rows("""SELECT DISTINCT e.issue FROM events e JOIN issues i ON i.id=e.issue
                 JOIN projects p ON p.id=i.project"""+scope+(" AND " if scope else " WHERE ")+"e.body LIKE ?",*args,"Estado: Resuelta → En atención%")}
             reopened_count=sum(i["id"] in reopened and i["state"] not in ("Resuelta","Cerrada") for i in issues)
+            dashboard_sla=sla_catalog.clocks(db,issues,now)
         return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),
-                    dashboard_people=dashboard_people,reopened_count=reopened_count,schedule_kinds=schedule_kinds,
+                    dashboard_people=dashboard_people,reopened_count=reopened_count,reopened_ids=reopened,dashboard_sla=dashboard_sla,schedule_kinds=schedule_kinds,
                     manage=permissions["manage"],qs=urlencode(query), **ctx, issues=filtered, all_issues=issues, query=query)
     raise Notice("Página no disponible.",404)
 

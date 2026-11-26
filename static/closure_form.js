@@ -44,13 +44,16 @@
   dialog.querySelector('#closure-cancel').onclick=()=>finish(null);
   dialog.addEventListener('cancel',e=>{e.preventDefault();finish(null);});
   const required=()=>terminal(state.value)&&state.value!==data.state;
+  function validateResponse(){
+    if(!required()||body.value.trim())return true;
+    followError.textContent='La respuesta es obligatoria para resolver o cerrar la incidencia.';
+    body.setAttribute('aria-invalid','true');body.focus();return false;
+  }
+  body.addEventListener('input',()=>{if(body.value.trim()){body.removeAttribute('aria-invalid');followError.textContent='';}});
   async function classifyAndSend(){
     if(opening)return;
     followError.textContent='';
-    if(!body.value.trim()){
-      followError.textContent='Redacta la respuesta para el cliente antes de resolver o cerrar.';
-      state.value=data.state;body.focus();return;
-    }
+    if(!validateResponse()){state.value=data.state;return;}
     if(!follow.reportValidity()){state.value=data.state;return;}
     opening=true;
     try{
@@ -69,6 +72,7 @@
   state.addEventListener('change',()=>{accepted=null;if(required())classifyAndSend();});
   follow.addEventListener('submit',e=>{
     if(e.submitter?.value==='draft'||!required())return;
+    if(!validateResponse()){e.preventDefault();state.value=data.state;accepted=null;return;}
     if(accepted===state.value){send.disabled=true;return;}
     e.preventDefault();classifyAndSend();
   });

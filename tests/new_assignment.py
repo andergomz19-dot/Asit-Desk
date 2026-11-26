@@ -157,10 +157,18 @@ def main():
         db.run("INSERT INTO issue_clients(issue,client) VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET client=excluded.client",rid,"pemex")
         db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area",rid,"official-sla-16","Redes Personas Morales")
         db.conn.commit()
+        # Empty or whitespace-only responses must never close a ticket or enqueue mail.
+        before=db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",rid)["n"]
+        for target in ("Resuelta","Cerrada"):
+            for empty in ("","   "):
+                call("/incidencias/"+str(rid),data=dict(version=ticket["updated"],state=target,body=empty,closure_solution="solution-type-cliente"),cookie="tech",status=400)
+        assert db.one("SELECT state FROM issues WHERE id=?",rid)["state"]=="En atención"
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",rid)["n"]==before
+        assert not db.one("SELECT issue FROM issue_closure WHERE issue=?",rid)
         response="Se corrigió la solicitud y se adjunta evidencia."
         boundary="ASIT-test-boundary"
         parts=[]
-        for key,value in dict(csrf="csrf",version=ticket["updated"],state="Resuelta",body=response,closure_solution="solution-0").items():
+        for key,value in dict(csrf="csrf",version=ticket["updated"],state="Resuelta",body=response,closure_solution="solution-type-cliente").items():
             parts.append(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+key+"\"\r\n\r\n"+str(value)+"\r\n").encode())
         parts.append(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"files\"; filename=\"evidencia.txt\"\r\nContent-Type: text/plain\r\n\r\n").encode()+b"evidencia\r\n")
         raw=b"".join(parts)+("--"+boundary+"--\r\n").encode()
@@ -174,6 +182,7 @@ def main():
         assert db.one("SELECT state FROM issues WHERE id=?",rid)["state"]=="Resuelta"
         closed=db.one("SELECT * FROM issue_closure WHERE issue=?",rid)
         assert closed["client"]=="pemex" and closed["resolver"]==tech and closed["description"]==response
+        assert closed["solution_name"]=="Cliente" and closed["request_type"]=="CLIENTE"
         outgoing=db.one("SELECT id,body FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%"+response+"%")
         assert "Nuevo estado: Resuelta" in outgoing["body"]
         assert outgoing and db.one("SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file WHERE x.outgoing=?",outgoing["id"])["filename"]=="evidencia.txt"

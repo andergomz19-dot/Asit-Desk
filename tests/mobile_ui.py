@@ -91,7 +91,7 @@ def serve(route):
         route.fulfill(body=templates.get_template("incidencias.html").render(**data),content_type="text/html")
     elif path=="/incidencias/9":
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
-        catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-0",name="Configuración")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
+        catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-type-"+v.lower(),name=v) for v in ("Interna","Cliente","Derechohabiente","Proveedor")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
         data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
     elif path=="/incidencias/9/quick-update":
@@ -166,7 +166,14 @@ with sync_playwright() as playwright:
                 entry.press("Escape")
                 expect(page.locator(".menu-tooltip")).to_be_hidden()
                 assert page.locator("[data-home-tabs] button").count() == 6
-                assert page.locator(".activity-kpis article").count() == 7
+                assert page.locator(".activity-kpis article").count() == 16
+                assert page.locator("#home-panel table").count()==0
+                expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
+                page.locator("[data-kpi=total]").tap()
+                expect(page.locator("#dashboard-drill")).to_be_visible()
+                expect(page.locator(".dashboard-result")).to_have_count(1)
+                expect(page.locator(".dashboard-result")).to_have_attribute("href","/incidencias/9")
+                page.locator("#dashboard-drill [data-dashboard-close]").last.tap()
                 page.get_by_role("tab", name="Programador").tap()
                 assert "tab=programador" in page.url
                 assert page.locator(".calendar-day").count() >= 28
@@ -325,6 +332,12 @@ with sync_playwright() as playwright:
         assert_detail_fits()
 
         expect(page.locator("#issue-follow-form select[name=kind],#issue-follow-form select[name=area],#issue-follow-form select[name=assignee]")).to_have_count(0)
+        for target in ("Resuelta","Cerrada"):
+            page.locator("#issue-follow-form textarea[name=body]").fill("   ")
+            page.locator("#issue-follow-form select[name=state]").select_option(target)
+            expect(page.locator("#closure-dialog")).to_be_hidden()
+            expect(page.locator("#issue-follow-error")).to_contain_text("obligatoria")
+            expect(page.locator("#issue-follow-form select[name=state]")).to_have_value("En atención")
         page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
         page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
         expect(page.locator("#closure-dialog")).to_be_visible()
@@ -333,11 +346,12 @@ with sync_playwright() as playwright:
         expect(page.locator("[name=closure_area]")).to_have_value("area-0")
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
+        assert set(page.locator("[name=closure_solution] option").all_text_contents())=={"Seleccionar…","Interna","Cliente","Derechohabiente","Proveedor"}
         # Both action buttons must occupy a separate, unobstructed row.
         assert page.locator("#closure-dialog").evaluate("""d=>{
             const fields=d.querySelector('.closure-fields').getBoundingClientRect();
             const actions=d.querySelector('.closure-actions').getBoundingClientRect();
-            return fields.bottom <= actions.top+1 && actions.bottom <= d.getBoundingClientRect().bottom+1;
+            return fields.bottom <= actions.top+1 && Math.abs(actions.bottom-d.getBoundingClientRect().bottom)<=3;
         }""")
         page.locator("#closure-cancel").tap(trial=True)
         page.locator("#closure-cancel").tap()
@@ -345,10 +359,10 @@ with sync_playwright() as playwright:
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
         page.evaluate("""document.querySelector('#issue-follow-form').addEventListener('submit', event => {event.preventDefault();window.resolutionSent=Object.fromEntries(new FormData(event.target));});""")
         page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
-        page.locator("[name=closure_solution]").select_option("solution-0")
+        page.locator("[name=closure_solution]").select_option("solution-type-cliente")
         page.locator("#closure-form button[type=submit]").tap()
         assert page.evaluate("window.resolutionSent.body")=="Respuesta de prueba"
-        assert page.evaluate("window.resolutionSent.closure_solution")=="solution-0"
+        assert page.evaluate("window.resolutionSent.closure_solution")=="solution-type-cliente"
         assert page.evaluate("window.resolutionSent.state")=="Resuelta"
         assert_detail_fits()
         page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
@@ -520,6 +534,14 @@ with sync_playwright() as playwright:
         desktop.keyboard.press("Escape")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         desktop.goto("https://desk.test/incidencias?multi=1",wait_until="domcontentloaded")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
+        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_hidden()
+        desktop.locator("#open-filters").click()
+        desktop.locator('[data-filter=estatus][value="Cerrada"]').check()
+        desktop.locator("#apply-filters").click()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_visible()
+        desktop.locator("#reset").click()
         desktop.locator("#open-filters").click()
         desktop.locator('[data-filter=area][value="SISTEMAS"]').check()
         desktop.locator('[data-filter=area][value="CAT"]').check()
@@ -539,7 +561,7 @@ with sync_playwright() as playwright:
         desktop.locator("#cancel-filters").click()
         expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
         desktop.locator("#reset").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 4 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
         desktop.close()
         browser.close()
 

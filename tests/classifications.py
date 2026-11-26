@@ -102,8 +102,16 @@ def main():
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="En atención"
         # Complete classification only from detail; the resolver and area are derived from the ticket.
         detail=dict(state="Resuelta",version=result["version"],body="Configuración validada.",
-                    closure_client="pemex",closure_solution="solution-0",closure_classification="official-sla-13")
+                    closure_client="pemex",closure_solution="solution-type-cliente",closure_classification="official-sla-13")
         request("/incidencias/1",dict(detail,closure_solution=""),status=400)
+        request("/incidencias/1",dict(detail,closure_solution="solution-0"),status=400)
+        # Existing legacy records are retained but no obsolete standard options are active.
+        db.run("INSERT INTO closure_options(code,category,name,normalized,active) VALUES(?,?,?,?,1) ON CONFLICT DO NOTHING","solution-0","solution","Configuración","configuración")
+        db.run("DELETE FROM closure_catalog_migrations WHERE version=2")
+        desk.closure_catalog.install(db)
+        db.conn.commit()
+        assert db.one("SELECT active FROM closure_options WHERE code=?","solution-0")["active"]==0
+        assert {x["name"] for x in desk.closure_catalog.directory(db,1)["solutions"]}=={"Interna","Cliente","Derechohabiente","Proveedor"}
         request("/incidencias/1",detail,status=303)
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Resuelta"
         assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==2

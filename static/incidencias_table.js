@@ -58,7 +58,7 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = [...active].every(([key,values])=>values.has(row.dataset[key]??''));
+      const match = (active.has('estatus') || !['Resuelta','Cerrada'].includes(row.dataset.estatus)) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
       const hit = match && (['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
       row.hidden = !hit;
       return hit;
