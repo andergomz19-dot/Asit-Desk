@@ -16,6 +16,7 @@
     el.value=String(current||'');
     if(el.selectedIndex<0)el.selectedIndex=0;
     el.disabled=lock&&!!el.value;
+    if(el.disabled){const selected=el.selectedOptions[0];el.replaceChildren(selected);}
     return el;
   }
   function open(target){
@@ -25,15 +26,15 @@
     select('client',Object.entries(catalog.clients),data.client,true);
     select('resolver',catalog.people.map(x=>[x.id,x.name]),data.assignee,true);
     const areaMatch=catalog.areas.find(a=>norm(a.name)===norm(data.area));
-    const areaField=select('area',catalog.areas.map(x=>[x.code,x.name]),areaMatch?.code);
+    const areaField=select('area',catalog.areas.map(x=>[x.code,x.name]),areaMatch?.code,true);
     areaField.disabled=true;
     select('solution',catalog.solutions.map(x=>[x.code,x.name]),'');
     const choices=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===String(data.project))&&c.areas.some(a=>norm(a)===norm(data.area)));
     select('classification',choices.map(c=>[c.code,(c.subarea?c.subarea+' · ':'')+c.name]),data.kind,true);
     dialog.querySelector('#closure-target').textContent='Nuevo estado: '+target+' · Verifica los datos y elige el tipo de solución.';
-    const blocked=!areaMatch||!choices.length;
+    const blocked=!areaMatch||!choices.length||!catalog.people.length;
     form.querySelector('button[type=submit]').disabled=blocked;
-    error.textContent=blocked?'Clasifica el área de la incidencia en la bandeja antes de resolverla.':'';
+    error.textContent=!areaMatch||!choices.length?'Clasifica el área de la incidencia en la bandeja antes de resolverla.':!catalog.people.length?'No hay personas autorizadas del área con acceso al proyecto. Revisa la asignación antes de resolver.':'';
     return new Promise(resolve=>{pending=resolve;dialog.showModal();});
   }
   form.addEventListener('submit',e=>{
