@@ -187,6 +187,12 @@ def main():
         assert "Nuevo estado: Resuelta" in outgoing["body"]
         assert outgoing and db.one("SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file WHERE x.outgoing=?",outgoing["id"])["filename"]=="evidencia.txt"
         assert db.one("SELECT message FROM issue_chat WHERE issue=? AND message=?",rid,response)
+        linked=db.one("""SELECT e.id,f.id AS file,f.filename FROM events e JOIN event_files x ON x.event=e.id
+            JOIN issue_files f ON f.id=x.file WHERE e.issue=? AND e.body LIKE ?""",rid,"%"+response+"%")
+        assert linked["filename"]=="evidencia.txt"
+        html=call("/incidencias/"+str(rid))[0]
+        assert ("/incidencias/"+str(rid)+"/archivos/"+str(linked["file"])+"?ver=1").encode() in html
+        assert "resuelta correctamente".encode() in call("/incidencias?resultado=resuelta&folio="+str(rid))[0]
         submit_resolution(409)
         assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=? AND body LIKE ?",rid,"%"+response+"%")["n"]==1
         # Reopening by an email reply generates exactly one status notification.
@@ -278,6 +284,7 @@ def main():
         saved=db.one("SELECT id,filename,content FROM issue_files WHERE issue=?",aid)
         assert saved["filename"]=="CambioEAN.xlsx" and bytes(saved["content"])==evidence
         assert db.one("SELECT file FROM chat_files WHERE file=?",saved["id"])
+        assert db.one("SELECT file FROM event_files WHERE file=?",saved["id"])
         assert b"CambioEAN.xlsx" in call("/incidencias/"+str(aid))[0]
         desk.maildesk.receive(db,dict(incoming_file,id="attachment-reply"),[("Seguimiento.xlsx",evidence)])
         db.conn.commit()

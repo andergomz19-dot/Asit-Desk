@@ -258,9 +258,13 @@ def upload_form(env, length, manual=False):
     return form, files
 
 
-def save_files(db, iid, files):
+def save_files(db, iid, files, event=None):
+    ids=[]
     for name, data in files:
-        db.run("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?)", iid, name, data)
+        ids.append(db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id", iid, name, data)["id"])
+    if event is not None:
+        workflow.link_event_files(db,event,ids)
+    return ids
 
 
 def portal(db, env, append_header):
@@ -368,7 +372,8 @@ def portal(db, env, append_header):
             iid, code = portal_chat.create(db,name,title,impact,key,now, matches[0] if len(matches)==1 else None)
             if client in CLIENTS:
                 db.run("INSERT INTO issue_clients VALUES(?,?)", iid, client)
-            save_files(db, iid, files)
+            registration=db.one("SELECT id FROM events WHERE issue=? ORDER BY id LIMIT 1",iid)
+            save_files(db, iid, files,registration["id"] if registration else None)
             folio = assign_folio(db,iid,client)
             if live_chat:
                 db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,"Solicitante · "+name,summary,now)
@@ -901,7 +906,7 @@ def portal(db, env, append_header):
         area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
         initial_state="En atención" if assignee is not None else STATES[0]
         row = {"id":issue_lifecycle.create(db,project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),initial_state,uid,assignee,now)}
-        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",row["id"],uid,"Incidencia registrada.",now)
+        registration=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",row["id"],uid,"Incidencia registrada.",now)["id"]
         assign_folio(db,row["id"],client if client in CLIENTS else project_key)
         if client in CLIENTS:
             db.run("INSERT INTO issue_clients VALUES(?,?)",row["id"],client)
@@ -912,7 +917,7 @@ def portal(db, env, append_header):
                          row["id"],uid,"Área: Sin área → "+area+"\nResponsable: Sin asignar → "+(assigned_name or "Sin asignar")+
                          ("\nClasificación: "+kind_name if kind_name else "")+("\nEstado: Nueva → En atención" if assignee is not None else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",event["id"])
-        save_files(db, row["id"], files)
+        save_files(db, row["id"], files,registration)
         maildesk.queue_update(db,row["id"],None,initial_state,
             [x for x in (("Área: "+area) if area else "",("Responsable: "+assigned_name) if assigned_name else "",("Clasificación: "+kind_name) if kind_name else "") if x],created=True)
         return redirect("/incidencias/"+str(row["id"]))
@@ -935,6 +940,12 @@ def portal(db, env, append_header):
         if not file:
             raise Notice("Archivo no disponible.", 404)
         filename = quote(file["filename"], safe="")
+        # Preview only passive formats with a matching byte signature; other files download.
+        content=bytes(file["content"])
+        if parse_qs(env.get("QUERY_STRING","")).get("ver")==["1"]:
+            mime=next((m for signature,m in ((b"%PDF-","application/pdf"),(b"\x89PNG\r\n\x1a\n","image/png"),(b"\xff\xd8\xff","image/jpeg"),(b"GIF87a","image/gif"),(b"GIF89a","image/gif")) if content.startswith(signature)),None)
+            if mime:
+                return 200,[("Content-Type",mime),("Content-Disposition","inline; filename*=UTF-8\x27\x27"+filename)],content
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
     issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
@@ -1086,11 +1097,18 @@ def portal(db, env, append_header):
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if mode=="internal":
                 db.run("INSERT INTO internal_events VALUES(?)",event)
+            workflow.link_event_files(db,event,file_ids)
             workflow.clear_draft(db,iid,uid)
-            return redirect(path)
+            destination="/incidencias?resultado="+("resuelta" if state=="Resuelta" else "cerrada")+"&folio="+str(iid) if closing else path
+            if env.get("HTTP_ACCEPT")=="application/json":
+                return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else "Seguimiento guardado correctamente.")).encode()
+            return redirect(destination)
         history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
         attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
+        event_files=workflow.history_files(db,iid,manage)
+        linked_ids={f["id"] for group in event_files.values() for f in group}
+        ctx.update(event_files=event_files,unlinked_files=[f for f in attached if f["id"] not in linked_ids])
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             WHERE o.issue=? ORDER BY o.id""",iid) if manage else []
         ctx["deliveries"]=pending
@@ -1125,6 +1143,13 @@ def portal(db, env, append_header):
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
         filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")).casefold()]
         if path=="/incidencias":
+            ctx["issue_success"]=""
+            result=query.get("resultado","")
+            if result in ("resuelta","cerrada") and query.get("folio","").isdigit():
+                target="Resuelta" if result=="resuelta" else "Cerrada"
+                resolved=next((i for i in issues if str(i["id"])==query["folio"] and i["state"]==target),None)
+                if resolved:
+                    ctx["issue_success"]="Incidencia "+(resolved["folio"] or str(resolved["id"]))+" "+result+" correctamente."
             if not query_values.get("estado"):
                 filtered=[i for i in filtered if i["state"] not in ("Resuelta","Cerrada")]
             ctx["priorities"]=iam_catalogs.priorities(db,False)
@@ -1251,7 +1276,7 @@ def application(env, start_response):
             if err.status in (401,403):
                 security.audit(db,env,int(time.time()),"acceso_denegado",str(err.status),env.get("desk.actor"))
                 db.conn.commit()
-            if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json"):
+            if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json") or (env.get("REQUEST_METHOD")=="POST" and re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}",path) and env.get("HTTP_ACCEPT")=="application/json"):
                 code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
             else:
                 code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()

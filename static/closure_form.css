@@ -1,21 +1,23 @@
-/* Compact resolution dialog using the shared ASIT light/dark design tokens. */
-#closure-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(540px,calc(100vw - 24px));height:fit-content;max-height:calc(100dvh - 24px);min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-md,12px);padding:0;background:var(--bg-surface-solid,var(--paper));color:var(--ink);box-shadow:0 18px 55px #0005}
-#closure-dialog::backdrop{background:#080f2077}
-#closure-dialog>#closure-form{display:flex;flex-direction:column;gap:0;position:relative;height:auto;max-height:calc(100dvh - 26px);width:100%;min-width:0;min-height:0;margin:0;padding:0;overflow:hidden}
-#closure-dialog .closure-head,#closure-dialog .closure-actions{flex:0 0 auto;position:relative;inset:auto;min-height:0;margin:0;padding:.8rem 1rem;background:var(--bg-elevated,var(--paper));color:var(--ink)}
-#closure-dialog .closure-head{border-bottom:1px solid var(--line)}
-#closure-dialog .closure-head h2{margin:0 0 .3rem;font-size:1.1rem;color:inherit}
-#closure-dialog .closure-head p{margin:0;color:var(--muted);font-size:.83rem;line-height:1.4}
-#closure-dialog .closure-actions{display:flex;align-items:center;justify-content:flex-end;gap:.55rem;flex-wrap:wrap;z-index:2;isolation:isolate;border-top:1px solid var(--line)}
-#closure-dialog .closure-actions button{position:relative;inset:auto;flex:0 1 auto;min-height:44px;max-width:100%;margin:0;touch-action:manipulation;font-size:.88rem}
-#closure-dialog .closure-fields{flex:0 1 auto;display:grid;align-content:start;grid-auto-rows:max-content;gap:.55rem;padding:.85rem 1rem;overflow-y:auto;overflow-x:hidden;min-height:0;min-width:0;position:relative;isolation:isolate;overscroll-behavior:contain}
-#closure-dialog .closure-fields label{display:grid;gap:.25rem;font-size:.83rem;font-weight:600;margin:0;min-width:0;min-height:0}
-#closure-dialog select,#closure-dialog textarea{width:100%;min-width:0;box-sizing:border-box;color:var(--ink);background:var(--bg-input,var(--paper));border:1px solid var(--line);border-radius:var(--radius-sm,8px);padding:.5rem .65rem;margin:0;font-size:.9rem}
-#closure-dialog select:disabled{opacity:1;cursor:default}
-#closure-dialog #closure-error{flex:0 0 auto;color:var(--syn-error,#e11d48);padding:.3rem 1rem;margin:0;min-height:0}
-#closure-dialog #closure-error:empty{display:none}
-#closure-dialog .closure-send-note{margin:.2rem 0;font-size:.8rem;color:var(--muted)}
-@media(max-width:480px){#closure-dialog .closure-head,#closure-dialog .closure-actions,#closure-dialog .closure-fields{padding:.65rem .8rem}#closure-dialog .closure-actions button{flex:1 1 auto;font-size:.82rem;padding:.5rem .55rem}}
+/* Inline resolution panel, integrated into the incident follow-up form. */
+#closure-inline[hidden]{display:none!important}
+#closure-inline{display:grid;gap:.65rem;border:1px solid var(--line);border-radius:var(--radius-md,12px);padding:.8rem;background:var(--bg-elevated,var(--paper));min-width:0}
+#closure-inline .closure-head h2{font-size:1.05rem;margin:0 0 .3rem}
+#closure-inline .closure-head p,#closure-inline .closure-send-note{font-size:.82rem;color:var(--muted);margin:0}
+#closure-inline .closure-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+#closure-inline label{display:grid;gap:.25rem;min-width:0;font-size:.82rem}
+#closure-inline label:last-of-type,#closure-inline .closure-send-note{grid-column:1/-1}
+#closure-inline select{width:100%;min-width:0;max-width:100%;color:var(--ink);background:var(--bg-input,var(--paper));border:1px solid var(--line);border-radius:8px;padding:.5rem;font-size:.88rem}
+#closure-inline select:disabled{opacity:1;cursor:default}
+#closure-error,#issue-follow-error:not(:empty){color:var(--syn-error,#ef4444);border:1px solid #ef444477;background:#ef444414;padding:.7rem;border-radius:8px;font-size:.85rem}
+#closure-error:empty{display:none}
+.issue-success{color:#15803d;background:#22c55e15;border:1px solid #22c55e88;border-radius:9px;padding:.85rem 1rem;margin:0 0 .85rem;font-weight:600}
+[data-theme="dark"] .issue-success{color:#86efac}
+.history-attachments{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:.4rem}
+.history-attachments li{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.5rem .65rem;border:1px solid var(--line);border-radius:8px;background:var(--bg-elevated,var(--paper));min-width:0}
+.history-attachments li span{flex:1;min-width:100px;overflow-wrap:anywhere}
+.history-attachments a{font-size:.8rem;white-space:nowrap}
+.history-attachments .asit-art{width:20px;height:20px;flex:none}
+@media(max-width:480px){#closure-inline .closure-fields{grid-template-columns:minmax(0,1fr)}}
 /* Compact two-column follow-up, stacking on mobile. */
 .issue-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:1rem}
 .issue-request-column{display:grid;gap:.65rem;min-width:0}

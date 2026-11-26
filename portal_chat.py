@@ -96,7 +96,7 @@ def assistant(question, title, history):
                      if part.get("type")=="output_text").strip()[:4000]
 
 def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice, files=()):
-    ticket = db.one("SELECT i.id,i.title,i.state,f.folio,u.name AS responsible, EXISTS(SELECT 1 FROM waiting_public_chats w WHERE w.issue=i.id) AS waiting FROM issues i LEFT JOIN users u ON u.id=i.assignee LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
+    ticket = db.one("SELECT i.id,i.title,i.state,i.reporter,f.folio,u.name AS responsible, EXISTS(SELECT 1 FROM waiting_public_chats w WHERE w.issue=i.id) AS waiting FROM issues i LEFT JOIN users u ON u.id=i.assignee LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
     if method=="POST":
         message=form.get("message","").strip()
         if (not message and not files) or len(message)>2000:
@@ -113,6 +113,12 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
             db.run("INSERT INTO chat_files VALUES(?,?)",mid,fid)
             file_ids.append(fid)
+        if file_ids:
+            from workflow import link_event_files
+            actor=ctx["user"]["id"] if support and ctx.get("user") else ticket["reporter"]
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                         iid,actor or ticket["reporter"],"Chat · "+speaker+"\n"+message,now)["id"]
+            link_event_files(db,event,file_ids)
         queue_update(db,iid,ticket["state"],ticket["state"],["Nuevo mensaje en el chat de la incidencia."],
                      message if support else "",file_ids if support else ())
         return redirect(path)

@@ -53,6 +53,7 @@ def install(db,binary,ident):
         f"draft_files(id {ident},issue INTEGER REFERENCES issues,uid INTEGER REFERENCES users,name TEXT NOT NULL,content {binary} NOT NULL)",
         "internal_events(event INTEGER PRIMARY KEY REFERENCES events)",
         "internal_files(file INTEGER PRIMARY KEY REFERENCES issue_files)",
+        "event_files(event INTEGER REFERENCES events(id) ON DELETE CASCADE,file INTEGER REFERENCES issue_files(id) ON DELETE CASCADE,PRIMARY KEY(event,file))",
         "outlook_auth(mailbox TEXT PRIMARY KEY,refresh TEXT NOT NULL)",
         "outlook_states(session TEXT PRIMARY KEY,state TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL)",
         "outlook_threads(issue INTEGER PRIMARY KEY REFERENCES mail_threads,conversation TEXT NOT NULL,message TEXT NOT NULL)",
@@ -61,6 +62,21 @@ def install(db,binary,ident):
         "chat_files(message INTEGER REFERENCES issue_chat,file INTEGER REFERENCES issue_files,PRIMARY KEY(message,file))"
     ):
         db.run("CREATE TABLE IF NOT EXISTS "+table)
+
+def link_event_files(db,event,files):
+    for fid in files:
+        db.run("INSERT INTO event_files(event,file) VALUES(?,?) ON CONFLICT DO NOTHING",event,fid)
+
+def history_files(db,iid,manage):
+    # Check both the event and file visibility; never infer historical associations by filename.
+    rows=db.rows("""SELECT x.event,f.id,f.filename FROM event_files x JOIN events e ON e.id=x.event
+        JOIN issue_files f ON f.id=x.file AND f.issue=e.issue
+        WHERE e.issue=? AND (?=1 OR (NOT EXISTS(SELECT 1 FROM internal_events n WHERE n.event=e.id)
+        AND NOT EXISTS(SELECT 1 FROM internal_files n WHERE n.file=f.id))) ORDER BY f.id""",iid,int(manage))
+    result={}
+    for row in rows:
+        result.setdefault(row["event"],[]).append(dict(row))
+    return result
 
 def templates(db,uid):
     result=TEMPLATES.copy()

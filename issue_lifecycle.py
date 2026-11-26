@@ -34,6 +34,8 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
     # Remove dependent links before their parent rows. Keep internal staff
     # messages and the external mailbox intact; their ticket link is detached.
     for sql in (
+        "DELETE FROM event_files WHERE event IN (SELECT id FROM events WHERE issue=?)",
+        "DELETE FROM event_files WHERE file IN (SELECT id FROM issue_files WHERE issue=?)",
         "DELETE FROM outbox_files WHERE outgoing IN (SELECT id FROM mail_out WHERE issue=?)",
         "DELETE FROM outbox_files WHERE file IN (SELECT id FROM issue_files WHERE issue=?)",
         "DELETE FROM outbox_delivery WHERE outgoing IN (SELECT id FROM mail_out WHERE issue=?)",
