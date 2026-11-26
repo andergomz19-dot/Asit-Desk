@@ -266,6 +266,22 @@ def main():
         created_id=int(new_headers["Location"].split("/")[-1])
         assert mail_count(created_id)==1
         assert db.one("SELECT body FROM mail_out WHERE issue=?",created_id)["body"].startswith("ASIT DESK · Registro")
+        # Incoming files must remain downloadable and not duplicate on repeated delivery.
+        incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",
+                           body=dict(content="Archivo de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}})
+        evidence=b"contenido de prueba"
+        desk.maildesk.receive(db,incoming_file,[("CambioEAN.xlsx",evidence)])
+        desk.maildesk.receive(db,incoming_file,[("CambioEAN.xlsx",evidence)])
+        aid=db.one("SELECT id FROM issues WHERE title=?",incoming_file["subject"])["id"]
+        db.conn.commit()
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",aid)["n"]==1
+        saved=db.one("SELECT id,filename,content FROM issue_files WHERE issue=?",aid)
+        assert saved["filename"]=="CambioEAN.xlsx" and bytes(saved["content"])==evidence
+        assert db.one("SELECT file FROM chat_files WHERE file=?",saved["id"])
+        assert b"CambioEAN.xlsx" in call("/incidencias/"+str(aid))[0]
+        desk.maildesk.receive(db,dict(incoming_file,id="attachment-reply"),[("Seguimiento.xlsx",evidence)])
+        db.conn.commit()
+        assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",aid)["n"]==2
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
