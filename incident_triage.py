@@ -128,6 +128,9 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         closure_catalog.save(db,issue,form,state,uid,now,notice)
     elif state!=issue["state"]:
         resolution(db,iid,uid,state)
+    if state!=issue["state"]:
+        from maildesk import queue_status
+        queue_status(db,iid,issue["state"],state)
     if changes:
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                      iid,uid,"\n".join(changes),now)
