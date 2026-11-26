@@ -1012,7 +1012,8 @@ def portal(db, env, append_header):
             mode="client" if closing else form.get("mode","internal" if manage else "client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
-            if mode=="client" and manage and not body:
+            state_change=manage and form.get("state",item["state"])!=item["state"]
+            if mode=="client" and manage and not body and (closing or not state_change):
                 raise Notice("Escribe una respuesta para el cliente.")
             if manage and mode=="client" and form.get("state")!=item["state"] and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
                 raise Notice("Para enviar la resolución por correo, los adjuntos deben sumar como máximo 2.8 MB.")
@@ -1067,7 +1068,7 @@ def portal(db, env, append_header):
                 changes.append("Archivos adjuntos: "+", ".join(n for n,_ in files))
             if not changes and not body:
                 raise Notice("Escribe un comentario o modifica la atención.")
-            if mode=="client" and manage:
+            if mode=="client" and manage and (body or files):
                 msg=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                            iid,user["name"],body,now)["id"]
                 for fid in file_ids:
@@ -1088,7 +1089,7 @@ def portal(db, env, append_header):
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
         attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
-            WHERE o.issue=? ORDER BY o.id""",iid) if manage and mail else []
+            WHERE o.issue=? ORDER BY o.id""",iid) if manage else []
         ctx["deliveries"]=pending
         ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
