@@ -160,6 +160,9 @@ def receive(db, message):
             db.run("DELETE FROM resolutions WHERE issue=?", iid)
             event_body = "Estado: Resuelta → En atención\n" + event_body
             queue_status(db,iid,"Resuelta","En atención")
+        elif not automatic:
+            current=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
+            queue_update(db,iid,current,current,["Se recibió tu respuesta por correo."])
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
