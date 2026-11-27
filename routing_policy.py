@@ -62,3 +62,16 @@ def area_people(directory,area):
     target=normalized_area(area or "")
     return next((people for name,people in directory["users"].items()
                  if normalized_area(name)==target),[])
+
+
+def is_classified(area,kind):
+    return bool(str(area or "").strip() and str(kind or "").strip())
+
+def initial_classifier(role):
+    # The administrator is the protected global exception; supervisors still need
+    # their effective classification permission and authorized project/department.
+    return role in ("Supervisor","Administrador")
+
+def require_initial_classification(role,area,kind,notice):
+    if not initial_classifier(role) and not is_classified(area,kind):
+        raise notice("La incidencia está pendiente de clasificación por un supervisor.",403)
