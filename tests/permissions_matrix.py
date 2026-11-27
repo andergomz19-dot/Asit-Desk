@@ -100,7 +100,7 @@ def main():
         assert not iam_catalogs.effective(db,agent,"Agente")["assign"]
         session("agent",agent);session("second",second);session("supervisor",supervisor);db.conn.commit()
         quick(url,"responsable",str(second),status=403)
-        call("/roles",cookie="admin",data=department_matrix(dep),status=303)
+        call("/roles",cookie="admin",data=department_matrix(dep,{"assign":"inherit"}),status=303)
         session("agent",agent);session("second",second);session("supervisor",supervisor);session("other",other);db.conn.commit()
         assert iam_catalogs.effective(db,agent,"Agente")["assign"]
         call("/roles",cookie="admin",data=matrix("user",agent,{"assign":"inherit"}),status=303)
