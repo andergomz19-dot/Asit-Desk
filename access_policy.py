@@ -7,7 +7,7 @@ GROUPS = {
         "create":"Crear incidencias",
         "manage":"Gestionar incidencias y notas internas",
         "assign":"Asignar o reasignar responsables",
-        "classify":"Cambiar área y clasificación",
+        "classify":"Cambiar área y clasificación (inicial: supervisor o administrador)",
         "priority":"Cambiar prioridad",
         "state":"Cambiar estado operativo",
         "resolve":"Resolver incidencias",
