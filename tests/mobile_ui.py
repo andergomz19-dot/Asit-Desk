@@ -68,6 +68,12 @@ def serve(route):
             route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,**context),content_type="text/html")
+    elif path=="/roles":
+        kind="user" if "kind=user" in urlsplit(route.request.url).query else "role"
+        selected=dict(id=2,name="Agente de prueba",department="Sistemas") if kind=="user" else dict(id="Agente",name="Agente",description="Rol de prueba")
+        flags=dict(manage=True,resolve=True,reports=False)
+        matrix=dict(kind=kind,selected=selected,role="Agente",roles=[dict(name="Agente",active=True)],users=[dict(id=2,name="Agente de prueba",role="Agente",active=True)],raw=flags,overrides={"resolve":False} if kind=="user" else {},effective=dict(flags,resolve=kind=="role"),protected=False,revision="fixture",groups={"Incidencias":{"manage":"Gestionar incidencias","resolve":"Resolver incidencias"},"Reportes":{"reports":"Consultar reportes"}},parents={"resolve":["Gestionar incidencias"]})
+        route.fulfill(body=templates.get_template("roles.html").render(path=path,matrix=matrix,saved=False,csrf="test",**context),content_type="text/html")
     elif path in ("/usuarios","/api/admin/catalogos"):
         data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
                   departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
@@ -80,7 +86,7 @@ def serve(route):
             route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
-                  directory=dict(users={},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado")),
+                  directory=dict(users={"Sistemas":[dict(id="2",name="Agente desconectado",project="7",presence="offline"),dict(id="3",name="Agente de otro proyecto",project="8",presence="online")]},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado",online="En línea"),admin=True),
                   presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True)
         if urlsplit(route.request.url).query=="multi=1":
             first=context["all_issues"][0]
@@ -298,12 +304,20 @@ with sync_playwright() as playwright:
         page.locator("#triage-preview-close").tap()
         expect(page.locator("#triage-preview")).to_be_hidden()
         expect(page.locator("tr[data-id]")).to_have_count(1)
+        row.locator("[data-cell=responsable]").tap()
+        expect(page.locator("#choices")).to_contain_text("Agente desconectado")
+        expect(page.locator("#choices")).not_to_contain_text("Agente de otro proyecto")
+        page.locator("#dismiss").tap()
         row.locator("[data-cell=area]").tap()
         page.get_by_role("button",name="CAT",exact=True).tap()
         expect(row).to_have_attribute("data-area","SISTEMAS")
         page.get_by_role("button",name="Guardar ➔").tap()
         expect(row).to_have_attribute("data-area","CAT")
         expect(row.locator("[data-cell=responsable]")).to_have_text("Sin asignar")
+        row.locator("[data-cell=responsable]").tap()
+        expect(page.locator("#choices")).to_contain_text("No hay responsables activos")
+        expect(page.locator("#choices a")).to_have_attribute("href","/usuarios")
+        page.locator("#dismiss").tap()
         page.locator("#open-filters").tap()
         page.locator('[data-filter=area][value="SISTEMAS"]').check()
         page.locator("#apply-filters").tap()
@@ -570,6 +584,22 @@ with sync_playwright() as playwright:
         expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
         desktop.locator("#reset").click()
         expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
+        desktop.goto("https://desk.test/roles",wait_until="domcontentloaded")
+        expect(desktop.get_by_role("heading",name="Roles y tipos de usuario")).to_be_visible()
+        expect(desktop.locator('[name=perm_resolve]')).to_have_value("1")
+        desktop.locator("#permission-search").fill("resolver")
+        expect(desktop.locator("[data-permission-row]:visible")).to_have_count(1)
+        desktop.locator("#permission-search").fill("")
+        desktop.locator('[data-permission-all="0"]').click()
+        expect(desktop.locator('[name=perm_resolve]')).to_have_value("0")
+        desktop.locator('a[href="/roles?kind=user"]').click()
+        expect(desktop.locator('[name=perm_resolve]')).to_have_value("0")
+        desktop.locator('[data-permission-all="inherit"]').click()
+        expect(desktop.locator('[name=perm_resolve]')).to_have_value("inherit")
+        desktop.locator(".permissions-page").screenshot(path=f"screenshots/{engine}-roles-permisos.png",animations="disabled",timeout=60000)
+        desktop.set_viewport_size({"width":390,"height":844})
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(desktop.locator("#permission-search")).to_be_visible()
         desktop.close()
         browser.close()
 

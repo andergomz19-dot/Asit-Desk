@@ -146,12 +146,13 @@
   function options({row,key}) {
     if(key==='responsable') {
       if(!row.dataset.area) return [];
-      return [{id:'ninguno',name:'Sin asignar'},...(data.directory.users[row.dataset.area]||[])
-        .filter(u=>u.project===row.dataset.project)];
+      const normalArea = s => String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
+      const people = Object.entries(data.directory.users).filter(([area])=>normalArea(area)===normalArea(row.dataset.area)).flatMap(([,users])=>users);
+      return [{id:'ninguno',name:'Sin asignar'},...people.filter(u=>String(u.project)===row.dataset.project)];
     }
     if(key==='kind'){
       const norm=s=>String(s||'').toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-      return [{id:'',name:'Sin clasificación'},...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
+      return [...(data.directory.initial_classifier===false?[]:[{id:'',name:'Sin clasificación'}]),...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
     }
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:(data.active_priorities||data.priorities);
     return values.map(name=>({id:name,name}));
@@ -161,6 +162,16 @@
     list.replaceChildren();
     const choices=options(ctx);
     if(!choices.length) list.append(node('p','Selecciona primero el área de la incidencia.'));
+    if(ctx.key==='responsable' && choices.length===1) {
+      const msg=node('p','No hay responsables activos de esta área con permiso de gestión y acceso al proyecto de la incidencia.','assignment-empty');
+      msg.setAttribute('role','status');
+      list.append(msg);
+      if(data.directory.admin) {
+        const link=node('a','Revisar usuarios y acceso a proyectos');
+        link.href='/usuarios';
+        list.append(link);
+      }
+    }
     for(const opt of choices) {
       const b=node('button',opt.name);
       if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name);

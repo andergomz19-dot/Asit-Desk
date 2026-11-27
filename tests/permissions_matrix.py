@@ -1,0 +1,155 @@
+"""Authorization regression: role changes, individual overrides and direct URL access."""
+import io,json,os,sys,tempfile,time
+from pathlib import Path
+from urllib.parse import urlencode
+from cryptography.fernet import Fernet
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        pg=os.getenv("ASIT_AUDIT_POSTGRES")=="1"
+        if pg:
+            import psycopg2
+            dsn="postgresql://asit_test:asit_test@127.0.0.1:5432/asit_test"
+            with psycopg2.connect(dsn) as conn:
+                with conn.cursor() as cur:cur.execute("CREATE SCHEMA permission_matrix_tests")
+            conn.close()
+            os.environ["DATABASE_URL"]=dsn+"?options=-csearch_path%3Dpermission_matrix_tests"
+        os.environ.update(SQLITE_PATH=tmp+"/matrix.sqlite",ADMIN_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345",ASIT_SECURITY_KEY=Fernet.generate_key().decode())
+        import desk,access_policy,permission_editor,iam_catalogs
+        desk.initialize()
+        db=desk.DB()
+        now=int(time.time())
+        area="Redes Personas Morales"
+        dep=db.one("SELECT id FROM iam_departments WHERE name=?",area)["id"]
+        db.run("UPDATE users SET first_login=0 WHERE id=1")
+        def user(rfc,name,role="Agente",department=area):
+            did=db.one("SELECT id FROM iam_departments WHERE name=?",department)["id"]
+            return db.one("INSERT INTO users(rfc,name,department,department_id,role,password,first_login) VALUES(?,?,?,?,?,'test',0) RETURNING id",rfc,name,department,did,role)["id"]
+        agent=user("TEST000101ABC","Agente A")
+        second=user("TEST000102ABC","Agente B")
+        supervisor=user("TEST000103ABC","Supervisor PM","Supervisor")
+        other=user("TEST000104ABC","Agente Farmacia",department="Redes Farmacia")
+        def session(cookie,uid):
+            db.run("INSERT INTO sessions VALUES(?,?,?,?) ON CONFLICT(token) DO NOTHING",desk.digest(cookie),uid,"csrf",now+7200)
+            db.run("DELETE FROM security_sessions WHERE token=?",desk.digest(cookie))
+            desk.security.record_session(db,desk.digest(cookie),now,True)
+        for cookie,uid in (("admin",1),("agent",agent),("second",second),("supervisor",supervisor)):session(cookie,uid)
+        pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto de pruebas','',1) RETURNING id")["id"]
+        for u in (agent,second,supervisor,other):db.run("INSERT INTO members VALUES(?,?)",pid,u)
+        iid=desk.issue_lifecycle.create(db,pid,"Incidencia de prueba","Descripción","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,iid,"pemex")
+        db.run("INSERT INTO issue_clients VALUES(?,?)",iid,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",iid,"official-sla-16",area)
+        db.conn.commit()
+        def call(url,cookie="agent",data=None,status=200,api=False,csrf="csrf"):
+            path,_,qs=url.partition("?")
+            if data is None:body=b""
+            else:body=(json.dumps(data) if api else urlencode(dict(data,csrf=csrf))).encode()
+            env=dict(PATH_INFO=path,QUERY_STRING=qs,REQUEST_METHOD="GET" if data is None else "POST",CONTENT_LENGTH=str(len(body)),CONTENT_TYPE="application/json" if api else "application/x-www-form-urlencoded",HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN=csrf)
+            env["wsgi.input"]=io.BytesIO(body)
+            got=[]
+            raw=b"".join(desk.application(env,lambda s,h:got.append((int(s.split()[0]),dict(h)))))
+            assert got[0][0]==status,(url,status,got[0][0],raw[:500])
+            return raw
+        def matrix(kind,target,changes):
+            view=permission_editor.state(db,kind,str(target),desk.Notice)
+            values={k:("1" if view["raw"][k] else "0") if kind=="role" else ("1" if view["overrides"].get(k) else "0") if k in view["overrides"] else "inherit" for k in access_policy.PERMISSIONS}
+            values.update(changes)
+            return dict(kind=kind,target=target,revision=view["revision"],**{"perm_"+k:v for k,v in values.items()})
+        url="/incidencias/"+str(iid)
+        assert b"Roles y tipos de usuario" in call("/roles",cookie="admin")
+        call("/roles?kind=user",cookie="admin")
+        call("/roles",status=403)
+        call("/roles",data=matrix("role","Agente",{}),status=403)
+        call("/roles",cookie="admin",data=matrix("role","Administrador",{"manage":"0"}),status=403)
+        call("/roles",cookie="admin",data=matrix("user",1,{"manage":"0"}),status=403)
+        assert iam_catalogs.effective(db,agent,"Agente")["manage"]
+        # An unclassified incident remains visible to authorized agents, but its
+        # initial area/type and assignment are reserved to supervisors.
+        pending=desk.issue_lifecycle.create(db,pid,"Pendiente de supervisor","Datos de prueba","Media","Nueva",agent,None,now)
+        desk.assign_folio(db,pending,"pemex")
+        db.conn.commit()
+        pending_url="/incidencias/"+str(pending)
+        assert b"Pendiente de supervisor" in call("/incidencias")
+        assert "Pendiente de clasificación por un supervisor".encode() in call(pending_url)
+        assert b'new-assignee' not in call("/incidencias/nueva?cliente=general")
+        assert b'new-assignee' in call("/incidencias/nueva?cliente=general",cookie="supervisor")
+        def quick(path,field,value,who="agent",status=200):
+            ident=int(path.rsplit("/",1)[1])
+            current=db.one("SELECT updated FROM issues WHERE id=?",ident)["updated"]
+            return call(path+"/quick-update",cookie=who,data=dict(campo=field,valor=value,version=current),api=True,status=status)
+        for field,value in (("area",area),("kind","official-sla-16"),("responsable",str(second))):
+            quick(pending_url,field,value,status=403)
+        call(pending_url,data=dict(action="assign",version=now,assignee=second),status=403)
+        call(pending_url,data=dict(version=now,state="Nueva",body="Prueba",area=area,kind="official-sla-16",assignee=second),status=403)
+        assert not db.one("SELECT issue FROM issue_class WHERE issue=?",pending)
+        quick(pending_url,"area",area,who="supervisor")
+        quick(pending_url,"kind","official-sla-16",status=403)
+        quick(pending_url,"responsable",str(second),status=403)
+        call("/chat-interno/"+str(second),data=dict(assignment=pending),status=404)
+        quick(pending_url,"kind","official-sla-16",who="supervisor")
+        db.run("DELETE FROM sessions WHERE uid=?",second)
+        db.conn.commit()
+        assert desk.triage.presence(db,now).get(second,"offline")=="offline"
+        assert not db.one("SELECT token FROM sessions WHERE uid=?",second)
+        quick(pending_url,"responsable",str(other),status=400)
+        quick(pending_url,"responsable",str(second))
+        assert db.one("SELECT assignee,state FROM issues WHERE id=?",pending)["assignee"]==second
+        assert db.one("SELECT state FROM issues WHERE id=?",pending)["state"]=="En atención"
+        quick(pending_url,"kind","",status=403)
+        quick(pending_url,"responsable",str(agent))
+        call("/chat-interno/"+str(second),data=dict(assignment=pending),status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",pending)["assignee"]==second
+        # Supervisor permission can still be explicitly revoked through the matrix.
+        call("/roles",cookie="admin",data=matrix("user",supervisor,dict(classify="0")),status=303)
+        quick(pending_url,"kind","official-sla-16",who="supervisor",status=403)
+        session("second",second);db.conn.commit()
+        print("Clasificación inicial exclusiva del supervisor; visibilidad y asignación offline por área verificadas.",flush=True)
+        changes=matrix("role","Agente",dict(reports="0",resolve="0",assign="0",priority="0",classify="0",academy="0",notifications="0",slack="0",scheduler="0",projects="0"))
+        call("/roles",cookie="admin",data=changes,csrf="wrong",status=403)
+        call("/roles",cookie="admin",data=changes,status=303)
+        call("/roles",cookie="admin",data=changes,status=409)
+        # Role edits invalidate active sessions; reauthenticate isolated fixtures.
+        session("agent",agent);session("second",second);db.conn.commit()
+        for who in ("agent","second"):
+            for path in ("/reportes","/api/reportes/bi-data","/reportes/exportar-excel-bi","/manuales","/manuales/1/ver","/notificaciones/contador","/chat-interno","/?tab=programador","/proyectos"):
+                call(path,cookie=who,status=403)
+        raw=call("/incidencias")
+        assert b'data-menu-key="reportes"' not in raw and b'data-menu-key="programador"' not in raw
+        assert b'title="Notificaciones"' not in raw
+        assert b'title="Roles y tipos de usuario"' not in raw
+        detail=call(url)
+        assert b'<option value="Resuelta"' not in detail
+        version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
+        for field,value in (("prioridad","Alta"),("responsable",str(second)),("kind","official-sla-16"),("area",area)):
+            call(url+"/quick-update",data=dict(campo=field,valor=value,version=version),api=True,status=403)
+        call(url,data=dict(version=version,state="Resuelta",body="Prueba",closure_solution="solution-type-cliente"),status=403)
+        assert db.one("SELECT state,priority,assignee FROM issues WHERE id=?",iid)["state"]=="En atención"
+        # User-specific allow overrides role denial, without bypassing parent module permissions.
+        call("/roles",cookie="admin",data=matrix("user",agent,dict(reports="1",export="0",resolve="1",respond="0",academy_download="1")),status=303)
+        flags=iam_catalogs.effective(db,agent,"Agente")
+        assert flags["reports"] and not flags["export"] and not flags["resolve"] and not flags["academy_download"]
+        call("/reportes");call("/reportes/exportar-excel-bi",status=403);call("/reportes",cookie="second",status=403)
+        call(url,data=dict(version=version,state="En atención",body="Respuesta bloqueada"),status=403)
+        call("/roles",cookie="admin",data=matrix("user",agent,dict(reports="inherit",respond="inherit",resolve="inherit")),status=303)
+        assert not iam_catalogs.effective(db,agent,"Agente")["reports"]
+        call("/reportes",status=403)
+        # Disable module, even an explicit individual grant of a child cannot bypass it.
+        call("/roles",cookie="admin",data=matrix("user",agent,dict(tickets="0",create="1",manage="1",download="1")),status=303)
+        for path in ("/incidencias",url,"/incidencias/nueva",url+"/archivos/1",url+"/chat","/api/incidencias/presencia-areas"):
+            call(path,status=403)
+        assert not iam_catalogs.effective(db,agent,"Agente")["manage"]
+        home=call("/")
+        assert b'id="home-panel"' not in home and b'id="home-programador"' not in home
+        assert b'data-menu-key="solicitudes"' not in home
+        assert all(iam_catalogs.effective(db,1,"Administrador").values())
+        call("/incidencias",cookie="admin")
+        assert db.one("SELECT id FROM security_events WHERE kind='permisos_usuario'")
+        assert db.one("SELECT id FROM security_events WHERE kind='permisos_rol'")
+        print("Permission matrix: "+str(len(access_policy.PERMISSIONS))+" functions; role/user inheritance, dependency rules, access control, stale edits, CSRF, admin protection and audit verified.",flush=True)
+        db.conn.close()
+
+if __name__=="__main__":main()

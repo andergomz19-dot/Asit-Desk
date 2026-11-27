@@ -15,11 +15,11 @@
 <div class="module-menu-utilities" aria-label="Accesos rápidos">
 {% if portal_widgets %}
 <button type="button" class="toolbar-action" data-install-app hidden title="Instalar app" aria-label="Instalar app">{{art('download')}}</button>
-<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{icon3d('notificaciones')}}<b data-notice-count="{{user.id}}" hidden></b></summary>
-<div class="card notice-dropdown"><div data-notice-body aria-live="polite"><p>Cargando avisos…</p></div><button type="button" data-enable-notices hidden>Activar avisos del navegador</button><p><a href="/notificaciones">Ver todas</a></p></div></details>
+{% if permissions.get("notifications",true) %}<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{icon3d('notificaciones')}}<b data-notice-count="{{user.id}}" hidden></b></summary>
+<div class="card notice-dropdown"><div data-notice-body aria-live="polite"><p>Cargando avisos…</p></div><button type="button" data-enable-notices hidden>Activar avisos del navegador</button><p><a href="/notificaciones">Ver todas</a></p></div></details>{% endif %}
 {% endif %}
-  <a class="toolbar-action" href="{{'/clave' if user.first_login else '/proyectos'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar','seguridad','menu-lateral'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
+  <a class="toolbar-action" href="{{'/clave' if user.first_login else ('/proyectos' if permissions.get('projects',true) else '/menu-lateral')}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar','seguridad','menu-lateral','roles'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
 <button class="toolbar-action" type="button" data-theme title="Cambiar tema claro / oscuro" aria-label="Cambiar tema claro / oscuro">{{art('sun-moon')}}</button>
-<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{art('heart-pulse')}}</a>
+{% if permissions.get("callmed",true) %}<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{art('heart-pulse')}}</a>{% endif %}
 </div>
 </nav>

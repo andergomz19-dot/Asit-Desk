@@ -4,6 +4,8 @@ import hmac
 import incident_triage as triage
 import issue_lifecycle
 import routing_policy
+import access_policy
+import permission_editor
 import classification_catalog
 import closure_catalog
 import iam
@@ -510,16 +512,34 @@ def portal(db, env, append_header):
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
     permissions=iam_catalogs.effective(db,uid,user["role"])
+    access_policy.route(permissions,path,method,Notice)
+    if path=="/roles":
+        if not admin:
+            raise Notice("Solo administración puede configurar roles y permisos.",403)
+        if method=="POST":
+            target=permission_editor.save(db,form,uid,now,PG,env,Notice)
+            return redirect("/roles?"+urlencode(dict(kind=form["kind"],target=target,guardado=1)))
+        params=parse_qs(env.get("QUERY_STRING",""))
+        matrix=permission_editor.state(db,params.get("kind",["role"])[-1],params.get("target",[""])[-1],Notice)
+        # Shared context is assembled below so the standard navigation stays available.
     active_priorities=iam_catalogs.priorities(db)
     ctx["priorities"]=active_priorities
     ctx["priority_colors"]={r["name"]:r["color"] for r in db.rows("SELECT name,color FROM iam_priority_config")}
     ctx["active_priorities"]=active_priorities
     ctx["default_priority"]=iam_catalogs.default_priority(db)
     ctx["permissions"]=permissions
+    ctx["initial_classifier"]=routing_policy.initial_classifier(user["role"])
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
+    if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
+        tab=ctx["home_tab"]
+        if tab in access_policy.HOME:
+            access_policy.require(permissions,access_policy.HOME[tab],Notice)
+    ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path=="/roles":
+        return page("roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
     if path=="/menu-lateral":
         if method=="POST":
             navigation.save(db,uid,permissions,form.get("menu_order",""),form.get("action")=="reset",Notice)
@@ -527,7 +547,6 @@ def portal(db, env, append_header):
         selected=[item["key"] for item in ctx["menu_items"]]
         ordered=ctx["menu_items"]+[item for item in menu_options if item["key"] not in selected]
         return page("menu_lateral.html",**ctx,menu_options=ordered,selected_menu=selected)
-    ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
     if path=="/seguridad":
         if not admin:
             raise Notice("Solo administración puede consultar la auditoría de seguridad.",403)
@@ -558,6 +577,9 @@ def portal(db, env, append_header):
         db.run("""INSERT INTO triage_presence VALUES(?,?,?,?) ON CONFLICT(session_key,tab) DO UPDATE SET
                   seen=excluded.seen,active=CASE WHEN excluded.active>=excluded.seen-600
                   THEN excluded.active ELSE 0 END""",key,tab,now,now-age if age<=600 else 0)
+        if permissions["manage"] and permissions["ticket_chat"] and permissions["respond"] and not permissions["notifications"]:
+            db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET stamp=excluded.stamp""",uid,now)
+            portal_chat.dispatch(db,now,agent=uid)
         return triage.response({"ok":True})
     if path == "/api/incidencias/presencia-areas" and method=="GET":
         return triage.response(triage.directory(db,uid,admin,now))
@@ -601,7 +623,7 @@ def portal(db, env, append_header):
             return redirect(path)
         if method!="GET":
             raise Notice("Método no disponible.",405)
-        if path.endswith("/contador") and permissions["manage"]:
+        if path.endswith("/contador") and permissions["manage"] and permissions["ticket_chat"] and permissions["respond"]:
             db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid)
                 DO UPDATE SET stamp=excluded.stamp WHERE support_presence.stamp < excluded.stamp-25""",uid,now)
             portal_chat.dispatch(db,now,agent=uid)
@@ -663,8 +685,11 @@ def portal(db, env, append_header):
                 args.append(uid)
             chat_directory=triage.directory(db,uid,admin,now)
             eligible_pairs={(a,int(u["project"])) for a,users in chat_directory["users"].items() for u in users if u["id"]==str(recipient)}
-            can_assign=bool(permissions["manage"] and eligible_pairs)
+            can_assign=bool(permissions["assign"] and eligible_pairs)
             # Presence is informative only: assignment eligibility never depends on a live session.
+            # Ordinary agents cannot manually assign an incident before its initial classification.
+            if not routing_policy.initial_classifier(user["role"]):
+                assignment_scope+=" AND EXISTS(SELECT 1 FROM issue_class c WHERE c.issue=i.id AND TRIM(c.area)<>\x27\x27 AND TRIM(c.kind)<>\x27\x27)"
             if eligible_pairs:
                 conditions=[]
                 for a,pid in sorted(eligible_pairs):
@@ -674,11 +699,10 @@ def portal(db, env, append_header):
             else:
                 assignment_scope+=" AND 1=0"
             issue_fields="SELECT i.id,i.title,i.updated,i.state,i.assignee,COALESCE(f.folio,'#'||CAST(i.id AS TEXT)) AS folio"
-            if permissions["manage"] and method=="GET":
+            if permissions["assign"] and method=="GET":
                 assignable=db.rows(issue_fields+assignment_scope+" ORDER BY i.updated DESC,i.id DESC LIMIT 20",*args)
             if method=="POST" and form.get("assignment"):
-                if not permissions["manage"]:
-                    raise Notice("No tienes permiso para asignar incidencias.",403)
+                access_policy.require(permissions,"assign",Notice)
                 iid=number(form,"assignment")
                 issue=db.one(issue_fields+assignment_scope+" AND i.id=?",*args,iid)
                 if not issue:
@@ -889,6 +913,12 @@ def portal(db, env, append_header):
         db.run("INSERT INTO members VALUES(?,?) ON CONFLICT DO NOTHING",project,member)
         return redirect("/proyectos")
     if path == "/incidencias/nueva":
+        if method=="POST":
+            if files:access_policy.require(permissions,"attach",Notice)
+            if form.get("area") or form.get("kind") or form.get("assignee"):
+                routing_policy.require_initial_classification(user["role"],"","",Notice)
+            if form.get("area") or form.get("kind"):access_policy.require(permissions,"classify",Notice)
+            if form.get("assignee"):access_policy.require(permissions,"assign",Notice)
         if not permissions["create"]:
             raise Notice("No tienes permiso para crear incidencias internas.",403)
         directory=triage.directory(db,uid,admin,now) if permissions["manage"] else {"areas":[],"users":{},"labels":{}}
@@ -929,6 +959,9 @@ def portal(db, env, append_header):
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
         if not issue or issue["project"] not in allowed or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
+        if method=="POST":
+            access_policy.require(permissions,"respond",Notice)
+            if files:access_policy.require(permissions,"attach",Notice)
         speaker = ("Equipo · " if permissions["manage"] else "Solicitante · ") + user["name"]
         return portal_chat.conversation(db,iid,speaker,path,ctx,form,method,page,redirect,Notice,files)
     download = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/archivos/([1-9][0-9]{0,9})", path)
@@ -973,6 +1006,8 @@ def portal(db, env, append_header):
         item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
         if not item or item["project"] not in allowed:
             raise Notice("Incidencia no disponible.",404)
+        required={"area":"classify","kind":"classify","responsable":"assign","prioridad":"priority"}.get(form.get("campo"))
+        if required:access_policy.require(permissions,required,Notice)
         env["desk.action"]="Canalización rápida"
         return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,active_priorities,uid,now,Notice)
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
@@ -998,8 +1033,8 @@ def portal(db, env, append_header):
         selected_type = next((c for c in entries if c["code"] == classification["kind"]), None)
         draft=workflow.draft_data(db,iid,uid)
         if method=="POST" and form.get("action")=="assign":
-            if not manage:
-                raise Notice("Acceso restringido.",403)
+            access_policy.require(permissions,"assign",Notice)
+            routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
             assignee=number(form,"assignee") if form.get("assignee") else None
             names={int(u["id"]):u["name"] for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
             if not classification["area"] or not any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(classification["area"]) for a in allowed_areas):
@@ -1014,14 +1049,20 @@ def portal(db, env, append_header):
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
             if form.get("action")=="draft":
+                access_policy.require(permissions,"draft",Notice)
+                if files:access_policy.require(permissions,"attach",Notice)
                 workflow.save_draft(db,iid,uid,form,files,Notice)
                 return redirect(path+"?guardado=1")
             if form.get("use_files")=="yes":
+                access_policy.require(permissions,"draft",Notice)
+                access_policy.require(permissions,"attach",Notice)
                 saved=db.rows("SELECT name,content FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid)
                 files=[(f["name"],bytes(f["content"])) for f in saved]+files
             if len(files)>5 or sum(len(v) for _,v in files)>5242880:
                 raise Notice("Hasta 5 archivos y 5 MB por envío.")
             body = value(form,"body",4000,False)
+            if body or files:access_policy.require(permissions,"respond",Notice)
+            if files:access_policy.require(permissions,"attach",Notice)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
             if closing and not body.strip():
@@ -1036,8 +1077,13 @@ def portal(db, env, append_header):
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
+                access_policy.transition(permissions,item["state"],state,Notice)
                 priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
                 assignee = (number(form,"assignee") if form.get("assignee") else None) if "assignee" in form else item["assignee"]
+                if priority!=item["priority"]:access_policy.require(permissions,"priority",Notice)
+                if assignee!=item["assignee"]:
+                    access_policy.require(permissions,"assign",Notice)
+                    routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
                 if state=="Nueva" and item["state"]=="Nueva" and assignee is not None:
                     state="En atención"
                 names = {x["id"]:x["name"] for x in team}
@@ -1048,6 +1094,10 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
+                if area!=classification["area"] or kind!=classification["kind"]:
+                    access_policy.require(permissions,"classify",Notice)
+                    routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
+                    routing_policy.require_initial_classification(user["role"],area,kind,Notice)
                 if kind not in ("",*kinds) or area not in ("",classification["area"],*allowed_areas):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
@@ -1058,6 +1108,7 @@ def portal(db, env, append_header):
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
                 if (kind,area)!=(classification["kind"],classification["area"]):
+                    routing_policy.require_initial_classification(user["role"],area,kind,Notice)
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
                         DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
                     changes.append("Clasificación: "+(kinds.get(kind) or "Sin tipo")+" · "+(area or "Sin área"))
@@ -1122,7 +1173,10 @@ def portal(db, env, append_header):
                        closure_data=dict(closure_catalog.directory(db,uid,item),classifications=sla_catalog.choices(db,{item["project"]})),
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
-        loaded=draft if params.get("borrador")==["1"] else {}
+        loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
+        ctx["detail_states"]=access_policy.state_options(permissions,item["state"],STATES)
+        if loaded and loaded.get("state",item["state"]) not in ctx["detail_states"]:
+            loaded=dict(loaded,state=item["state"])
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
             templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
@@ -1138,7 +1192,7 @@ def portal(db, env, append_header):
         detail_people={a:[u for u in detail_directory["users"].get(a,[]) if u["project"]==str(item["project"])] for a in allowed_areas}
         team=[u for u in team if u["id"] in eligible_ids]
         ctx["detail_people"]=detail_people
-        return page("detalle.html", attached=attached, suggested=suggested, can_chat=manage or item["reporter"]==uid, **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
@@ -1157,6 +1211,8 @@ def portal(db, env, append_header):
                 filtered=[i for i in filtered if i["state"] not in ("Resuelta","Cerrada")]
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
+            own=directory.get("department")
+            ctx["route_editable"]={i["id"]:admin or not i["area"] or bool(own and sla_catalog.normalized_area(own)==sla_catalog.normalized_area(i["area"])) for i in issues}
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:

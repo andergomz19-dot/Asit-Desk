@@ -1,0 +1,60 @@
+"""Dedicated permission editor. Existing IAM tables remain the only source of truth."""
+import hashlib
+import json
+import access_policy
+import iam_catalogs
+import operations
+
+def state(db,kind,target,notice):
+    roles=[dict(r) for r in db.rows("SELECT name,description,active FROM iam_roles ORDER BY name")]
+    users=[dict(r) for r in db.rows("SELECT id,name,role,department,active FROM users WHERE password<>'disabled' ORDER BY name,id")]
+    if kind not in ("role","user"):
+        raise notice("Selecciona rol o usuario.")
+    if kind=="role":
+        selected=next((r for r in roles if r["name"]==target),None) if target else next((r for r in roles if r["name"]=="Agente"),None)
+        if not selected:raise notice("Rol no disponible.",404)
+        role=selected["name"]
+        selected=dict(selected,id=role)
+        overrides={}
+    else:
+        selected=next((r for r in users if str(r["id"])==target),None) if target else next((r for r in users if r["role"]!="Administrador"),users[0] if users else None)
+        if not selected:raise notice("Usuario no disponible.",404)
+        role=selected["role"]
+        overrides={k:bool(v) for k,v in operations.overrides(db,selected["id"]).items() if k in access_policy.PERMISSIONS}
+    raw=iam_catalogs.role_flags(db,role)
+    protected=role=="Administrador"
+    effective=access_policy.effective(raw if protected else {**raw,**overrides})
+    signature=hashlib.sha256(json.dumps([kind,selected["id"],role,raw,overrides],sort_keys=True).encode()).hexdigest()
+    return dict(kind=kind,selected=selected,role=role,roles=roles,users=users,raw=raw,overrides=overrides,
+                effective=effective,protected=protected,revision=signature,groups=access_policy.GROUPS,
+                parents={key:[access_policy.PERMISSIONS[p] for p in parents] for key,parents in access_policy.PARENTS.items()})
+
+def save(db,form,actor,now,pg,env,notice):
+    import iam
+    import security_core as security
+    if pg:db.one("SELECT pg_advisory_xact_lock(71833423)")
+    current=db.one("SELECT role,active FROM users WHERE id=?",actor)
+    if not current or not current["active"] or current["role"]!="Administrador":
+        raise notice("Acceso administrativo revocado.",403)
+    kind=form.get("kind","")
+    data=state(db,kind,form.get("target",""),notice)
+    if data["protected"]:raise notice("El Administrador está protegido.",403)
+    if form.get("revision")!=data["revision"]:raise notice("Los permisos cambiaron. Abre de nuevo la matriz antes de guardar.",409)
+    settings={key:form.get("perm_"+key) for key in access_policy.PERMISSIONS}
+    valid=("0","1") if kind=="role" else ("inherit","0","1")
+    if any(v not in valid for v in settings.values()):raise notice("Matriz de permisos incompleta o inválida.")
+    if kind=="role":
+        role=data["selected"]["name"]
+        for key,value in settings.items():
+            db.run("""INSERT INTO iam_role_permissions(role,module,action,allowed) VALUES(?,'operacion',?,?)
+                ON CONFLICT(role,module,action) DO UPDATE SET allowed=excluded.allowed""",role,key,int(value))
+        # Same policy as the existing role editor.
+        db.run("DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role=?)",role)
+        env["desk.action"]="Permisos de rol: "+role
+        security.audit(db,env,now,"permisos_rol","correcto",actor)
+    else:
+        uid=data["selected"]["id"]
+        iam.permissions(db,uid,settings)
+        env["desk.action"]="Permisos de usuario #"+str(uid)
+        security.audit(db,env,now,"permisos_usuario","correcto",uid)
+    return data["selected"]["id"]

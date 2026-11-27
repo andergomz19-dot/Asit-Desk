@@ -6,13 +6,7 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-PERMISSIONS = {
-    "create": "Crear incidencias",
-    "manage": "Gestionar incidencias y notas internas",
-    "reports": "Consultar y descargar reportes",
-    "audit": "Consultar actividad de todos los usuarios",
-    "slack": "Usar el chat interno",
-}
+from access_policy import PERMISSIONS
 
 def install(db, ident):
     db.run("""CREATE TABLE IF NOT EXISTS user_permissions(uid INTEGER REFERENCES users,

@@ -7,6 +7,7 @@ const fmt=n=>n==null?'—':new Intl.NumberFormat('es-MX',{maximumFractionDigits:
 const msg=(err,fallback)=>err instanceof Error?err.message:fallback;
 const academy=document.querySelector('#academy');
 if(academy){
+ const canProgress=academy.dataset.canProgress!=='0',canDownload=academy.dataset.canDownload!=='0';
  const $=s=>academy.querySelector(s),all=s=>[...academy.querySelectorAll(s)];
  let data=JSON.parse($('#acad-data').textContent),active=null,lesson=null,video=null,study=0,last=performance.now(),queue=Promise.resolve(),publishing=false;
  const room=$('#acad-classroom'),pub=$('#acad-publish'),csrf=$('#acad-csrf').value;
@@ -41,7 +42,7 @@ if(academy){
   active=data.courses.find(c=>c.id===active.id)||active;
   lesson=active.lessons.find(l=>l.id===lesson.id)||lesson;
   $('#acad-room-progress').value=active.percent;
-  $('#acad-done').disabled=lesson.completed;
+  $('#acad-done').disabled=!canProgress||lesson.completed;
   $('#acad-done').textContent=lesson.completed?'Lección completada':'Marcar lección como completada';
   const list=$('#acad-lessons');list.replaceChildren();
   const groups=new Map();
@@ -56,7 +57,7 @@ if(academy){
   if(room.open&&lesson&&!document.hidden&&document.hasFocus()&&(!video||!video.paused&&!video.ended))study+=elapsed;
  }
  function persist(complete=false,keepalive=false){
-  if(!lesson)return Promise.resolve();
+  if(!lesson||!canProgress)return Promise.resolve();
   tick();
   const id=lesson.id,payload={completed:complete||lesson.completed,seconds_seen:video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):lesson.seconds_seen,study_seconds:Math.min(30,Math.floor(study))};
   study=0;
@@ -84,7 +85,7 @@ if(academy){
    const card=node('div',null,'office');card.append(node('h3',lesson.title),node('p','Material Office de trabajo. Consulta la vista previa PDF o descarga el original.'));
    const link=node('a','Descargar material','ab-primary');link.href=download;
    const preview=node('a','Ver vista previa');preview.href=url;preview.target='_blank';preview.rel='noopener';
-   const a=node('div',null,'ab-actions');a.append(link,preview);card.append(a);host.append(card);
+   const a=node('div',null,'ab-actions');if(canDownload)a.append(link);a.append(preview);card.append(a);host.append(card);
   }
   $('#acad-lesson-title').textContent=lesson.title;$('#acad-room-area').textContent=active.area;$('#acad-room-title').textContent=active.title;
   $('#acad-room-status').textContent='';syncRoom();persist();
@@ -163,7 +164,7 @@ if(bi){
   const countLabel=$('#bi-filter-count');countLabel.hidden=!count;countLabel.textContent=String(count);
   $('#bi-period-label').textContent=filters.date_from+' — '+filters.date_to;
   const q=queryParams();
-  $('#bi-export').href=exportPath+'?'+q.toString();
+  if($('#bi-export'))$('#bi-export').href=exportPath+'?'+q.toString();
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of ['estado','cliente','area','responsable','prioridad','sla','drill_date'])for(const v of values(filters[k])){
@@ -242,7 +243,7 @@ if(bi){
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
-  $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export').setAttribute('aria-disabled','true');$('#bi-export').removeAttribute('href');
+  $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export')?.setAttribute('aria-disabled','true');$('#bi-export')?.removeAttribute('href');
   try{
    const r=await fetch(base+'?'+q,{signal:controller.signal,credentials:'same-origin',cache:'no-store'});
    const result=await r.json().catch(()=>({error:'Sesión vencida o respuesta inválida.'}));
@@ -250,7 +251,7 @@ if(bi){
    if(!r.ok)throw Error(result.error||'No se pudieron cargar los reportes.');
    data=result;filters={...data.filters};page=0;render();
   }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent=e.message;}}
-  finally{if(id===request)$('#bi-export').removeAttribute('aria-disabled');}
+  finally{if(id===request)$('#bi-export')?.removeAttribute('aria-disabled');}
  }
  filterOpen.onclick=()=>{syncFields();filterDialog.showModal();filterOpen.setAttribute('aria-expanded','true');};
  filterDialog.addEventListener('close',()=>{filterOpen.setAttribute('aria-expanded','false');filterOpen.focus();});
@@ -273,7 +274,7 @@ if(bi){
  }
  for(const b of all('[data-period]'))b.onclick=()=>period(b.dataset.period);
  $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;period('month');};
- $('#bi-print').onclick=()=>window.print();
+ if($('#bi-print'))$('#bi-print').onclick=()=>window.print();
  window.addEventListener('beforeprint',()=>{printTheme=true;graphs();});window.addEventListener('afterprint',()=>{printTheme=false;graphs();});
  new MutationObserver(()=>graphs()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  render();

@@ -36,7 +36,9 @@ def directory(db, uid, admin, now):
         if area:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
                 project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=False))
-    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own)
+    actor=db.one("SELECT role FROM users WHERE id=?",uid)
+    return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own,
+                initial_classifier=bool(actor and routing_policy.initial_classifier(actor["role"])))
 
 
 def initial_assignment(db,form,project,directory,manage,notice):
@@ -72,6 +74,11 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
     kind=issue["kind"]
     changes = []
+    privileged=directory.get("initial_classifier",directory.get("admin",False))
+    if field in ("area","kind","responsable") and not privileged and not routing_policy.is_classified(area,kind):
+        raise notice("La incidencia está pendiente de clasificación por un supervisor.",403)
+    if field=="kind" and not privileged and not value:
+        raise notice("Solo un supervisor puede retirar la clasificación.",403)
     if not directory.get("admin",False) and area and not routing_policy.can_manage_area(db,uid,False,area):
         raise notice("La incidencia pertenece a otro departamento.",403)
     if field in ("kind","responsable") and not directory.get("admin",False) and not routing_policy.can_manage_area(db,uid,False,area):
@@ -91,6 +98,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         if kind!=value:
             changes.append("Clasificación: "+(next((r["name"] for r in sla_catalog.available(db,issue["project"],area) if r["code"]==value),None) or "Sin clasificar"))
         kind=value
+    if field in ("area","kind") and not privileged and not routing_policy.is_classified(area,kind):
+        raise notice("Solo un supervisor puede dejar una incidencia sin clasificación.",403)
     if field in ("area","responsable"):
         eligible = {u["id"]:u["name"] for u in routing_policy.area_people(directory,area) if u["project"]==project}
         if field=="responsable" and (not area or (value and value not in eligible)):
