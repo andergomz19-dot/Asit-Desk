@@ -19,10 +19,33 @@ def role_flags(db,role):
             result[r["action"]]=bool(r["allowed"])
     return result
 
+def department_for_user(db,uid):
+    row=db.one("SELECT department_id,department FROM users WHERE id=?",uid)
+    if not row:return None
+    if row["department_id"] is not None:
+        return db.one("SELECT id,name FROM iam_departments WHERE id=? AND deleted=0",row["department_id"])
+    # Legacy accounts without a department ID retain their configured department.
+    return db.one("SELECT id,name FROM iam_departments WHERE normalized=? AND deleted=0",str(row["department"] or "").strip().casefold())
+
+def department_flags(db,department):
+    if department is None:return {}
+    return {r["permission"]:bool(r["allowed"]) for r in db.rows(
+        "SELECT permission,allowed FROM iam_department_permissions WHERE department=?",department)
+        if r["permission"] in access_policy.PERMISSIONS}
+
+def user_department_flags(db,uid):
+    department=department_for_user(db,uid)
+    return department_flags(db,department["id"] if department else None)
+
+def combine_flags(raw,overrides,department):
+    # A departmental restriction is a security ceiling, not a source of privilege.
+    configured={**raw,**overrides}
+    return access_policy.effective({k:bool(v) and department.get(k,True) for k,v in configured.items()})
+
 def effective(db,uid,role):
     if role=="Administrador":
         return role_flags(db,role)
-    return access_policy.effective({**role_flags(db,role),**operations.overrides(db,uid)})
+    return combine_flags(role_flags(db,role),operations.overrides(db,uid),user_department_flags(db,uid))
 
 def active_roles(db):
     import iam
