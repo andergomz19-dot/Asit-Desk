@@ -66,6 +66,12 @@ def install(db,pg,ident,roles,priorities):
     # Tombstone: se conserva la clave histórica y se evita recrear áreas borradas por las semillas.
     if "deleted" not in sla_columns(db,pg,"iam_departments"):
         db.run("ALTER TABLE iam_departments ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+    db.run("""CREATE TABLE IF NOT EXISTS iam_department_permissions(
+        department INTEGER NOT NULL REFERENCES iam_departments(id), permission TEXT NOT NULL,
+        allowed INTEGER NOT NULL CHECK(allowed IN (0,1)), PRIMARY KEY(department,permission))""")
+    db.run("""CREATE TABLE IF NOT EXISTS iam_department_delegations(
+        source INTEGER NOT NULL REFERENCES iam_departments(id), target INTEGER NOT NULL REFERENCES iam_departments(id),
+        PRIMARY KEY(source,target), CHECK(source<>target))""")
     db.run("""CREATE TABLE IF NOT EXISTS iam_priority_config(
         name TEXT PRIMARY KEY, weight INTEGER NOT NULL UNIQUE, color TEXT NOT NULL,
         sla_value INTEGER, sla_unit TEXT, active INTEGER NOT NULL DEFAULT 1,
