@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Centro de ayuda{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/ayuda.css"><script defer src="/static/ayuda.js"></script>{% endblock %}
+{% block content %}
+<section class="help-center" id="help-center">
+<header class="help-heading"><p class="eyebrow">ASIT DESK / ASISTENCIA OPERATIVA</p><h1>Centro de ayuda</h1><p>Aprende a utilizar la plataforma, consulta procedimientos y resuelve dudas sin salir de ASIT DESK.</p></header>
+<div class="help-grid">
+<section class="card help-chat" aria-labelledby="help-chat-title">
+<div class="help-chat-header"><h2 id="help-chat-title">Asistente de ayuda IA</h2>{% if ai_enabled %}<span class="help-indicator">IA configurada</span>{% else %}<span class="help-indicator">Guía del manual</span>{% endif %}</div>
+<p>Pregunta por un procedimiento, un botón o una función. El asistente consulta únicamente la guía general autorizada; no puede abrir ni modificar solicitudes ni consultar registros reales.</p>
+{% if ai_enabled %}<p class="help-privacy">Las preguntas se envían al servicio de IA de OpenAI. No incluyas nombres, folios reales, contraseñas, correos, datos médicos ni información de clientes. Utiliza ejemplos ficticios. La IA puede equivocarse.</p>{% else %}<p class="help-privacy">La IA no está habilitada para esta cuenta o no está configurada. La búsqueda del manual sigue disponible.</p>{% endif %}
+{% if permissions.get('tickets') %}<div class="help-suggestions" aria-label="Preguntas sugeridas"><button type="button" data-question="¿Por qué no aparece un responsable al asignar una solicitud?">¿Por qué no aparece un responsable?</button><button type="button" data-question="¿Cómo puedo consultar una incidencia resuelta?">Buscar una incidencia resuelta</button><button type="button" data-question="¿Cómo resuelvo y cierro una incidencia?">Resolver una incidencia</button></div>{% endif %}
+<div id="help-conversation" class="help-conversation" role="log" aria-live="polite" aria-relevant="additions"><article class="help-message"><strong>ASIT · Ayuda</strong><p>¿Qué necesitas aprender? Describe el procedimiento y te orientaré paso a paso.</p></article></div>
+<form id="help-form" method="post" action="/api/ayuda">{{token()}}<label for="help-question">Escribe tu duda</label><textarea id="help-question" name="question" minlength="3" maxlength="600" rows="3" required placeholder="Ej. ¿Cómo asigno una incidencia a un agente desconectado?"></textarea><div class="help-controls"><small>Máximo 600 caracteres · Consulta general, sin datos reales</small><button type="submit" class="primary" id="help-send">Preguntar</button></div></form>
+<p id="help-feedback" role="status"></p>
+<button id="help-clear" type="button">Limpiar conversación</button>
+</section>
+<aside class="card help-topics"><h2>Manual de uso</h2><p>Consulta las instrucciones del módulo. Se muestran temas relacionados con tus permisos.</p><label for="help-search">Buscar procedimiento</label><input id="help-search" type="search" placeholder="Asignar, SLA, reportes…"><nav aria-label="Temas de ayuda" id="help-index">{% for article in articles %}<a href="#help-{{article.id}}" data-help-title="{{article.title}}">{{article.title}}</a>{% endfor %}</nav>{% if permissions.get('academy') %}<a class="help-academy" href="/manuales">Ir a ASIT Academy</a>{% endif %}</aside>
+</div>
+<section class="help-articles"><h2>Procedimientos paso a paso</h2><p>Guía operativa actualizada a los controles de permisos del PR #69. Cada operación depende de tus permisos y acceso a proyectos.</p>
+{% for article in articles %}<details class="card help-article" id="help-{{article.id}}" data-help-article data-help-words="{{article.title}} {{article.keywords}}"><summary><strong>{{article.title}}</strong></summary><ol>{% for step in article.steps %}<li>{{step}}</li>{% endfor %}</ol></details>{% endfor %}
+<p id="help-empty" hidden>No se encontró un procedimiento. Cambia la búsqueda o pregunta al asistente.</p></section>
+</section>
+{% endblock %}
