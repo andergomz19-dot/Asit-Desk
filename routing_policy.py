@@ -52,11 +52,26 @@ def candidates(db,project=None,actor=None):
             result.append(dict(id=uid,name=row["name"],area=area,project=row["project"]))
     return result
 
-def can_manage_area(db,uid,admin,area):
-    if admin:
-        return True
+def authorized_areas(db,uid,admin):
+    """Explicit directional delegation; project membership and operation permissions remain required."""
+    active=active_departments(db)
+    if admin:return active
     own=actor_department(db,uid)
-    return bool(own and area and normalized_area(own)==normalized_area(area))
+    if not own:return {}
+    result={normalized_area(own):own}
+    source=iam_catalogs.department_for_user(db,uid)
+    if not source:return result
+    for row in db.rows("""SELECT d.name FROM iam_department_delegations x
+        JOIN iam_departments d ON d.id=x.target
+        JOIN iam_departments s ON s.id=x.source
+        WHERE x.source=? AND s.active=1 AND s.deleted=0 AND d.active=1 AND d.deleted=0""",source["id"]):
+        key=normalized_area(row["name"])
+        if key in active:result[key]=active[key]
+    return result
+
+def can_manage_area(db,uid,admin,area):
+    if admin:return True
+    return bool(area and normalized_area(area) in authorized_areas(db,uid,False))
 
 def area_people(directory,area):
     target=normalized_area(area or "")
