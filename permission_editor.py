@@ -17,7 +17,7 @@ def state(db,kind,target,notice):
         selected=dict(selected,id=role)
         overrides={}
     else:
-        selected=next((r for r in users if str(r["id"])==target),None) if target else next((r for r in users if r["role"]!="Administrador"),None)
+        selected=next((r for r in users if str(r["id"])==target),None) if target else next((r for r in users if r["role"]!="Administrador"),users[0] if users else None)
         if not selected:raise notice("Usuario no disponible.",404)
         role=selected["role"]
         overrides={k:bool(v) for k,v in operations.overrides(db,selected["id"]).items() if k in access_policy.PERMISSIONS}
