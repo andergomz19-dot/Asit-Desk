@@ -91,6 +91,54 @@ def main():
             return values
         assert "Colaboración entre departamentos".encode() in call("/roles?kind=department&target="+str(dep),cookie="admin")
         call("/roles?kind=department",status=403)
+        # Help is authenticated, read-only, permission-aware and rate-limited.
+        from unittest.mock import patch, MagicMock
+        import help_center
+        query={"question":"¿Por qué no aparece un responsable al asignar una incidencia?"}
+        assert b'Centro de ayuda' in call("/ayuda")
+        call("/api/ayuda",status=405)
+        call("/api/ayuda",cookie="missing",data=query,api=True,status=403)
+        call("/api/ayuda",data=query,api=True,csrf="wrong",status=403)
+        call("/api/ayuda",data={"question":"Correo ejemplo@example.test"},api=True,status=400)
+        call("/api/ayuda",data={"question":"Mi paciente necesita atención"},api=True,status=400)
+        call("/api/ayuda",data={"question":"ayuda","ticket_id":iid},api=True,status=400)
+        with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
+            answer=json.loads(call("/api/ayuda",data=query,api=True))
+            assert answer["mode"]=="manual" and answer["sources"][0]["id"]=="asignacion"
+            assert "desconectado" in answer["answer"]
+        fake=MagicMock()
+        fake.open.return_value.__enter__.return_value.read.return_value=json.dumps(dict(status="completed",output=[dict(type="message",content=[dict(type="output_text",text="Respuesta simulada")])])).encode()
+        with patch.dict(os.environ,{"OPENAI_API_KEY":"test-only","ASIT_HELP_MODEL":"gpt-6-luna"}),patch.object(help_center,"build_opener",return_value=fake):
+            answer=json.loads(call("/api/ayuda",data=query,api=True))
+            assert answer["mode"]=="ia" and answer["answer"]=="Respuesta simulada"
+            request=fake.open.call_args.args[0]
+            payload=json.loads(request.data)
+            assert request.full_url=="https://api.openai.com/v1/responses" and payload["store"] is False
+            sent=json.loads(payload["input"])
+            assert sent["question"]==query["question"] and sent["permissions"]["assign"]
+            assert "Agente A" not in payload["input"] and "Incidencia de prueba" not in payload["input"]
+            assert "test-only" not in payload["input"]
+            assert all("steps" in a for a in sent["manual"])
+        call("/roles",cookie="admin",data=department_matrix(dep,{"help_ai":"0"}),status=303)
+        session("agent",agent);session("second",second);session("supervisor",supervisor);db.conn.commit()
+        assert not iam_catalogs.effective(db,agent,"Agente")["help_ai"]
+        with patch.dict(os.environ,{"OPENAI_API_KEY":"test-only"}),patch.object(help_center,"provider",side_effect=AssertionError("AI must be blocked")):
+            answer=json.loads(call("/api/ayuda",data=query,api=True))
+            assert answer["mode"]=="manual"
+        call("/roles",cookie="admin",data=department_matrix(dep,{"help_ai":"inherit"}),status=303)
+        session("agent",agent);session("second",second);session("supervisor",supervisor);db.conn.commit()
+        call("/roles",cookie="admin",data=matrix("user",agent,{"help":"0","help_ai":"1"}),status=303)
+        assert not iam_catalogs.effective(db,agent,"Agente")["help_ai"]
+        call("/ayuda",status=403)
+        call("/api/ayuda",data=query,api=True,status=403)
+        assert b'href="/ayuda"' not in call("/")
+        call("/roles",cookie="admin",data=matrix("user",agent,{"help":"inherit","help_ai":"inherit"}),status=303)
+        assert b'href="/ayuda"' in call("/")
+        with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
+            for _ in range(6):call("/api/ayuda",cookie="second",data=query,api=True)
+            call("/api/ayuda",cookie="second",data=query,api=True,status=429)
+        assert db.one("SELECT assignee,state FROM issues WHERE id=?",iid)["assignee"]==agent
+        print("Centro de ayuda: autenticación, CSRF, datos sensibles, IA simulada, permisos y límites verificados.",flush=True)
         denied=department_matrix(dep,{"assign":"0"})
         call("/roles",cookie="admin",data=denied,status=303)
         call("/roles",cookie="admin",data=denied,status=409)

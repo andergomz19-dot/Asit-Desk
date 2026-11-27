@@ -44,6 +44,10 @@ GROUPS = {
         "academy_download":"Descargar materiales de aprendizaje",
         "academy_progress":"Registrar avance de aprendizaje",
     },
+    "Centro de ayuda": {
+        "help":"Consultar centro de ayuda y manual operativo",
+        "help_ai":"Preguntar al asistente de ayuda con IA",
+    },
     "Preferencias y accesos": {
         "profile":"Editar foto y avatar propios",
         "callmed":"Mostrar acceso externo a Callmed",
@@ -52,6 +56,7 @@ GROUPS = {
 PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
 LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
+    "help_ai":("help",),
     "create":("tickets",), "manage":("tickets",),
     "assign":("manage",), "receive_assignment":("manage",), "cross_area":("manage",), "initial_classify":("classify",), "classify":("manage",), "priority":("manage",),
     "state":("manage",), "respond":("tickets",),
@@ -111,6 +116,8 @@ def route(flags,path,method,notice):
         require(flags,"reports",notice)
         if path in ("/reportes/excel","/reportes/exportar-excel-bi"):
             require(flags,"export",notice)
+    if under("/ayuda") or under("/api/ayuda"):
+        require(flags,"help",notice)
     if under("/manuales") or under("/api/academia"):
         require(flags,"academy",notice)
         if path.endswith("/descargar"):require(flags,"academy_download",notice)
