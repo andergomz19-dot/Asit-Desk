@@ -1,6 +1,6 @@
-{% macro tools() %}
+{% macro tools(allow_attach=true) %}
 <div class="chat-tools">
-<label class="chat-attachments">Adjuntar archivos<input type="file" name="files" multiple aria-label="Adjuntar hasta 5 archivos, 5 MB en total"></label>
+{% if allow_attach %}<label class="chat-attachments">Adjuntar archivos<input type="file" name="files" multiple aria-label="Adjuntar hasta 5 archivos, 5 MB en total"></label>{% endif %}
 <details class="emoji-picker"><summary>Emojis</summary>
 {% for name, entries in emoji_packs.items() %}<details><summary>{{name}}</summary><div class="emoji-grid">
 {% for key, label in entries %}<button type="button" data-emoji=":emoji-{{key}}:" aria-label="{{label}}" title="{{label}}"><img src="/static/emoji-{{key}}.webp" alt="" loading="lazy"></button>{% endfor %}
