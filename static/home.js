@@ -6,7 +6,7 @@
   let calendarDate=new Date();calendarDate.setDate(1);
   let availabilityDate=new Date();availabilityDate.setDate(1);
   function activate(name,update=true){
-    if(!panels.some(panel=>panel.dataset.tabPanel===name))name='panel';
+    if(!panels.some(panel=>panel.dataset.tabPanel===name))name=panels[0]?.dataset.tabPanel||'panel';
     tabs.forEach(tab=>{const selected=tab.dataset.tabTarget===name;tab.classList.toggle('is-active',selected);tab.setAttribute('aria-selected',selected);tab.tabIndex=selected?0:-1;});
     panels.forEach(panel=>panel.hidden=panel.dataset.tabPanel!==name);
     document.querySelectorAll('.module-menu-main [data-menu-key]').forEach(link=>{
