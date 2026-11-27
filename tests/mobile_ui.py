@@ -68,6 +68,13 @@ def serve(route):
             route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,**context),content_type="text/html")
+    elif path=="/ayuda":
+        topics=[dict(id="asignacion",title="Asignar responsables",keywords="asignar responsable",steps=["Pulsa Responsable.","Selecciona al agente autorizado."]),dict(id="sla",title="Revisar SLA",keywords="sla",steps=["Consulta el semáforo SLA."])]
+        route.fulfill(body=templates.get_template("ayuda.html").render(path=path,articles=topics,ai_enabled=True,csrf="test",**context),content_type="text/html")
+    elif path=="/api/ayuda":
+        assert route.request.post_data_json=={"question":"¿Cómo asigno una incidencia?"}
+        assert route.request.headers.get("x-csrftoken")=="test"
+        route.fulfill(json=dict(answer="Elige el responsable autorizado. <script>texto literal</script>",mode="ia",sources=[dict(id="asignacion",title="Asignar responsables")]))
     elif path=="/roles":
         query=urlsplit(route.request.url).query
         kind="department" if "kind=department" in query else "user" if "kind=user" in query else "role"
@@ -612,6 +619,21 @@ with sync_playwright() as playwright:
         desktop.set_viewport_size({"width":390,"height":844})
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(desktop.locator("#permission-search")).to_be_visible()
+        desktop.locator('a[aria-label="Centro de ayuda IA"]').click()
+        expect(desktop.get_by_role("heading",name="Centro de ayuda",exact=True)).to_be_visible()
+        desktop.locator("#help-search").fill("responsable")
+        expect(desktop.locator("#help-sla")).to_be_hidden()
+        desktop.locator("#help-search").fill("")
+        desktop.locator("#help-question").fill("¿Cómo asigno una incidencia?")
+        desktop.locator("#help-send").click()
+        expect(desktop.locator(".help-answer")).to_contain_text("Elige el responsable autorizado.")
+        expect(desktop.locator(".help-answer script")).to_have_count(0)
+        desktop.locator(".help-answer a").click()
+        expect(desktop.locator("#help-asignacion")).to_have_attribute("open","")
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        desktop.locator("#help-clear").click()
+        expect(desktop.locator(".help-answer")).to_have_count(0)
+        desktop.locator(".help-center").screenshot(path=f"screenshots/{engine}-centro-ayuda.png",animations="disabled",timeout=60000)
         desktop.close()
         browser.close()
 
