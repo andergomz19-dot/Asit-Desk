@@ -24,12 +24,13 @@ def main():
         inactive=user("TEST000103ABC","Suspendido","Redes Personas Morales","Agente",0)
         wrong=user("TEST000104ABC","Otra área","Sistemas","Agente")
         requester=user("TEST000105ABC","Solicitante","Redes Personas Morales","Usuario")
+        supervisor=user("TEST000107ABC","Supervisor de prueba","Redes Personas Morales","Supervisor")
         now=int(time.time())
-        for name,uid in (("admin",1),("tech",tech),("requester",requester)):
+        for name,uid in (("admin",1),("tech",tech),("requester",requester),("supervisor",supervisor)):
             db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(name),uid,"csrf",now+7200);desk.security.record_session(db,desk.digest(name),int(time.time()),True)
         pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto A','',1) RETURNING id")["id"]
         second=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto B','',1) RETURNING id")["id"]
-        for uid in (tech,inactive,wrong,requester):
+        for uid in (tech,inactive,wrong,requester,supervisor):
             db.run("INSERT INTO members VALUES(?,?)",pid,uid)
         db.run("INSERT INTO members VALUES(?,?)",second,other)
         db.conn.commit()
@@ -43,10 +44,12 @@ def main():
             raw=b"".join(desk.application(env,lambda s,h:result.append((int(s.split()[0]),dict(h)))))
             assert result[0][0]==status,(query,result,raw[:500])
             return raw,result[0][1]
-        assert b'new-assignee' in call(path+"?cliente=general",cookie="tech")[0]
+        assert b'new-assignee' in call(path+"?cliente=general",cookie="supervisor")[0]
+        assert b'new-assignee' not in call(path+"?cliente=general",cookie="tech")[0]
         assert b'new-assignee' not in call(path+"?cliente=general",cookie="requester")[0]
         data=dict(cliente="general",project=pid,title="Alta canalizada",impact="Prueba",priority="Alta",area="Redes Personas Morales",assignee=tech,kind="official-sla-16")
-        _,h=call(data=data,cookie="tech",status=303)
+        call(data=data,cookie="tech",status=403)
+        _,h=call(data=data,cookie="supervisor",status=303)
         iid=int(h["Location"].split("/")[-1])
         issue=db.one("SELECT * FROM issues WHERE id=?",iid)
         assert issue["assignee"]==tech and issue["state"]=="En atención"
@@ -60,7 +63,7 @@ def main():
         same_admin=user("TEST000106ABC","Administrador del área","Redes Personas Morales","Administrador")
         db.run("INSERT INTO members VALUES(?,?)",pid,same_admin)
         db.conn.commit()
-        for actor in ("tech","admin"):
+        for actor in ("supervisor","admin"):
             for candidate in (1,same_admin,wrong):
                 call(data=dict(data,assignee=candidate,title="Asignación rechazada"),cookie=actor,status=400)
         directory=desk.triage.directory(db,tech,False,now)
@@ -70,7 +73,7 @@ def main():
         for area,people in global_directory["users"].items():
             assert all(u["id"] not in (str(1),str(same_admin)) for u in people)
         assert {u["id"] for u in global_directory["users"]["Sistemas"] if u["project"]==str(pid)}=={str(wrong)}
-        call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="tech",status=400)
+        call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="supervisor",status=400)
         _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Asignación administrativa"),cookie="admin",status=303)
         assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
         route="/incidencias/"+str(iid)
@@ -90,10 +93,12 @@ def main():
 
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
-            call(data=dict(data,**change),cookie="tech",status=400)
-        call(data=dict(data,project=second),cookie="tech",status=403)
+            call(data=dict(data,**change),cookie="supervisor",status=400)
+        call(data=dict(data,project=second),cookie="supervisor",status=403)
         call(data=data,cookie="requester",status=403)
         assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==count
+        db.run("DELETE FROM members WHERE project=? AND uid=?",pid,supervisor)
+        db.conn.commit()
         _,h=call(data=dict(data,area="",kind="",assignee="",title="Alta sin canalización"),cookie="requester",status=303)
         pending=int(h["Location"].split("/")[-1])
         assert db.one("SELECT assignee FROM issues WHERE id=?",pending)["assignee"] is None
