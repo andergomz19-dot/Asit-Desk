@@ -25,17 +25,20 @@ def main():
         area="Redes Personas Morales"
         dep=db.one("SELECT id FROM iam_departments WHERE name=?",area)["id"]
         db.run("UPDATE users SET first_login=0 WHERE id=1")
-        def user(rfc,name):
-            return db.one("INSERT INTO users(rfc,name,department,department_id,role,password,first_login) VALUES(?,?,?,?,'Agente','test',0) RETURNING id",rfc,name,area,dep)["id"]
+        def user(rfc,name,role="Agente",department=area):
+            did=db.one("SELECT id FROM iam_departments WHERE name=?",department)["id"]
+            return db.one("INSERT INTO users(rfc,name,department,department_id,role,password,first_login) VALUES(?,?,?,?,?,'test',0) RETURNING id",rfc,name,department,did,role)["id"]
         agent=user("TEST000101ABC","Agente A")
         second=user("TEST000102ABC","Agente B")
+        supervisor=user("TEST000103ABC","Supervisor PM","Supervisor")
+        other=user("TEST000104ABC","Agente Farmacia",department="Redes Farmacia")
         def session(cookie,uid):
             db.run("INSERT INTO sessions VALUES(?,?,?,?) ON CONFLICT(token) DO NOTHING",desk.digest(cookie),uid,"csrf",now+7200)
             db.run("DELETE FROM security_sessions WHERE token=?",desk.digest(cookie))
             desk.security.record_session(db,desk.digest(cookie),now,True)
-        for cookie,uid in (("admin",1),("agent",agent),("second",second)):session(cookie,uid)
+        for cookie,uid in (("admin",1),("agent",agent),("second",second),("supervisor",supervisor)):session(cookie,uid)
         pid=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto de pruebas','',1) RETURNING id")["id"]
-        for u in (agent,second):db.run("INSERT INTO members VALUES(?,?)",pid,u)
+        for u in (agent,second,supervisor,other):db.run("INSERT INTO members VALUES(?,?)",pid,u)
         iid=desk.issue_lifecycle.create(db,pid,"Incidencia de prueba","Descripción","Media","En atención",agent,agent,now)
         desk.assign_folio(db,iid,"pemex")
         db.run("INSERT INTO issue_clients VALUES(?,?)",iid,"pemex")
@@ -64,6 +67,47 @@ def main():
         call("/roles",cookie="admin",data=matrix("role","Administrador",{"manage":"0"}),status=403)
         call("/roles",cookie="admin",data=matrix("user",1,{"manage":"0"}),status=403)
         assert iam_catalogs.effective(db,agent,"Agente")["manage"]
+        # An unclassified incident remains visible to authorized agents, but its
+        # initial area/type and assignment are reserved to supervisors.
+        pending=desk.issue_lifecycle.create(db,pid,"Pendiente de supervisor","Datos de prueba","Media","Nueva",agent,None,now)
+        desk.assign_folio(db,pending,"pemex")
+        db.conn.commit()
+        pending_url="/incidencias/"+str(pending)
+        assert b"Pendiente de supervisor" in call("/incidencias")
+        assert "Pendiente de clasificación por un supervisor".encode() in call(pending_url)
+        assert b'new-assignee' not in call("/incidencias/nueva?cliente=general")
+        assert b'new-assignee' in call("/incidencias/nueva?cliente=general",cookie="supervisor")
+        def quick(path,field,value,who="agent",status=200):
+            ident=int(path.rsplit("/",1)[1])
+            current=db.one("SELECT updated FROM issues WHERE id=?",ident)["updated"]
+            return call(path+"/quick-update",cookie=who,data=dict(campo=field,valor=value,version=current),api=True,status=status)
+        for field,value in (("area",area),("kind","official-sla-16"),("responsable",str(second))):
+            quick(pending_url,field,value,status=403)
+        call(pending_url,data=dict(action="assign",version=now,assignee=second),status=403)
+        call(pending_url,data=dict(version=now,state="Nueva",body="Prueba",area=area,kind="official-sla-16",assignee=second),status=403)
+        assert not db.one("SELECT issue FROM issue_class WHERE issue=?",pending)
+        quick(pending_url,"area",area,who="supervisor")
+        quick(pending_url,"kind","official-sla-16",status=403)
+        quick(pending_url,"responsable",str(second),status=403)
+        call("/chat-interno/"+str(second),data=dict(assignment=pending),status=404)
+        quick(pending_url,"kind","official-sla-16",who="supervisor")
+        db.run("DELETE FROM sessions WHERE uid=?",second)
+        db.conn.commit()
+        assert desk.triage.presence(db,now).get(second,"offline")=="offline"
+        assert not db.one("SELECT token FROM sessions WHERE uid=?",second)
+        quick(pending_url,"responsable",str(other),status=400)
+        quick(pending_url,"responsable",str(second))
+        assert db.one("SELECT assignee,state FROM issues WHERE id=?",pending)["assignee"]==second
+        assert db.one("SELECT state FROM issues WHERE id=?",pending)["state"]=="En atención"
+        quick(pending_url,"kind","",status=403)
+        quick(pending_url,"responsable",str(agent))
+        call("/chat-interno/"+str(second),data=dict(assignment=pending),status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",pending)["assignee"]==second
+        # Supervisor permission can still be explicitly revoked through the matrix.
+        call("/roles",cookie="admin",data=matrix("user",supervisor,dict(classify="0")),status=303)
+        quick(pending_url,"kind","official-sla-16",who="supervisor",status=403)
+        session("second",second);db.conn.commit()
+        print("Clasificación inicial exclusiva del supervisor; visibilidad y asignación offline por área verificadas.",flush=True)
         changes=matrix("role","Agente",dict(reports="0",resolve="0",assign="0",priority="0",classify="0",academy="0",notifications="0",slack="0",scheduler="0",projects="0"))
         call("/roles",cookie="admin",data=changes,csrf="wrong",status=403)
         call("/roles",cookie="admin",data=changes,status=303)
