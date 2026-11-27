@@ -19,10 +19,33 @@ def role_flags(db,role):
             result[r["action"]]=bool(r["allowed"])
     return result
 
+def department_for_user(db,uid):
+    row=db.one("SELECT department_id,department FROM users WHERE id=?",uid)
+    if not row:return None
+    if row["department_id"] is not None:
+        return db.one("SELECT id,name FROM iam_departments WHERE id=?",row["department_id"])
+    # Legacy accounts without a department ID retain their configured department.
+    return db.one("SELECT id,name FROM iam_departments WHERE normalized=?",str(row["department"] or "").strip().casefold())
+
+def department_flags(db,department):
+    if department is None:return {}
+    return {r["permission"]:bool(r["allowed"]) for r in db.rows(
+        "SELECT permission,allowed FROM iam_department_permissions WHERE department=?",department)
+        if r["permission"] in access_policy.PERMISSIONS}
+
+def user_department_flags(db,uid):
+    department=department_for_user(db,uid)
+    return department_flags(db,department["id"] if department else None)
+
+def combine_flags(raw,overrides,department):
+    # A departmental restriction is a security ceiling, not a source of privilege.
+    configured={**raw,**overrides}
+    return access_policy.effective({k:bool(v) and department.get(k,True) for k,v in configured.items()})
+
 def effective(db,uid,role):
     if role=="Administrador":
         return role_flags(db,role)
-    return access_policy.effective({**role_flags(db,role),**operations.overrides(db,uid)})
+    return combine_flags(role_flags(db,role),operations.overrides(db,uid),user_department_flags(db,uid))
 
 def active_roles(db):
     import iam
@@ -85,6 +108,7 @@ def departments(db,path,method,data,notice):
             raise notice("Confirma la eliminación del departamento por su nombre.",409)
         # No borrar FK, tickets, cursos ni SLA; dejar de ofrecer el área para nuevas asignaciones.
         db.run("UPDATE iam_departments SET active=0,deleted=1 WHERE id=?",ident)
+        db.run("DELETE FROM iam_department_delegations WHERE source=? OR target=?",ident,ident)
         return
     if not ((method=="POST" and not ident) or (method=="PUT" and old)):
         raise notice("Método inválido.",405)
@@ -103,6 +127,7 @@ def departments(db,path,method,data,notice):
         if not active and (db.one("SELECT id FROM users WHERE department_id=? AND active=1",ident) or db.one("SELECT code FROM classification_catalog WHERE area_id=? AND archived=0",ident) or db.one("SELECT c.issue FROM issue_class c JOIN issues i ON i.id=c.issue WHERE LOWER(c.area)=LOWER(?) AND i.state NOT IN ('Resuelta','Cerrada')",old["name"])):
             raise notice("Reasigna usuarios, clasificaciones y tickets abiertos antes de desactivar.",409)
         db.run("UPDATE iam_departments SET name=?,normalized=?,description=?,color=?,leader=?,active=? WHERE id=?",name,name.casefold(),desc,c,leader,active,ident)
+        if not active:db.run("DELETE FROM iam_department_delegations WHERE source=? OR target=?",ident,ident)
     elif existing:
         # Crear explícitamente el mismo nombre restaura su identidad y vínculos.
         db.run("UPDATE iam_departments SET name=?,description=?,color=?,leader=?,active=?,deleted=0 WHERE id=?",name,desc,c,leader,active,existing["id"])

@@ -46,17 +46,33 @@ def candidates(db,project=None,actor=None):
     for row in db.rows(sql+" ORDER BY u.name,u.id,m.project",*args):
         uid=row["id"]
         if uid not in permissions:
-            permissions[uid]=iam_catalogs.effective(db,uid,row["role"]).get("manage",False)
+            permissions[uid]=iam_catalogs.effective(db,uid,row["role"]).get("receive_assignment",False)
         area=department_name(row,active)
         if area and permissions[uid]:
             result.append(dict(id=uid,name=row["name"],area=area,project=row["project"]))
     return result
 
-def can_manage_area(db,uid,admin,area):
-    if admin:
-        return True
+def authorized_areas(db,uid,admin):
+    """Explicit directional delegation; project membership and operation permissions remain required."""
+    active=active_departments(db)
+    if admin:return active
     own=actor_department(db,uid)
-    return bool(own and area and normalized_area(own)==normalized_area(area))
+    if not own:return {}
+    result={normalized_area(own):own}
+    source=iam_catalogs.department_for_user(db,uid)
+    actor=db.one("SELECT role FROM users WHERE id=?",uid)
+    if not source or not actor or not iam_catalogs.effective(db,uid,actor["role"]).get("cross_area",False):return result
+    for row in db.rows("""SELECT d.name FROM iam_department_delegations x
+        JOIN iam_departments d ON d.id=x.target
+        JOIN iam_departments s ON s.id=x.source
+        WHERE x.source=? AND s.active=1 AND s.deleted=0 AND d.active=1 AND d.deleted=0""",source["id"]):
+        key=normalized_area(row["name"])
+        if key in active:result[key]=active[key]
+    return result
+
+def can_manage_area(db,uid,admin,area):
+    if admin:return True
+    return bool(area and normalized_area(area) in authorized_areas(db,uid,False))
 
 def area_people(directory,area):
     target=normalized_area(area or "")
@@ -67,11 +83,9 @@ def area_people(directory,area):
 def is_classified(area,kind):
     return bool(str(area or "").strip() and str(kind or "").strip())
 
-def initial_classifier(role):
-    # The administrator is the protected global exception; supervisors still need
-    # their effective classification permission and authorized project/department.
-    return role in ("Supervisor","Administrador")
+def initial_classifier(permissions):
+    return bool(permissions.get("initial_classify",False))
 
-def require_initial_classification(role,area,kind,notice):
-    if not initial_classifier(role) and not is_classified(area,kind):
-        raise notice("La incidencia está pendiente de clasificación por un supervisor.",403)
+def require_initial_classification(permissions,area,kind,notice):
+    if not initial_classifier(permissions) and not is_classified(area,kind):
+        raise notice("La incidencia está pendiente de clasificación por un supervisor o usuario autorizado.",403)

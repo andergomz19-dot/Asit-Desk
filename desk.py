@@ -528,7 +528,7 @@ def portal(db, env, append_header):
     ctx["active_priorities"]=active_priorities
     ctx["default_priority"]=iam_catalogs.default_priority(db)
     ctx["permissions"]=permissions
-    ctx["initial_classifier"]=routing_policy.initial_classifier(user["role"])
+    ctx["initial_classifier"]=routing_policy.initial_classifier(permissions)
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
@@ -653,10 +653,10 @@ def portal(db, env, append_header):
             EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) AS active_session,
             (SELECT COUNT(*) FROM staff_messages sm WHERE sm.sender=u.id AND sm.recipient=?
              AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
-            EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
-            ON p.uid=u.id AND p.permission='slack' LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
-            AND (u.role='Administrador' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
+            EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u
+            LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
             ORDER BY u.name,u.id""",now,uid,uid,uid)
+        people=[person for person in people if iam_catalogs.effective(db,person["id"],person["role"])["slack"]]
         live = triage.presence(db,now)
         departments={r["name"].casefold():r["name"] for r in db.rows("SELECT name FROM iam_departments WHERE active=1")}
         people = [dict(person,presence=live.get(person["id"],"offline"),
@@ -688,7 +688,7 @@ def portal(db, env, append_header):
             can_assign=bool(permissions["assign"] and eligible_pairs)
             # Presence is informative only: assignment eligibility never depends on a live session.
             # Ordinary agents cannot manually assign an incident before its initial classification.
-            if not routing_policy.initial_classifier(user["role"]):
+            if not routing_policy.initial_classifier(permissions):
                 assignment_scope+=" AND EXISTS(SELECT 1 FROM issue_class c WHERE c.issue=i.id AND TRIM(c.area)<>\x27\x27 AND TRIM(c.kind)<>\x27\x27)"
             if eligible_pairs:
                 conditions=[]
@@ -916,7 +916,7 @@ def portal(db, env, append_header):
         if method=="POST":
             if files:access_policy.require(permissions,"attach",Notice)
             if form.get("area") or form.get("kind") or form.get("assignee"):
-                routing_policy.require_initial_classification(user["role"],"","",Notice)
+                routing_policy.require_initial_classification(permissions,"","",Notice)
             if form.get("area") or form.get("kind"):access_policy.require(permissions,"classify",Notice)
             if form.get("assignee"):access_policy.require(permissions,"assign",Notice)
         if not permissions["create"]:
@@ -1034,7 +1034,7 @@ def portal(db, env, append_header):
         draft=workflow.draft_data(db,iid,uid)
         if method=="POST" and form.get("action")=="assign":
             access_policy.require(permissions,"assign",Notice)
-            routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
+            routing_policy.require_initial_classification(permissions,classification["area"],classification["kind"],Notice)
             assignee=number(form,"assignee") if form.get("assignee") else None
             names={int(u["id"]):u["name"] for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
             if not classification["area"] or not any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(classification["area"]) for a in allowed_areas):
@@ -1083,7 +1083,7 @@ def portal(db, env, append_header):
                 if priority!=item["priority"]:access_policy.require(permissions,"priority",Notice)
                 if assignee!=item["assignee"]:
                     access_policy.require(permissions,"assign",Notice)
-                    routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
+                    routing_policy.require_initial_classification(permissions,classification["area"],classification["kind"],Notice)
                 if state=="Nueva" and item["state"]=="Nueva" and assignee is not None:
                     state="En atención"
                 names = {x["id"]:x["name"] for x in team}
@@ -1096,8 +1096,8 @@ def portal(db, env, append_header):
                 area=form.get("area",classification["area"])
                 if area!=classification["area"] or kind!=classification["kind"]:
                     access_policy.require(permissions,"classify",Notice)
-                    routing_policy.require_initial_classification(user["role"],classification["area"],classification["kind"],Notice)
-                    routing_policy.require_initial_classification(user["role"],area,kind,Notice)
+                    routing_policy.require_initial_classification(permissions,classification["area"],classification["kind"],Notice)
+                    routing_policy.require_initial_classification(permissions,area,kind,Notice)
                 if kind not in ("",*kinds) or area not in ("",classification["area"],*allowed_areas):
                     raise Notice("Revisa el tipo y área seleccionados.")
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
@@ -1108,7 +1108,7 @@ def portal(db, env, append_header):
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
                 if (kind,area)!=(classification["kind"],classification["area"]):
-                    routing_policy.require_initial_classification(user["role"],area,kind,Notice)
+                    routing_policy.require_initial_classification(permissions,area,kind,Notice)
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
                         DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
                     changes.append("Clasificación: "+(kinds.get(kind) or "Sin tipo")+" · "+(area or "Sin área"))
@@ -1211,8 +1211,8 @@ def portal(db, env, append_header):
                 filtered=[i for i in filtered if i["state"] not in ("Resuelta","Cerrada")]
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
-            own=directory.get("department")
-            ctx["route_editable"]={i["id"]:admin or not i["area"] or bool(own and sla_catalog.normalized_area(own)==sla_catalog.normalized_area(i["area"])) for i in issues}
+            editable_areas={sla_catalog.normalized_area(a) for a in directory["areas"]}
+            ctx["route_editable"]={i["id"]:admin or not i["area"] or sla_catalog.normalized_area(i["area"]) in editable_areas for i in issues}
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:

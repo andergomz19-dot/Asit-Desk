@@ -1,6 +1,7 @@
 """Presencia por sesión y actualización atómica de incidencias."""
 import json
 import closure_catalog
+import iam_catalogs
 import routing_policy
 import sla_catalog
 import re
@@ -27,9 +28,8 @@ def presence(db, now):
 
 def directory(db, uid, admin, now):
     states=presence(db,now)
-    active=routing_policy.active_departments(db)
     own=routing_policy.actor_department(db,uid)
-    areas=active if admin else ({sla_catalog.normalized_area(own):own} if own else {})
+    areas=routing_policy.authorized_areas(db,uid,admin)
     by_area={}
     for row in routing_policy.candidates(db,actor=None if admin else uid):
         area=areas.get(sla_catalog.normalized_area(row["area"]))
@@ -38,7 +38,7 @@ def directory(db, uid, admin, now):
                 project=str(row["project"]),presence=states.get(row["id"],"offline"),global_access=False))
     actor=db.one("SELECT role FROM users WHERE id=?",uid)
     return dict(areas=sorted(areas.values()), users=by_area, labels=LABELS, admin=bool(admin), department=own,
-                initial_classifier=bool(actor and routing_policy.initial_classifier(actor["role"])))
+                initial_classifier=bool(actor and routing_policy.initial_classifier(iam_catalogs.effective(db,uid,actor["role"]))))
 
 
 def initial_assignment(db,form,project,directory,manage,notice):
