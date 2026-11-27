@@ -1211,8 +1211,8 @@ def portal(db, env, append_header):
                 filtered=[i for i in filtered if i["state"] not in ("Resuelta","Cerrada")]
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
-            own=directory.get("department")
-            ctx["route_editable"]={i["id"]:admin or not i["area"] or bool(own and sla_catalog.normalized_area(own)==sla_catalog.normalized_area(i["area"])) for i in issues}
+            editable_areas={sla_catalog.normalized_area(a) for a in directory["areas"]}
+            ctx["route_editable"]={i["id"]:admin or not i["area"] or sla_catalog.normalized_area(i["area"]) in editable_areas for i in issues}
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:
