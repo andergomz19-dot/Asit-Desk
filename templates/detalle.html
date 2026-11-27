@@ -11,6 +11,7 @@
 {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form">{{token()}}
 <input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
 <h2>Seguimiento</h2>
+{% if manage and not initial_classifier|default(admin|default(false)) and (not classification.area or not classification.kind) %}<p role="status">Pendiente de clasificación por un supervisor. La canalización no está disponible todavía.</p>{% endif %}
 {% if selected_type and selected_type.duration %}<p class="issue-response-target">Tiempo objetivo de respuesta: {{selected_type.duration}} {{selected_type.unit}}</p>{% endif %}
 {% for delivery in deliveries %}<small>Correo saliente: {{delivery.status}}</small>{% endfor %}{% if saved %}<p role="status">Borrador guardado.</p>{% endif %}{% if draft %}<p role="status">Estás editando tu borrador.</p>{% endif %}
 {% if manage %}<script type="application/json" id="closure-detail-data">{{dict(catalog=closure_data,record=closure_record,state=item.state,project=item.project,client=closure_client|default(item.client_key or project_client(item.project_name) or ''),assignee=item.assignee,area=classification.area,kind=classification.kind,mail=mail is not none)|tojson}}</script>{% endif %}
