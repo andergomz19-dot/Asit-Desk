@@ -27,9 +27,8 @@ def presence(db, now):
 
 def directory(db, uid, admin, now):
     states=presence(db,now)
-    active=routing_policy.active_departments(db)
     own=routing_policy.actor_department(db,uid)
-    areas=active if admin else ({sla_catalog.normalized_area(own):own} if own else {})
+    areas=routing_policy.authorized_areas(db,uid,admin)
     by_area={}
     for row in routing_policy.candidates(db,actor=None if admin else uid):
         area=areas.get(sla_catalog.normalized_area(row["area"]))
