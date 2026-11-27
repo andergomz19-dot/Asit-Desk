@@ -23,9 +23,9 @@ def department_for_user(db,uid):
     row=db.one("SELECT department_id,department FROM users WHERE id=?",uid)
     if not row:return None
     if row["department_id"] is not None:
-        return db.one("SELECT id,name FROM iam_departments WHERE id=? AND deleted=0",row["department_id"])
+        return db.one("SELECT id,name FROM iam_departments WHERE id=?",row["department_id"])
     # Legacy accounts without a department ID retain their configured department.
-    return db.one("SELECT id,name FROM iam_departments WHERE normalized=? AND deleted=0",str(row["department"] or "").strip().casefold())
+    return db.one("SELECT id,name FROM iam_departments WHERE normalized=?",str(row["department"] or "").strip().casefold())
 
 def department_flags(db,department):
     if department is None:return {}
@@ -108,6 +108,7 @@ def departments(db,path,method,data,notice):
             raise notice("Confirma la eliminación del departamento por su nombre.",409)
         # No borrar FK, tickets, cursos ni SLA; dejar de ofrecer el área para nuevas asignaciones.
         db.run("UPDATE iam_departments SET active=0,deleted=1 WHERE id=?",ident)
+        db.run("DELETE FROM iam_department_delegations WHERE source=? OR target=?",ident,ident)
         return
     if not ((method=="POST" and not ident) or (method=="PUT" and old)):
         raise notice("Método inválido.",405)
@@ -126,6 +127,7 @@ def departments(db,path,method,data,notice):
         if not active and (db.one("SELECT id FROM users WHERE department_id=? AND active=1",ident) or db.one("SELECT code FROM classification_catalog WHERE area_id=? AND archived=0",ident) or db.one("SELECT c.issue FROM issue_class c JOIN issues i ON i.id=c.issue WHERE LOWER(c.area)=LOWER(?) AND i.state NOT IN ('Resuelta','Cerrada')",old["name"])):
             raise notice("Reasigna usuarios, clasificaciones y tickets abiertos antes de desactivar.",409)
         db.run("UPDATE iam_departments SET name=?,normalized=?,description=?,color=?,leader=?,active=? WHERE id=?",name,name.casefold(),desc,c,leader,active,ident)
+        if not active:db.run("DELETE FROM iam_department_delegations WHERE source=? OR target=?",ident,ident)
     elif existing:
         # Crear explícitamente el mismo nombre restaura su identidad y vínculos.
         db.run("UPDATE iam_departments SET name=?,description=?,color=?,leader=?,active=?,deleted=0 WHERE id=?",name,desc,c,leader,active,existing["id"])
