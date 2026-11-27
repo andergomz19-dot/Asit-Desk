@@ -103,3 +103,7 @@ jobs:
         if: always()
         env:
           ASIT_AUDIT_POSTGRES: '1'
+      - run: python tests/permissions_matrix.py
+      - run: python tests/permissions_matrix.py
+        env:
+          ASIT_AUDIT_POSTGRES: '1'
