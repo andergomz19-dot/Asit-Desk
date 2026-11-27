@@ -112,6 +112,23 @@ def main():
         assert not desk.routing_policy.can_manage_area(db,agent,False,"Redes Farmacia")
         quick(url,"responsable",str(second),who="other")
         quick(url,"responsable",str(agent),who="other")
+        call("/roles",cookie="admin",data=matrix("user",other,{"cross_area":"0"}),status=303)
+        session("other",other);db.conn.commit()
+        quick(url,"responsable",str(second),who="other",status=403)
+        call("/roles",cookie="admin",data=matrix("user",other,{"cross_area":"inherit"}),status=303)
+        session("other",other);db.conn.commit()
+        call("/roles",cookie="admin",data=matrix("user",second,{"receive_assignment":"0"}),status=303)
+        session("second",second);db.conn.commit()
+        quick(url,"responsable",str(second),status=400)
+        call("/roles",cookie="admin",data=matrix("user",second,{"receive_assignment":"inherit"}),status=303)
+        session("second",second);db.conn.commit()
+        assert not iam_catalogs.effective(db,agent,"Agente")["initial_classify"]
+        call("/roles",cookie="admin",data=matrix("user",agent,{"initial_classify":"1"}),status=303)
+        session("agent",agent);db.conn.commit()
+        assert iam_catalogs.effective(db,agent,"Agente")["initial_classify"]
+        call("/roles",cookie="admin",data=matrix("user",agent,{"initial_classify":"inherit"}),status=303)
+        session("agent",agent);db.conn.commit()
+        assert not iam_catalogs.effective(db,agent,"Agente")["initial_classify"]
         db.run("DELETE FROM members WHERE uid=? AND project=?",other,pid);db.conn.commit()
         quick(url,"responsable",str(second),who="other",status=404)
         db.run("INSERT INTO members VALUES(?,?)",pid,other);db.conn.commit()
