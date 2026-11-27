@@ -151,7 +151,7 @@
     }
     if(key==='kind'){
       const norm=s=>String(s||'').toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-      return [{id:'',name:'Sin clasificación'},...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
+      return [...(data.directory.initial_classifier===false?[]:[{id:'',name:'Sin clasificación'}]),...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
     }
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:(data.active_priorities||data.priorities);
     return values.map(name=>({id:name,name}));
