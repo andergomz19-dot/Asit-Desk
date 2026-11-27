@@ -2,17 +2,17 @@
 import json
 
 CATALOG = (
-    ("inicio","Inicio","/","inicio",None),
-    ("solicitudes","Mis solicitudes","/incidencias","incidencias",None),
-    ("programador","Programador","/?tab=programador","calendar-days",None),
+    ("inicio","Inicio","/","inicio","dashboard"),
+    ("solicitudes","Mis solicitudes","/incidencias","incidencias","tickets"),
+    ("programador","Programador","/?tab=programador","calendar-days","scheduler"),
     ("reportes","Reportes","/reportes","bi","reports"),
-    ("soluciones","Soluciones","/manuales","academy",None),
-    ("disponibilidad","Disponibilidad de usuarios","/?tab=disponibilidad","users",None),
-    ("tareas","Tareas","/?tab=tareas","tareas",None),
-    ("recordatorios","Recordatorios","/?tab=recordatorios","alarm-clock",None),
-    ("anuncios","Anuncios","/?tab=anuncios","megaphone",None),
-    ("proyectos","Proyectos / clientes","/proyectos","folder-kanban",None),
-    ("plantillas","Plantillas","/plantillas","files",None),
+    ("soluciones","Soluciones","/manuales","academy","academy"),
+    ("disponibilidad","Disponibilidad de usuarios","/?tab=disponibilidad","users","availability"),
+    ("tareas","Tareas","/?tab=tareas","tareas","tasks"),
+    ("recordatorios","Recordatorios","/?tab=recordatorios","alarm-clock","reminders"),
+    ("anuncios","Anuncios","/?tab=anuncios","megaphone","announcements"),
+    ("proyectos","Proyectos / clientes","/proyectos","folder-kanban","projects"),
+    ("plantillas","Plantillas","/plantillas","files","templates"),
     ("portal","Portal público","/reportar","globe",None),
 )
 DEFAULT = tuple(item[0] for item in CATALOG[:5])
@@ -24,7 +24,7 @@ def install(db):
 
 def available(permissions):
     return [dict(key=k,label=label,url=url,icon=icon) for k,label,url,icon,permission in CATALOG
-            if permission is None or permissions.get(permission)]
+            if permission is None or permissions.get(permission,permission!="reports")]
 
 def choices(db,uid,permissions):
     options=available(permissions)
