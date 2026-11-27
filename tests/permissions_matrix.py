@@ -81,6 +81,45 @@ def main():
             ident=int(path.rsplit("/",1)[1])
             current=db.one("SELECT updated FROM issues WHERE id=?",ident)["updated"]
             return call(path+"/quick-update",cookie=who,data=dict(campo=field,valor=value,version=current),api=True,status=status)
+        # Department restrictions cap individual grants; cross-area access is explicit,
+        # directional and never adds project membership.
+        pharmacy=db.one("SELECT id FROM iam_departments WHERE name='Redes Farmacia'")["id"]
+        def department_matrix(department,changes=None,delegations=()):
+            view=permission_editor.state(db,"department",str(department),desk.Notice)
+            values=matrix("department",department,changes or {})
+            values.update({"area_"+str(d["id"]):"1" if d["id"] in delegations else "0" for d in view["targets"]})
+            return values
+        assert "Colaboración entre departamentos".encode() in call("/roles?kind=department&target="+str(dep),cookie="admin")
+        call("/roles?kind=department",status=403)
+        denied=department_matrix(dep,{"assign":"0"})
+        call("/roles",cookie="admin",data=denied,status=303)
+        call("/roles",cookie="admin",data=denied,status=409)
+        assert not iam_catalogs.effective(db,agent,"Agente")["assign"]
+        assert iam_catalogs.effective(db,1,"Administrador")["assign"]
+        call("/roles",cookie="admin",data=matrix("user",agent,{"assign":"1"}),status=303)
+        assert not iam_catalogs.effective(db,agent,"Agente")["assign"]
+        session("agent",agent);session("second",second);session("supervisor",supervisor);db.conn.commit()
+        quick(url,"responsable",str(second),status=403)
+        call("/roles",cookie="admin",data=department_matrix(dep),status=303)
+        session("agent",agent);session("second",second);session("supervisor",supervisor);session("other",other);db.conn.commit()
+        assert iam_catalogs.effective(db,agent,"Agente")["assign"]
+        call("/roles",cookie="admin",data=matrix("user",agent,{"assign":"inherit"}),status=303)
+        session("agent",agent);db.conn.commit()
+        quick(url,"responsable",str(second),who="other",status=403)
+        call("/roles",cookie="admin",data=department_matrix(pharmacy,delegations=(dep,)),status=303)
+        session("other",other);db.conn.commit()
+        assert desk.routing_policy.can_manage_area(db,other,False,area)
+        assert not desk.routing_policy.can_manage_area(db,agent,False,"Redes Farmacia")
+        quick(url,"responsable",str(second),who="other")
+        quick(url,"responsable",str(agent),who="other")
+        db.run("DELETE FROM members WHERE uid=? AND project=?",other,pid);db.conn.commit()
+        quick(url,"responsable",str(second),who="other",status=404)
+        db.run("INSERT INTO members VALUES(?,?)",pid,other);db.conn.commit()
+        call("/roles",cookie="admin",data=department_matrix(pharmacy),status=303)
+        session("other",other);db.conn.commit()
+        assert not desk.routing_policy.can_manage_area(db,other,False,area)
+        assert db.one("SELECT id FROM security_events WHERE kind='permisos_departamento'")
+        print("Restricciones de departamento, colaboración direccional y aislamiento de proyectos verificados.",flush=True)
         for field,value in (("area",area),("kind","official-sla-16"),("responsable",str(second))):
             quick(pending_url,field,value,status=403)
         call(pending_url,data=dict(action="assign",version=now,assignee=second),status=403)
