@@ -653,10 +653,10 @@ def portal(db, env, append_header):
             EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?) AS active_session,
             (SELECT COUNT(*) FROM staff_messages sm WHERE sm.sender=u.id AND sm.recipient=?
              AND sm.stamp>COALESCE((SELECT seen_at FROM notification_cursor WHERE uid=?),0)) AS unread,
-            EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u LEFT JOIN user_permissions p
-            ON p.uid=u.id AND p.permission='slack' LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
-            AND (u.role='Administrador' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
+            EXISTS(SELECT 1 FROM profile_photos a WHERE a.uid=u.id) AS has_photo FROM users u
+            LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.id<>? AND u.password<>'disabled' AND u.active=1
             ORDER BY u.name,u.id""",now,uid,uid,uid)
+        people=[person for person in people if iam_catalogs.effective(db,person["id"],person["role"])["slack"]]
         live = triage.presence(db,now)
         departments={r["name"].casefold():r["name"] for r in db.rows("SELECT name FROM iam_departments WHERE active=1")}
         people = [dict(person,presence=live.get(person["id"],"offline"),
