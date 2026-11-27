@@ -1,11 +1,12 @@
 {% extends "base.html" %}{% block content %}
 {% if path == '/' %}
 {% include "partials/_home_tabs.html" %}<div class="home-panels">
-<section id="home-panel" data-tab-panel="panel">{% include "partials/_home_panel.html" %}</section>
-<section id="home-programador" data-tab-panel="programador" hidden>{% include "partials/_home_scheduler.html" %}</section>
-<section id="home-disponibilidad" data-tab-panel="disponibilidad" hidden>{% include "partials/_home_availability.html" %}</section>
-<section id="home-tareas" data-tab-panel="tareas" hidden>{% include "partials/_tasks_table.html" %}</section>
-<section id="home-recordatorios" data-tab-panel="recordatorios" hidden>{% with title='Recordatorios',description='Aquí se mostrarán avisos programados y vencimientos cuando se active su almacenamiento.',icon='⏰' %}{% include "partials/_home_empty_module.html" %}{% endwith %}</section>
-<section id="home-anuncios" data-tab-panel="anuncios" hidden>{% with title='Anuncios',description='Espacio preparado para comunicados internos visibles para los equipos autorizados.',icon='📣' %}{% include "partials/_home_empty_module.html" %}{% endwith %}</section>
+{% if permissions.get("dashboard",true) %}<section id="home-panel" data-tab-panel="panel">{% include "partials/_home_panel.html" %}</section>{% endif %}
+{% if permissions.get("scheduler",true) %}<section id="home-programador" data-tab-panel="programador" hidden>{% include "partials/_home_scheduler.html" %}</section>{% endif %}
+{% if permissions.get("availability",true) %}<section id="home-disponibilidad" data-tab-panel="disponibilidad" hidden>{% include "partials/_home_availability.html" %}</section>{% endif %}
+{% if permissions.get("tasks",true) %}<section id="home-tareas" data-tab-panel="tareas" hidden>{% include "partials/_tasks_table.html" %}</section>{% endif %}
+{% if permissions.get("reminders",true) %}<section id="home-recordatorios" data-tab-panel="recordatorios" hidden>{% with title='Recordatorios',description='Aquí se mostrarán avisos programados y vencimientos cuando se active su almacenamiento.',icon='⏰' %}{% include "partials/_home_empty_module.html" %}{% endwith %}</section>{% endif %}
+{% if permissions.get("announcements",true) %}<section id="home-anuncios" data-tab-panel="anuncios" hidden>{% with title='Anuncios',description='Espacio preparado para comunicados internos visibles para los equipos autorizados.',icon='📣' %}{% include "partials/_home_empty_module.html" %}{% endwith %}</section>{% endif %}
+{% if not permissions.get('dashboard',true) and not permissions.get('scheduler',true) and not permissions.get('availability',true) and not permissions.get('tasks',true) and not permissions.get('reminders',true) and not permissions.get('announcements',true) %}<section class="card"><h1>Inicio</h1><p>No tienes módulos de inicio habilitados. Usa el menú para acceder a tus funciones autorizadas.</p></section>{% endif %}
 </div>
 {% endif %}{% endblock %}
