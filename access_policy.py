@@ -7,7 +7,10 @@ GROUPS = {
         "create":"Crear incidencias",
         "manage":"Gestionar incidencias y notas internas",
         "assign":"Asignar o reasignar responsables",
-        "classify":"Cambiar área y clasificación (inicial: supervisor o administrador)",
+        "receive_assignment":"Recibir incidencias como responsable (manual y automático)",
+        "cross_area":"Gestionar incidencias en departamentos expresamente autorizados",
+        "initial_classify":"Clasificar y canalizar inicialmente solicitudes pendientes",
+        "classify":"Cambiar área y clasificación",
         "priority":"Cambiar prioridad",
         "state":"Cambiar estado operativo",
         "resolve":"Resolver incidencias",
@@ -50,7 +53,7 @@ PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
 LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
     "create":("tickets",), "manage":("tickets",),
-    "assign":("manage",), "classify":("manage",), "priority":("manage",),
+    "assign":("manage",), "receive_assignment":("manage",), "cross_area":("manage",), "initial_classify":("classify",), "classify":("manage",), "priority":("manage",),
     "state":("manage",), "respond":("tickets",),
     "resolve":("state","respond"),"close":("state","respond"),"reopen":("state",),
     "attach":("tickets",),"download":("tickets",),"draft":("respond",),
@@ -67,6 +70,7 @@ def defaults(role):
     result={key:True for key in PERMISSIONS if key not in LEGACY}
     result.update(create=role in builtins,manage=role in builtins[:3],reports=role in builtins,
                   audit=role=="Administrador",slack=role in builtins[:3])
+    result["initial_classify"]=role in ("Administrador","Supervisor")
     return result
 
 def effective(flags):
