@@ -32,8 +32,9 @@ def dispatch(db, now, issue=None, agent=None):
         filters.append("u.id=?")
         args.append(agent)
     from routing_policy import candidates
+    from iam_catalogs import effective
     from sla_catalog import normalized_area
-    rows=db.rows("""SELECT i.id,i.project,i.state,i.updated,COALESCE(c.area,'') AS area,u.id AS uid
+    rows=db.rows("""SELECT i.id,i.project,i.state,i.updated,COALESCE(c.area,'') AS area,u.id AS uid,u.role
         FROM waiting_public_chats q JOIN issues i ON i.id=q.issue
         LEFT JOIN issue_class c ON c.issue=i.id CROSS JOIN support_presence presence
         JOIN users u ON u.id=presence.uid
@@ -47,13 +48,17 @@ def dispatch(db, now, issue=None, agent=None):
         ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
             AND work.state NOT IN ('Resuelta','Cerrada')),u.id""",*args)
     eligible={}
+    permissions={}
     match=None
     for row in rows:
         project=row["project"]
         if project not in eligible:
             eligible[project]={u["id"]:u["area"] for u in candidates(db,project=project)}
         area=eligible[project].get(row["uid"])
-        if area and (not row["area"] or normalized_area(row["area"])==normalized_area(area)):
+        if row["uid"] not in permissions:
+            permissions[row["uid"]]=effective(db,row["uid"],row["role"])
+        allowed=permissions[row["uid"]]
+        if area and allowed["ticket_chat"] and allowed["respond"] and (not row["area"] or normalized_area(row["area"])==normalized_area(area)):
             match=row
             break
     if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
