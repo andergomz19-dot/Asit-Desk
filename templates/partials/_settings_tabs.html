@@ -1,18 +1,18 @@
 {% from "ui-icon.html" import art %}
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad','menu-lateral'] %}
+{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad','menu-lateral','roles'] %}
 <nav class="home-tabs settings-tabs icon-submenu" aria-label="Secciones de Configuraciones">
 {% macro link(url,label,icon,sections) %}<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
-{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}
+{% if permissions.get('projects',true) %}{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}{% endif %}
 {% if admin %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
 {{link('/reportar','Portal público','globe',['reportar'])}}
-{% if admin %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}
+{% if admin %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{{link('/roles','Roles y tipos de usuario','shield-check',['roles'])}}{% endif %}
 {% endif %}
 {{link('/clave','Cambio de contraseña','key-round',['clave'])}}
 {% if not user.first_login %}
 {{link('/menu-lateral','Personalizar menú lateral','list-checks',['menu-lateral'])}}
-{{link('/plantillas','Plantillas','files',['plantillas'])}}
+{% if permissions.get('templates',true) %}{{link('/plantillas','Plantillas','files',['plantillas'])}}{% endif %}
 {% if admin %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
 {% if permissions.reports %}{{link('/reportes','Reportes','chart-column',['reportes'])}}{% endif %}
 {% endif %}
