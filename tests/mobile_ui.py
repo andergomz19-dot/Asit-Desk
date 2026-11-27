@@ -69,10 +69,13 @@ def serve(route):
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,**context),content_type="text/html")
     elif path=="/roles":
-        kind="user" if "kind=user" in urlsplit(route.request.url).query else "role"
-        selected=dict(id=2,name="Agente de prueba",department="Sistemas") if kind=="user" else dict(id="Agente",name="Agente",description="Rol de prueba")
+        query=urlsplit(route.request.url).query
+        kind="department" if "kind=department" in query else "user" if "kind=user" in query else "role"
+        selected=dict(id=2,name="Agente de prueba",department="Sistemas") if kind=="user" else dict(id=1,name="Sistemas",description="Departamento de prueba") if kind=="department" else dict(id="Agente",name="Agente",description="Rol de prueba")
         flags=dict(manage=True,resolve=True,reports=False)
         matrix=dict(kind=kind,selected=selected,role="Agente",roles=[dict(name="Agente",active=True)],users=[dict(id=2,name="Agente de prueba",role="Agente",active=True)],raw=flags,overrides={"resolve":False} if kind=="user" else {},effective=dict(flags,resolve=kind=="role"),protected=False,revision="fixture",groups={"Incidencias":{"manage":"Gestionar incidencias","resolve":"Resolver incidencias"},"Reportes":{"reports":"Consultar reportes"}},parents={"resolve":["Gestionar incidencias"]})
+        if kind=="department":
+            matrix.update(departments=[dict(id=1,name="Sistemas",active=True),dict(id=2,name="Redes Farmacia",active=True)],targets=[dict(id=2,name="Redes Farmacia")],delegated=[],overrides={"resolve":False},restrictions={})
         route.fulfill(body=templates.get_template("roles.html").render(path=path,matrix=matrix,saved=False,csrf="test",**context),content_type="text/html")
     elif path in ("/usuarios","/api/admin/catalogos"):
         data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
@@ -596,6 +599,15 @@ with sync_playwright() as playwright:
         expect(desktop.locator('[name=perm_resolve]')).to_have_value("0")
         desktop.locator('[data-permission-all="inherit"]').click()
         expect(desktop.locator('[name=perm_resolve]')).to_have_value("inherit")
+        desktop.locator('a[href="/roles?kind=department"]').click()
+        expect(desktop.locator('[name=perm_resolve]')).to_have_value("0")
+        expect(desktop.locator('#department-delegations')).to_be_visible()
+        expect(desktop.locator('[name=area_2]')).to_have_value("0")
+        desktop.locator('[name=area_2]').select_option("1")
+        desktop.locator("#permission-search").fill("farmacia")
+        expect(desktop.locator('#department-delegations')).to_be_visible()
+        desktop.locator("#permission-search").fill("")
+        expect(desktop.locator('[name=area_2]')).to_have_value("1")
         desktop.locator(".permissions-page").screenshot(path=f"screenshots/{engine}-roles-permisos.png",animations="disabled",timeout=60000)
         desktop.set_viewport_size({"width":390,"height":844})
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
