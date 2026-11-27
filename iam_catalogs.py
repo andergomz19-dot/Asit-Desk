@@ -2,12 +2,13 @@
 import re
 import json
 import operations
+import access_policy
 
 BUILTINS=("Administrador","Supervisor","Agente","Usuario")
 STANDARD=("Baja","Media","Alta","Crítica")
 
 def defaults(role):
-    return dict(create=role in BUILTINS,manage=role in BUILTINS[:3],reports=role in BUILTINS,audit=role=="Administrador",slack=role in BUILTINS[:3])
+    return access_policy.defaults(role)
 
 def role_flags(db,role):
     result=defaults(role)
@@ -21,7 +22,7 @@ def role_flags(db,role):
 def effective(db,uid,role):
     if role=="Administrador":
         return role_flags(db,role)
-    return {**role_flags(db,role),**operations.overrides(db,uid)}
+    return access_policy.effective({**role_flags(db,role),**operations.overrides(db,uid)})
 
 def active_roles(db):
     import iam
@@ -155,7 +156,7 @@ def roles(db,method,data,notice):
     active=flag(data,"activo",notice)
     if not active and (used or name in BUILTINS):raise notice("No se desactiva un rol base o con usuarios asociados.",409)
     flags=data.get("permisos")
-    if not isinstance(flags,dict) or set(flags)!=set(operations.PERMISSIONS) or any(type(v) is not bool for v in flags.values()):
+    if not isinstance(flags,dict) or set(flags) not in (set(operations.PERMISSIONS),access_policy.LEGACY) or any(type(v) is not bool for v in flags.values()):
         raise notice("Matriz de permisos inválida.")
     desc=iam.string(data,"descripcion",1000,notice,False)
     if old:db.run("UPDATE iam_roles SET description=?,active=? WHERE name=?",desc,active,name)
