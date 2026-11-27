@@ -5,6 +5,7 @@ import incident_triage as triage
 import issue_lifecycle
 import routing_policy
 import access_policy
+import help_center
 import permission_editor
 import classification_catalog
 import closure_catalog
@@ -312,7 +313,7 @@ def portal(db, env, append_header):
     iam_api=path.startswith("/api/admin/")
     if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = iam_api or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
             if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
@@ -472,7 +473,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"inicio_sesion","correcto",row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], user["role"] == ROLES[0]
@@ -506,7 +507,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")):
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
     if iam_api:
@@ -540,6 +541,24 @@ def portal(db, env, append_header):
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
     if path=="/roles":
         return page("roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
+    if path=="/ayuda":
+        if method!="GET":raise Notice("Método no disponible.",405)
+        return page("ayuda.html",**ctx,articles=help_center.visible(permissions),ai_enabled=permissions.get("help_ai",False) and help_center.configured())
+    if path=="/api/ayuda":
+        if method!="POST":raise Notice("Método no disponible.",405)
+        if set(form)-{"question","csrf"}:raise Notice("Consulta de ayuda inválida.")
+        question=help_center.validate(form.get("question"),Notice)
+        use_ai=bool(permissions.get("help_ai",False) and help_center.configured())
+        # Persist limits before network calls; never hold database locks during AI requests.
+        allowed=security.consume(db,"help:user:"+str(uid),6,60,now)
+        if use_ai and allowed:
+            allowed=(security.consume(db,"help:daily:"+str(uid),30,86400,now) and
+                     security.consume(db,"help:global",300,86400,now))
+        db.conn.commit()
+        if not allowed:
+            return 429,[("Content-Type","application/json"),("Retry-After","60")],json.dumps({"error":"Límite de consultas alcanzado. Puedes consultar los procedimientos del manual."}).encode()
+        env["desk.action"]="Consulta de ayuda"
+        return iam.reply(help_center.reply(question,permissions,use_ai))
     if path=="/menu-lateral":
         if method=="POST":
             navigation.save(db,uid,permissions,form.get("menu_order",""),form.get("action")=="reset",Notice)
