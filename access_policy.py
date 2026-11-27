@@ -1,0 +1,120 @@
+"""Single catalogue of feature permissions and dependency rules.
+Administrative/security controls remain reserved to the protected administrator.
+"""
+GROUPS = {
+    "Incidencias": {
+        "tickets":"Consultar bandeja, detalle e historial",
+        "create":"Crear incidencias",
+        "manage":"Gestionar incidencias y notas internas",
+        "assign":"Asignar o reasignar responsables",
+        "classify":"Cambiar área y clasificación",
+        "priority":"Cambiar prioridad",
+        "state":"Cambiar estado operativo",
+        "resolve":"Resolver incidencias",
+        "close":"Cerrar incidencias",
+        "reopen":"Reabrir incidencias",
+        "respond":"Enviar respuestas y comentarios",
+        "attach":"Adjuntar archivos a incidencias",
+        "download":"Abrir y descargar adjuntos",
+        "draft":"Guardar y recuperar borradores",
+        "ticket_chat":"Chat de la incidencia",
+        "templates":"Usar y personalizar plantillas de respuesta",
+    },
+    "Inicio y organización": {
+        "dashboard":"Consultar panel de actividades",
+        "scheduler":"Consultar programador",
+        "availability":"Consultar disponibilidad de usuarios",
+        "tasks":"Mostrar sección Tareas",
+        "reminders":"Mostrar sección Recordatorios",
+        "announcements":"Mostrar sección Anuncios",
+        "projects":"Consultar proyectos y clientes",
+    },
+    "Comunicación": {
+        "slack":"Usar el chat interno",
+        "notifications":"Consultar notificaciones y avisos",
+    },
+    "Reportes y aprendizaje": {
+        "reports":"Consultar reportes y BI",
+        "export":"Exportar reportes a Excel",
+        "audit":"Consultar actividad de todos los usuarios",
+        "academy":"Consultar ASIT Academy / Soluciones",
+        "academy_download":"Descargar materiales de aprendizaje",
+        "academy_progress":"Registrar avance de aprendizaje",
+    },
+    "Preferencias y accesos": {
+        "profile":"Editar foto y avatar propios",
+        "callmed":"Mostrar acceso externo a Callmed",
+    },
+}
+PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
+LEGACY=frozenset(("create","manage","reports","audit","slack"))
+PARENTS={
+    "create":("tickets",), "manage":("tickets",),
+    "assign":("manage",), "classify":("manage",), "priority":("manage",),
+    "state":("manage",), "respond":("tickets",),
+    "resolve":("state","respond"),"close":("state","respond"),"reopen":("state",),
+    "attach":("tickets",),"download":("tickets",),"draft":("respond",),
+    "ticket_chat":("tickets",),"templates":("respond",),
+    "dashboard":("tickets",),"scheduler":("tickets",),"availability":("tickets",),
+    "export":("reports",),"audit":("reports",),
+    "academy_download":("academy",),"academy_progress":("academy",),
+}
+HOME={"panel":"dashboard","programador":"scheduler","disponibilidad":"availability",
+      "tareas":"tasks","recordatorios":"reminders","anuncios":"announcements"}
+
+def defaults(role):
+    builtins=("Administrador","Supervisor","Agente","Usuario")
+    result={key:True for key in PERMISSIONS if key not in LEGACY}
+    result.update(create=role in builtins,manage=role in builtins[:3],reports=role in builtins,
+                  audit=role=="Administrador",slack=role in builtins[:3])
+    return result
+
+def effective(flags):
+    result={key:bool(flags.get(key,False)) for key in PERMISSIONS}
+    for _ in range(len(PARENTS)):
+        for key,parents in PARENTS.items():
+            result[key]=result[key] and all(result[parent] for parent in parents)
+    return result
+
+def require(flags,key,notice):
+    if not flags.get(key,False):
+        raise notice("No tienes permiso para: "+PERMISSIONS[key]+".",403)
+
+def transition(flags,old,new,notice):
+    if old==new:
+        return
+    require(flags,"state",notice)
+    if new=="Resuelta":
+        require(flags,"resolve",notice)
+    elif new=="Cerrada":
+        require(flags,"close",notice)
+    elif old in ("Resuelta","Cerrada"):
+        require(flags,"reopen",notice)
+
+def state_options(flags,old,states):
+    if not flags.get("state"):
+        return [old]
+    if old in ("Resuelta","Cerrada") and not flags.get("reopen"):
+        states=[s for s in states if s in ("Resuelta","Cerrada")]
+    return [s for s in states if s==old or (s!="Resuelta" or flags.get("resolve")) and (s!="Cerrada" or flags.get("close"))]
+
+def route(flags,path,method,notice):
+    def under(root):
+        return path==root or path.startswith(root+"/")
+    if under("/incidencias") or path=="/api/incidencias/presencia-areas":
+        require(flags,"tickets",notice)
+    if under("/reportes") or under("/api/reportes"):
+        require(flags,"reports",notice)
+        if path in ("/reportes/excel","/reportes/exportar-excel-bi"):
+            require(flags,"export",notice)
+    if under("/manuales") or under("/api/academia"):
+        require(flags,"academy",notice)
+        if path.endswith("/descargar"):require(flags,"academy_download",notice)
+        if path.endswith("/progreso"):require(flags,"academy_progress",notice)
+    if under("/proyectos"):require(flags,"projects",notice)
+    if under("/notificaciones"):require(flags,"notifications",notice)
+    if under("/chat-interno") or path=="/slack":require(flags,"slack",notice)
+    if path=="/perfil":require(flags,"profile",notice)
+    if under("/plantillas"):require(flags,"templates",notice)
+    if path.startswith("/incidencias/") and "/archivos/" in path:require(flags,"download",notice)
+    if path.startswith("/incidencias/") and path.endswith("/chat"):require(flags,"ticket_chat",notice)
