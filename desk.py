@@ -546,7 +546,6 @@ def portal(db, env, append_header):
         selected=[item["key"] for item in ctx["menu_items"]]
         ordered=ctx["menu_items"]+[item for item in menu_options if item["key"] not in selected]
         return page("menu_lateral.html",**ctx,menu_options=ordered,selected_menu=selected)
-    ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
     if path=="/seguridad":
         if not admin:
             raise Notice("Solo administración puede consultar la auditoría de seguridad.",403)
@@ -1163,6 +1162,8 @@ def portal(db, env, append_header):
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
         ctx["detail_states"]=access_policy.state_options(permissions,item["state"],STATES)
+        if loaded and loaded.get("state",item["state"]) not in ctx["detail_states"]:
+            loaded=dict(loaded,state=item["state"])
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
             templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
