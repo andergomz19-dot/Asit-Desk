@@ -88,6 +88,11 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
             raise notice("Selecciona un área registrada.")
         if area!=value:
             if area and issue["state"] not in ("Resuelta","Cerrada") and routing_policy.global_operations(db,uid,directory.get("admin",False)):
+                actor=routing_policy.actor_role(db,uid)
+                if not iam_catalogs.effective(db,uid,actor).get("state"):
+                    raise notice("No tienes permiso para escalar incidencias.",403)
+                if state!="Escalada":
+                    changes.append("Estado: "+state+" → Escalada")
                 state="Escalada"
                 changes.append("Escalamiento: "+area+" → "+value)
             changes.append(f"Área: {area or 'Sin área'} → {value}")
