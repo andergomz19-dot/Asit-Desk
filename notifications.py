@@ -3,8 +3,9 @@ def install(db):
         uid INTEGER PRIMARY KEY REFERENCES users, seen_at BIGINT NOT NULL)""")
 
 def feed(db, uid, admin, manage, direct, now):
-    access = "" if admin else " AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"
-    scope_args = () if admin else (uid,)
+    import routing_policy
+    predicate,scope_args=routing_policy.issue_scope(db,uid,admin)
+    access=" AND "+predicate
     return db.rows("""SELECT * FROM (
         SELECT d.id,d.stamp,'direct' AS kind,d.sender AS ref,u.name AS label
         FROM staff_messages d JOIN users u ON u.id=d.sender
