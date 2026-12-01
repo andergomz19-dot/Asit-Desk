@@ -1,1 +1,19 @@
-{% extends "base.html" %}{% block content %}<h1>Correo de soporte</h1><section class="card narrow"><h2>{{ mailbox }}</h2><p>{{'Cuenta autorizada' if connected else 'Pendiente de autorización'}}</p><p>Conecta el buzón corporativo indicado con Microsoft. Dirección de redirección web registrada en Entra:</p><code>{{callback}}</code><form method="post">{{token()}}<button class="primary">Conectar con Microsoft</button></form></section>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<h1>Buzones de correo por área</h1>
+<section class="card"><p>El buzón general mantiene su flujo habitual. Cada buzón de área recibe solicitudes para su departamento y responde desde la cuenta original.</p>
+<p>URI de redirección de Microsoft Entra: <code>{{callback}}</code></p>
+<div style="overflow-x:auto"><table><thead><tr><th>Departamento</th><th>Buzón</th><th>Tipo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+{% for b in accounts %}<tr><td>{{b.area or 'Mesa de servicio general'}}</td><td>{{b.mailbox}}</td><td>{{'Compartido' if b.mode=='shared' else 'Cuenta propia'}}</td>
+<td>{% if not b.connected %}Pendiente de autorización{% elif b.department_deleted or b.department_active==0 %}Área no disponible{% elif b.active %}Autorizado y habilitado{% else %}Autorizado, deshabilitado{% endif %}</td>
+<td><form method="post">{{token()}}<input type="hidden" name="mailbox" value="{{b.mailbox}}">
+<button name="action" value="connect" class="primary">{{'Reconectar' if b.connected else 'Conectar con Microsoft'}}</button>
+{% if b.mailbox!=mailbox and b.connected %}<button name="action" value="{{'disable' if b.active else 'enable'}}">{{'Desactivar' if b.active else 'Activar'}}</button>{% endif %}</form></td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card narrow"><h2>Agregar o actualizar área de un buzón</h2>
+<form method="post">{{token()}}<input type="hidden" name="action" value="save">
+<label>Departamento<select name="department" required><option value="">Seleccionar</option>{% for d in departments %}<option value="{{d.id}}">{{d.name}}</option>{% endfor %}</select></label>
+<label>Correo del buzón<input type="email" name="mailbox" required maxlength="254" placeholder="soporte@empresa.example"></label>
+<label>Tipo de buzón<select name="mode"><option value="direct">Cuenta con inicio de sesión propio</option><option value="shared">Buzón compartido delegado a la cuenta general</option></select></label>
+<p>Si es compartido, concede acceso completo y Enviar como en Exchange; autoriza los permisos delegados Mail.Read.Shared y Mail.Send.Shared en Entra. La activación es independiente de la autorización.</p>
+<button class="primary">Guardar buzón</button></form></section>
+{% endblock %}

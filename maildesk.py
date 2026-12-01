@@ -3,7 +3,7 @@ from clients import assign_folio, intake_project, project_client, CLIENTS
 import sla_catalog
 import unicodedata
 from iam_catalogs import default_priority
-from outlook import MAILBOX, token as delegated_token
+from outlook import MAILBOX, token as delegated_token, active_mailboxes, root as mailbox_root
 import hashlib
 import base64
 import json
@@ -18,6 +18,15 @@ from urllib.request import Request, urlopen
 
 GRAPH = "https://graph.microsoft.com/v1.0/me"
 PROJECT = "Mesa de ayuda por correo"
+
+def message_key(mailbox, message_id):
+    # Keep the historical identifiers for the general mailbox unchanged.
+    return message_id if mailbox == MAILBOX else mailbox + ":" + message_id
+
+def is_service_address(db,address):
+    return address.casefold()==MAILBOX.casefold() or bool(db.one(
+        "SELECT mailbox FROM area_mailboxes WHERE mailbox=?",address.casefold()))
+
 
 def install(db, ident):
     for table in [
@@ -34,7 +43,7 @@ def status_recipient(db,iid):
     row=db.one("""SELECT t.address,u.email FROM issues i JOIN users u ON u.id=i.reporter
         LEFT JOIN mail_threads t ON t.issue=i.id WHERE i.id=?""",iid)
     address=(row["address"] or row["email"] or "").strip() if row else ""
-    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+",address) or address.casefold()==MAILBOX.casefold():
+    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+",address) or is_service_address(db,address):
         return None
     if address.split("@")[0].casefold() in ("mailer-daemon","postmaster"):
         return None
@@ -87,7 +96,7 @@ def ensure_chat_link(db,iid,address):
 def mail_words(text):
     return " "+" ".join(re.findall(r"[a-z0-9]+",unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()))+" "
 
-def classify_mail(db,subject,body,intake,diagnostic=None):
+def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
     import smart_triage
     def note(reason,**extra):
         if diagnostic is not None:
@@ -110,7 +119,12 @@ def classify_mail(db,subject,body,intake,diagnostic=None):
             return client,intake,None,None,None
         if len(candidates)==1:project=candidates[0]
     active={sla_catalog.normalized_area(a):a for a in sla_catalog.area_names(db)}
-    winner,reason=smart_triage.decide(subject,body,sla_catalog.all_records(db),active,project,intake)
+    records=sla_catalog.all_records(db)
+    if forced_area:
+        key=sla_catalog.normalized_area(forced_area)
+        active={k:v for k,v in active.items() if k==key}
+        records=[r for r in records if any(sla_catalog.normalized_area(a)==key for a in r["areas"])]
+    winner,reason=smart_triage.decide(subject,body,records,active,project,intake)
     if winner is None:
         note(reason)
         return client,intake,None,None,None
@@ -123,18 +137,18 @@ def classify_mail(db,subject,body,intake,diagnostic=None):
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION)
     return client,project,row,area,assignee
 
-def receive(db, message, attachments=(), skipped=()):
+def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_area=None):
     if "@removed" in message:
         return
     address = message.get("from", {}).get("emailAddress", {}).get("address", "").strip().lower()
     headers = {h["name"].lower(): h["value"].lower() for h in message.get("internetMessageHeaders", [])}
-    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+", address) or address == MAILBOX:
+    if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+", address) or is_service_address(db,address):
         return
     automatic = (headers.get("auto-submitted","no")!="no" or
                  headers.get("return-path","").strip()=="<>" or "list-id" in headers or
                  headers.get("precedence") in ("list","bulk","junk") or
                  address.split("@")[0] in ("mailer-daemon","postmaster"))
-    if not db.run("INSERT INTO mail_seen VALUES(?) ON CONFLICT DO NOTHING", message["id"]).rowcount:
+    if not db.run("INSERT INTO mail_seen VALUES(?) ON CONFLICT DO NOTHING", message_key(mailbox,message["id"])).rowcount:
         return
     subject = message.get("subject") or "(Sin asunto)"
     body = (message.get("body", {}).get("content") or "(Sin texto)")[:4000]
@@ -144,7 +158,7 @@ def receive(db, message, attachments=(), skipped=()):
     db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,'Usuario',?,1) ON CONFLICT(rfc) DO NOTHING",
            actor, "Correo de soporte", "Mesa de ayuda", "disabled")
     uid = db.one("SELECT id FROM users WHERE rfc=?", actor)["id"]
-    conversation = MAILBOX + ":" + (message.get("conversationId") or message["id"])
+    conversation = mailbox + ":" + (message.get("conversationId") or message["id"])
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
     event_body = "De: " + address + "\n" + body
@@ -171,7 +185,9 @@ def receive(db, message, attachments=(), skipped=()):
         owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
         diagnostic={}
-        client,project,classification,area,assignee=classify_mail(db,subject,body,pid,diagnostic) if not automatic else (project_client(subject),pid,None,None,None)
+        client,project,classification,area,assignee=(classify_mail(db,subject,body,pid,diagnostic,forced_area=forced_area) if forced_area else classify_mail(db,subject,body,pid,diagnostic)) if not automatic else (project_client(subject),pid,None,None,None)
+        if forced_area:
+            area=forced_area
         priority=default_priority(db)
         from issue_lifecycle import create as create_issue
         state="En atención" if assignee is not None else "Nueva"
@@ -181,9 +197,12 @@ def receive(db, message, attachments=(), skipped=()):
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
             e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+" | Puntuación de regla: "+str(diagnostic["score"])+"/100 | "+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados."),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
-        elif not automatic:
-            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
-            db.run("INSERT INTO internal_events VALUES(?)",e["id"])
+        else:
+            if forced_area:
+                db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",forced_area)
+            if not automatic:
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
         folio = assign_folio(db,iid,client)
@@ -193,7 +212,7 @@ def receive(db, message, attachments=(), skipped=()):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
-    store_attachments(db,iid,message["id"],attachments,skipped,uid,now,chat_id)
+    store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
@@ -206,9 +225,9 @@ def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-c
 MAX_INBOUND_FILES=5
 MAX_INBOUND_BYTES=5*1024*1024
 
-def fetch_attachments(message_id,token):
+def fetch_attachments(message_id,token,graph_root=GRAPH):
     """Retrieve actual file bytes from Graph, not attachment names in HTML."""
-    root=GRAPH+"/messages/"+quote(message_id,safe="")+"/attachments"
+    root=graph_root+"/messages/"+quote(message_id,safe="")+"/attachments"
     url=root+"?$select=id,name,size,isInline&$top=50"
     files,skipped=[],[]
     total=0
@@ -266,72 +285,84 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None):
                      "Adjuntos de correo no importados: "+", ".join(skipped)[:2000],now)["id"]
         db.run("INSERT INTO internal_events VALUES(?)",event)
 
-def recover_attachments(db,token):
+def recover_attachments(db,token,mailbox=MAILBOX,graph_root=GRAPH):
     """Bounded backfill for the last inbound message retained on existing tickets."""
+    prefix=mailbox+":"
+    key_prefix="" if mailbox==MAILBOX else prefix
     for row in db.rows("""SELECT o.issue,o.message,t.address,o.conversation,i.reporter
         FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue JOIN issues i ON i.id=o.issue
-        LEFT JOIN mail_attachment_scans s ON s.message=o.message
-        WHERE s.message IS NULL AND o.conversation LIKE ? ORDER BY o.issue DESC LIMIT 10""",MAILBOX+":%"):
+        LEFT JOIN mail_attachment_scans s ON s.message=(? || o.message)
+        WHERE s.message IS NULL AND substr(o.conversation,1,?)=? ORDER BY o.issue DESC LIMIT 10""",key_prefix,len(prefix),prefix):
         try:
-            message=graph(GRAPH+"/messages/"+quote(row["message"],safe="")+"?$select=id,conversationId,from,hasAttachments",token)
+            message=graph(graph_root+"/messages/"+quote(row["message"],safe="")+"?$select=id,conversationId,from,hasAttachments",token)
             sender=(message.get("from") or {}).get("emailAddress",{}).get("address","").strip().lower()
-            if sender!=row["address"].strip().lower() or MAILBOX+":"+(message.get("conversationId") or message["id"])!=row["conversation"]:
+            if sender!=row["address"].strip().lower() or mailbox+":"+(message.get("conversationId") or message["id"])!=row["conversation"]:
                 files,skipped=[],["No se pudo comprobar la correspondencia del mensaje original"]
             elif message.get("hasAttachments"):
-                files,skipped=fetch_attachments(row["message"],token)
+                files,skipped=fetch_attachments(row["message"],token) if mailbox==MAILBOX else fetch_attachments(row["message"],token,graph_root)
             else:
                 files,skipped=[],[]
         except HTTPError as exc:
             if exc.code!=404:
                 raise
             files,skipped=[],["Mensaje o adjunto original no disponible en Outlook"]
-        store_attachments(db,row["issue"],row["message"],files,skipped,row["reporter"],int(time.time()))
+        store_attachments(db,row["issue"],message_key(mailbox,row["message"]),files,skipped,row["reporter"],int(time.time()))
         db.conn.commit()
 
-def sync(db):
-    account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",MAILBOX)
+def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
+    graph_root=mailbox_root(mailbox,mode)
+    prefix=mailbox+":"
+    account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",mailbox)
     if not account:
         return
     auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"])
     token=auth["access_token"]
     if auth.get("refresh_token"):
-        db.run("UPDATE outlook_auth SET refresh=? WHERE mailbox=? AND refresh=?",auth["refresh_token"],MAILBOX,account["refresh"])
+        db.run("UPDATE outlook_auth SET refresh=? WHERE mailbox=? AND refresh=?",auth["refresh_token"],mailbox,account["refresh"])
         db.conn.commit()
-    cursor = db.one("SELECT url FROM mail_cursor WHERE mailbox=?", MAILBOX)
+    cursor = db.one("SELECT url FROM mail_cursor WHERE mailbox=?", mailbox)
     if cursor:
         url = cursor["url"]
     else:
         start = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        url = GRAPH + "/mailFolders/inbox/messages/delta?" + urlencode({"$filter":"receivedDateTime ge "+start, "$select":"id", "changeType":"created"})
-        db.run("INSERT INTO mail_cursor VALUES(?,?)", MAILBOX, url)
+        url = graph_root + "/mailFolders/inbox/messages/delta?" + urlencode({"$filter":"receivedDateTime ge "+start, "$select":"id", "changeType":"created"})
+        db.run("INSERT INTO mail_cursor VALUES(?,?)", mailbox, url)
         db.conn.commit()
     for _ in range(10):
         page = graph(url, token)
         for row in page["value"]:
-            if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", row["id"]):
+            if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", message_key(mailbox,row["id"])):
                 continue
             try:
-                message = graph(GRAPH+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders,hasAttachments",token)
+                message = graph(graph_root+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders,hasAttachments",token)
             except HTTPError as exc:
                 if exc.code == 404:
                     continue
                 raise
-            files,skipped=fetch_attachments(message["id"],token) if message.get("hasAttachments") else ([],[])
-            receive(db,message,files,skipped)
+            files,skipped=(fetch_attachments(message["id"],token) if mailbox==MAILBOX else fetch_attachments(message["id"],token,graph_root)) if message.get("hasAttachments") else ([],[])
+            if mailbox==MAILBOX:
+                receive(db,message,files,skipped)
+            else:
+                receive(db,message,files,skipped,mailbox,forced_area)
         url = page.get("@odata.nextLink") or page["@odata.deltaLink"]
-        db.run("UPDATE mail_cursor SET url=? WHERE mailbox=?",url,MAILBOX)
+        db.run("UPDATE mail_cursor SET url=? WHERE mailbox=?",url,mailbox)
         db.conn.commit()
         if "@odata.nextLink" not in page:
             break
-    recover_attachments(db,token)
+    if mailbox==MAILBOX:
+        recover_attachments(db,token)
+    else:
+        recover_attachments(db,token,mailbox,graph_root)
     for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
             LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
-            WHERE (m.issue IS NULL OR m.conversation LIKE ?) AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
-            ORDER BY o.id LIMIT 50""", MAILBOX + ":%", int(time.time())):
+            WHERE ((m.issue IS NULL AND ?=1) OR substr(m.conversation,1,?)=?) AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
+            ORDER BY o.id LIMIT 50""", int(mailbox==MAILBOX),len(prefix),prefix,int(time.time())):
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
         reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["address"]}}]}
+        if mode=="shared":
+            reply["from"]={"emailAddress":{"address":mailbox}}
         if files:
             reply["attachments"]=[{"@odata.type":"#microsoft.graph.fileAttachment","name":f["filename"],
                 "contentBytes":base64.b64encode(bytes(f["content"])).decode()} for f in files]
@@ -342,10 +373,10 @@ def sync(db):
         db.conn.commit()
         try:
             if item["message"]:
-                graph(GRAPH+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
+                graph(graph_root+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
             else:
                 reply["subject"]="ASIT DESK · Solicitud "+(item["folio"] or f"{item['issue']:05d}")+" · "+item["title"]
-                graph(GRAPH+"/sendMail",token,{"message":reply,"saveToSentItems":True})
+                graph(graph_root+"/sendMail",token,{"message":reply,"saveToSentItems":True})
         except HTTPError as exc:
             retry = exc.code in (401,429)
             delay = exc.headers.get("Retry-After","60")
@@ -364,7 +395,18 @@ def run_worker(log):
         try:
             db = DB()
             if db.one("SELECT pg_try_advisory_lock(71833421) AS acquired")["acquired"]:
-                sync(db)
+                for target in active_mailboxes(db):
+                    try:
+                        sync(db,target["mailbox"],target["mode"],target["area"])
+                    except HTTPError as exc:
+                        db.conn.rollback()
+                        log.warning("Microsoft Graph HTTP %s; buzón pendiente",exc.code)
+                        retry=exc.headers.get("Retry-After","")
+                        if retry.isdigit():
+                            delay=max(delay,int(retry))
+                    except Exception as exc:
+                        db.conn.rollback()
+                        log.warning("Sincronización de buzón pendiente (%s)",type(exc).__name__)
         except HTTPError as exc:
             log.warning("Microsoft Graph HTTP %s", exc.code)
             retry = exc.headers.get("Retry-After","")
