@@ -90,16 +90,16 @@ def main():
         api(url,switch,csrf="invalid",status=403)
         api("/incidencias/2/quick-update",switch,user=2,status=404)
         result=api(url,switch)
-        assert result["responsable"]=="" and result["area"]=="REDES"
+        assert result["responsable"]=="" and result["area"]=="REDES" and result["estatus"]=="Escalada"
         api(url,switch,status=409)
         api(url,dict(campo="responsable",valor="2",version=result["version"]),status=400)
         result=api(url,dict(campo="area",valor="CAT",version=result["version"]))
         result=api(url,dict(campo="responsable",valor="2",version=result["version"]))
-        assert result["estatus"]=="En atención"
+        assert result["estatus"]=="Escalada"
         assert 'button data-cell="estatus"' not in request("/incidencias")
         payload=dict(campo="estatus",valor="Resuelta",version=result["version"])
         api(url,payload,status=403)
-        assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="En atención"
+        assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Escalada"
         # Complete classification only from detail; the resolver and area are derived from the ticket.
         detail=dict(state="Resuelta",version=result["version"],body="Configuración validada.",
                     closure_client="pemex",closure_solution="solution-type-cliente",closure_classification="official-sla-13")
