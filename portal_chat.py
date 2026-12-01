@@ -58,7 +58,8 @@ def dispatch(db, now, issue=None, agent=None):
         if row["uid"] not in permissions:
             permissions[row["uid"]]=effective(db,row["uid"],row["role"])
         allowed=permissions[row["uid"]]
-        if area and allowed["ticket_chat"] and allowed["respond"] and (not row["area"] or normalized_area(row["area"])==normalized_area(area)):
+        # Unrouted public chat is visible only to operational supervision.
+        if area and allowed["ticket_chat"] and allowed["respond"] and ((not row["area"] and row["role"]!="Agente") or (row["area"] and normalized_area(row["area"])==normalized_area(area))):
             match=row
             break
     if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
