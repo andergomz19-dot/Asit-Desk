@@ -82,6 +82,37 @@ def main():
             ident=int(path.rsplit("/",1)[1])
             current=db.one("SELECT updated FROM issues WHERE id=?",ident)["updated"]
             return call(path+"/quick-update",cookie=who,data=dict(campo=field,valor=value,version=current),api=True,status=status)
+        # Operational hierarchy: supervisor sees all projects, agents only their area.
+        independent=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto independiente','',1) RETURNING id")["id"]
+        db.run("INSERT INTO members VALUES(?,?)",independent,other)
+        foreign=desk.issue_lifecycle.create(db,independent,"Folio externo de seguridad","Contenido reservado","Media","Nueva",other,None,now)
+        desk.assign_folio(db,foreign,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",foreign,"official-sla-1","Redes Farmacia")
+        attachment=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",foreign,"privado.txt",b"secreto")["id"]
+        transfer=desk.issue_lifecycle.create(db,pid,"Solicitud de escalamiento","Prueba","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,transfer,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",transfer,"official-sla-16",area)
+        session("other",other)
+        db.conn.commit()
+        foreign_url="/incidencias/"+str(foreign)
+        assert b"Folio externo de seguridad" not in call("/incidencias")
+        assert b"Folio externo de seguridad" in call("/incidencias",cookie="supervisor")
+        call(foreign_url,status=404)
+        call(foreign_url+"/chat",status=404)
+        call(foreign_url+"/archivos/"+str(attachment),status=404)
+        quick(foreign_url,"prioridad","Alta",status=404)
+        assert all(x["id"]!=foreign for x in desk.bi.records(db,agent,False,now))
+        assert any(x["id"]==foreign for x in desk.bi.records(db,supervisor,False,now))
+        assert b"secreto"==call(foreign_url+"/archivos/"+str(attachment),cookie="supervisor")
+        transfer_url="/incidencias/"+str(transfer)
+        quick(transfer_url,"area","Redes Farmacia",status=400)
+        quick(transfer_url,"area","Redes Farmacia",who="supervisor")
+        assert db.one("SELECT state,assignee FROM issues WHERE id=?",transfer)["state"]=="Escalada"
+        assert db.one("SELECT assignee FROM issues WHERE id=?",transfer)["assignee"] is None
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",transfer)["area"]=="Redes Farmacia"
+        call(transfer_url,status=404)
+        call(transfer_url,cookie="other")
+        call(transfer_url,cookie="supervisor")
         # Department restrictions cap individual grants; cross-area access is explicit,
         # directional and never adds project membership.
         pharmacy=db.one("SELECT id FROM iam_departments WHERE name='Redes Farmacia'")["id"]
