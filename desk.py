@@ -1106,6 +1106,8 @@ def portal(db, env, append_header):
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
+                if agent and state=="Escalada" and state!=item["state"]:
+                    raise Notice("Solo supervisión puede escalar incidencias.",403)
                 access_policy.transition(permissions,item["state"],state,Notice)
                 priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
                 assignee = (number(form,"assignee") if form.get("assignee") else None) if "assignee" in form else item["assignee"]
@@ -1140,6 +1142,8 @@ def portal(db, env, append_header):
                     kind=""
                 if area!=classification["area"] and classification["area"] and global_operations and state not in ("Resuelta","Cerrada"):
                     access_policy.require(permissions,"state",Notice)
+                    if state!="Escalada":
+                        changes.append("Estado: "+state+" → Escalada")
                     state="Escalada"
                     changes.append("Escalamiento: "+classification["area"]+" → "+area)
                     if assignee is None and item["assignee"] is not None:
@@ -1212,6 +1216,8 @@ def portal(db, env, append_header):
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
         ctx["detail_states"]=access_policy.state_options(permissions,item["state"],STATES)
+        if agent and item["state"]!="Escalada":
+            ctx["detail_states"]=[s for s in ctx["detail_states"] if s!="Escalada"]
         if loaded and loaded.get("state",item["state"]) not in ctx["detail_states"]:
             loaded=dict(loaded,state=item["state"])
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
