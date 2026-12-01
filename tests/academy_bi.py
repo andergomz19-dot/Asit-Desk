@@ -54,7 +54,8 @@ def main():
         second=ticket(public,"Pendiente","Nueva","Crítica",None,now-1800)
         third=ticket(private,"Confidencial","Nueva","Alta",denied,now-900)
         unknown=ticket(public,"Sin fecha","Nueva","Media",learner,None)
-        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Sistemas')",first)
+        for iid in (first,second,unknown):
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Sistemas')",iid)
         db.run("INSERT INTO resolutions VALUES(?,?)",first,learner)
         db.run("""INSERT INTO issue_sla(issue,area,kind,area_assigned_at,sla_due_at,sla_completed_at,resolved_at)
             VALUES(?,'Sistemas','',?,?,?,?)""",first,now-3000,now+1800,now-600,now-600)
@@ -110,6 +111,13 @@ def main():
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
         assert b"Centro Ejecutivo BI" in call("/reportes?"+params)[0]
+        # An unclassified or foreign-area ticket must not enter the agent BI even within a shared project.
+        hidden=ticket(public,"Solicitud de otra área","Nueva","Media",None,now-300)
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Redes Farmacia')",hidden)
+        pending=ticket(public,"Pendiente de canalización","Nueva","Media",None,now-300)
+        db.conn.commit()
+        assert {r["id"] for r in api(data_path+"?"+params)["tickets"]}=={first,second}
+        assert {hidden,pending}.issubset({r["id"] for r in api(data_path+"?"+params,cookie="admin")["tickets"]})
         # Acceptance diagnostics for the next release. Aggregate failures so that
         # all new requirements are exercised even when the first one fails.
         failures=[]
