@@ -52,13 +52,39 @@ def candidates(db,project=None,actor=None):
             result.append(dict(id=uid,name=row["name"],area=area,project=row["project"]))
     return result
 
+def actor_role(db,uid):
+    row=db.one("SELECT role FROM users WHERE id=?",uid)
+    return row["role"] if row else ""
+
+def global_operations(db,uid,admin=False):
+    return bool(admin or actor_role(db,uid)=="Supervisor")
+
+def issue_scope(db,uid,admin=False):
+    """SQL predicate for alias i. Agents cannot bypass department via grants."""
+    if global_operations(db,uid,admin):
+        return "1=1",()
+    membership="EXISTS(SELECT 1 FROM members sm WHERE sm.project=i.project AND sm.uid=?)"
+    if actor_role(db,uid)!="Agente":
+        return membership,(uid,)
+    own=actor_department(db,uid)
+    if not own:
+        return "1=0",()
+    aliases=(own,"CAT","Atención a Clientes (CAT)") if normalized_area(own)=="cat" else (own,)
+    match=" OR ".join("LOWER(TRIM(sc.area))=LOWER(?)" for _ in aliases)
+    return membership+" AND EXISTS(SELECT 1 FROM issue_class sc WHERE sc.issue=i.id AND ("+match+"))",(uid,*aliases)
+
+def can_view_issue(db,uid,admin,iid):
+    predicate,args=issue_scope(db,uid,admin)
+    return bool(db.one("SELECT i.id FROM issues i WHERE i.id=? AND "+predicate,iid,*args))
+
 def authorized_areas(db,uid,admin):
     """Explicit directional delegation; project membership and operation permissions remain required."""
     active=active_departments(db)
-    if admin:return active
+    if global_operations(db,uid,admin):return active
     own=actor_department(db,uid)
     if not own:return {}
     result={normalized_area(own):own}
+    if actor_role(db,uid)=="Agente":return result
     source=iam_catalogs.department_for_user(db,uid)
     actor=db.one("SELECT role FROM users WHERE id=?",uid)
     if not source or not actor or not iam_catalogs.effective(db,uid,actor["role"]).get("cross_area",False):return result
@@ -71,7 +97,7 @@ def authorized_areas(db,uid,admin):
     return result
 
 def can_manage_area(db,uid,admin,area):
-    if admin:return True
+    if global_operations(db,uid,admin):return True
     return bool(area and normalized_area(area) in authorized_areas(db,uid,False))
 
 def area_people(directory,area):
