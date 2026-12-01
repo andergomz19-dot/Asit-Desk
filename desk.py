@@ -166,6 +166,7 @@ def initialize():
                 raise ValueError("Configura ADMIN_RFC y una contraseña temporal de al menos 12 caracteres")
             db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES (?,?,?,?,?,1)", rfc, "Administración", "Sistemas", ROLES[0], password_hash(pwd))
         iam.install(db,PG,ident,ROLES,PRIORITIES)
+        outlook.install(db)
         security.install(db,PG,ident)
         navigation.install(db)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
@@ -817,7 +818,7 @@ def portal(db, env, append_header):
     if path in ("/outlook","/outlook/regreso"):
         if not admin:
             raise Notice("Solo administración puede conectar el buzón.",403)
-        return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph)
+        return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph,form=form)
     if path=="/plantillas":
         if method=="POST":
             db.run("""INSERT INTO personal_templates VALUES(?,?,?) ON CONFLICT(uid,name)
