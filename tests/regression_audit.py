@@ -127,7 +127,7 @@ def main():
             out=[]
             b"".join(desk.application(env,lambda s,h:out.append(int(s.split()[0]))))
             return out[0]
-        check("PRIORIDAD_AREA_AJENA",quick("farm")==403 and db.one("SELECT priority FROM issues WHERE id=?",iid)["priority"]=="Media")
+        check("PRIORIDAD_AREA_AJENA",quick("farm")==404 and db.one("SELECT priority FROM issues WHERE id=?",iid)["priority"]=="Media")
         check("PRIORIDAD_AREA_AUTORIZADA",quick("pm")==200 and db.one("SELECT priority FROM issues WHERE id=?",iid)["priority"]=="Alta")
         if postgres:
             check("INTEGRIDAD_FK",not db.one("""SELECT 1 FROM pg_constraint WHERE connamespace=current_schema()::regnamespace AND contype=\x27f\x27 AND NOT convalidated LIMIT 1"""))
