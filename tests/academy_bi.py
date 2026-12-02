@@ -240,6 +240,59 @@ def main():
         db.conn.commit()
         api(data_path+"?"+params,expected=403)
         call("/reportes/exportar-excel-bi?"+params,expected=403)
+
+        # Diagnostic reproducer only: no real mailbox, no production rows.
+        # Reproduce the five exact QA subjects and substantive message content.
+        qa=[
+            ("[PRUEBA V3.2-01] PEMEX | Receta sin surtir por falta de existencias","pemex","PEMEX","El personal de farmacia informó que no cuenta con disponibilidad del medicamento solicitado. El derechohabiente acudió dos veces y continúa sin obtenerlo.","Confirmar disponibilidad y una alternativa de surtimiento.","Redes Farmacia","official-sla-8","Alta"),
+            ("[PRUEBA V3.2-02] CNBV | Dificultad para agendar consulta con especialista","cnbv","CNBV","El médico independiente indicó que su convenio no está activo y el solicitante no ha podido agendar una consulta con el especialista.","Revisar el convenio y confirmar opciones de consulta.","Redes Personas Físicas",None,"Media"),
+            ("[PRUEBA V3.2-03] PEMEX | Hospital rechaza carta de autorización","pemex","PEMEX","El hospital rechaza la carta de autorización presentada por el solicitante y no acepta el convenio para brindar la atención programada.","Validar el convenio y la autorización hospitalaria.","Redes Personas Morales",None,"Alta"),
+            ("[PRUEBA V3.2-04] CNBV | Error al consultar autorización en portal","cnbv","CNBV","Al intentar consultar una autorización en el portal aparece un mensaje de error. El módulo de autorizaciones no carga correctamente.","Revisar la falla del módulo y restablecer la consulta.","Sistemas",None,"Media"),
+            ("[PRUEBA V3.2-05] CNBV | Prestador no reconoce convenio","cnbv","CNBV","El prestador informó que no reconoce el convenio. No se cuenta con información sobre el tipo de prestador ni su razón social.","Identificar el tipo de prestador y revisar el convenio.",None,None,"Media"),
+        ]
+        def qa_body(case):
+            s,key,client,desc,request,*_=case
+            return ("Buen día, equipo de Mesa de Ayuda.\n\nPRUEBA CONTROLADA DE ASIT DESK V3.2. Datos ficticios; no corresponde a una solicitud de atención real. No contactar proveedores ni gestionar servicios reales.\n\nCliente: "+client+"\nNombre del solicitante: Usuario de prueba\nReferencia: QA-V32-"+s.split("-")[1].split("]")[0]+"\n\nDescripción de la incidencia:\n"+desc+"\n\nSolicitud del cliente:\n"+request+"\n\nAgente CAT: Pruebas de sistemas\n\nSaludos.")
+        def qa_receive(case,scenario,n):
+            s,key,client,desc,req,expected_area,expected_kind,expected_priority=case
+            ticket=incoming("diagnostic-"+scenario+"-"+str(n),s,qa_body(case))
+            result=db.one("SELECT i.project,i.priority,i.state,i.assignee,c.area,c.kind,ic.client FROM issues i LEFT JOIN issue_class c ON c.issue=i.id LEFT JOIN issue_clients ic ON ic.issue=i.id WHERE i.id=?",ticket["id"])
+            audit=db.one("SELECT body FROM events WHERE issue=? AND body LIKE '%Clasificación automática%' ORDER BY id DESC",ticket["id"])
+            print("QA_DIAGNOSTICO",scenario,n,json.dumps(dict(result),ensure_ascii=False),audit["body"] if audit else "SIN AUDITORIA",flush=True)
+            return dict(result),audit["body"] if audit else ""
+        # Control: exactly one active project per client, with explicit mapping.
+        for key,label in (("pemex","PEMEX"),("cnbv","CNBV")):
+            existing=[p["id"] for p in db.rows("SELECT p.id,p.name,pc.client FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)") if (p["client"] or desk.project_client(p["name"]))==key]
+            for pid in existing:
+                db.run("INSERT INTO archived_projects(project) VALUES(?) ON CONFLICT DO NOTHING",pid)
+            pid=project("QA "+label+" principal")
+            db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",pid,key)
+        for n,case in enumerate(qa,1):
+            result,audit=qa_receive(case,"control",n)
+            assert result["client"]==case[1],result
+            assert result["area"]==case[5],(case[0],result,audit)
+            assert (result["kind"] or None)==case[6],result
+            assert result["priority"]==case[7],result
+        # Reproduction of the early return when two active projects represent one client.
+        duplicates=[]
+        for key,label in (("pemex","PEMEX"),("cnbv","CNBV")):
+            pid=project("QA "+label+" duplicado")
+            db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",pid,key)
+            duplicates.append(pid)
+        for n,case in enumerate(qa,1):
+            result,audit=qa_receive(case,"duplicados",n)
+            assert result["client"]==case[1] and not result["area"] and not result["kind"] and result["assignee"] is None and result["priority"]=="Media",result
+            assert "varios proyectos activos para el cliente" in audit,audit
+        for pid in duplicates:
+            db.run("INSERT INTO archived_projects(project) VALUES(?)",pid)
+        # Other candidate causes: inactive departments and ambiguous clients.
+        for n,case in enumerate(qa[:4],1):
+            db.run("UPDATE iam_departments SET active=0 WHERE name=?",case[5])
+            result,audit=qa_receive(case,"area-inactiva",n)
+            assert not result["area"] and result["client"]==case[1],(result,audit)
+            db.run("UPDATE iam_departments SET active=1 WHERE name=?",case[5])
+        print("QA_DIAGNOSTICO: 14 casos de recepción ejecutados; control 5, duplicados 5, áreas inactivas 4.",flush=True)
+
         db.conn.close()
         desk.initialize()
         print("Academy/BI: ACL, CSRF, migración, progreso, alcance, SLA, filtros y Excel aprobados.")
