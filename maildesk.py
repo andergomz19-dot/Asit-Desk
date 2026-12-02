@@ -127,7 +127,7 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
         records=[r for r in records if any(sla_catalog.normalized_area(a)==key for a in r["areas"])]
     winner,reason=smart_triage.decide(subject,body,records,active,project,intake)
     signals,error=smart_triage.area_evidence(subject,body,records,active,project)
-    if not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals)):
+    if error.startswith("departamento Redes Lista de Precio") or (not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals))):
         note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
     if winner is None:
