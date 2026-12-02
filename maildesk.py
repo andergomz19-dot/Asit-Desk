@@ -161,11 +161,12 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
     lexical_used=False
     ai_status=""
     if winner is None:
+        local_reason=reason
         area,reason=smart_triage.decide_department(subject,body,records,active,project,reason)
         # Local library runs before the external API; it cannot override rule conflicts.
-        if reason in ("sin coincidencia suficiente","contexto insuficiente para confirmar","área inequívoca; clasificación específica pendiente") and not error and len(signals)<=1:
+        if local_reason in ("sin coincidencia suficiente","contexto insuficiente para confirmar") and not error and len(signals)<=1:
             suggested,lexical=lexical_triage.suggest(subject,body,records,active,project,signals)
-            if lexical and reason!="varias clasificaciones posibles":
+            if lexical:
                 winner=lexical
                 lexical_used=True
             elif suggested and not area:
