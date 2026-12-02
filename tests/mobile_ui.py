@@ -9,7 +9,7 @@ templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_
 templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
-    permissions=dict(reports=True, slack=True, manage=True), portal_widgets=True, admin=True,
+    permissions=dict(reports=True, slack=True, manage=True,state=True), portal_widgets=True, admin=True,
     all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
                      state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba", impact="Descripción de prueba\n<etiqueta> Texto literal.",
                      updated=1795450000, kind="Reportes", area="SISTEMAS",
@@ -111,8 +111,13 @@ def serve(route):
         data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
     elif path=="/incidencias/9/quick-update":
-        assert route.request.post_data_json==dict(campo="area",valor="CAT",version=1795450000)
-        route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
+        payload=route.request.post_data_json
+        if payload["campo"]=="estatus":
+            assert payload==dict(campo="estatus",valor="En espera",version=1795450000)
+            route.fulfill(json=dict(area="SISTEMAS",responsable="1",estatus="En espera",prioridad="Alta",kind="Reportes",version=1795450000))
+        else:
+            assert payload==dict(campo="area",valor="CAT",version=1795450000)
+            route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
     elif path in ("/chat-interno", "/chat-interno/2"):
         peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=False, unread=3, department_group="Sistemas", presence="offline", presence_label="Desconectado")
         other = dict(id=3, name="Contacto Redes", role="Agente", active_session=True, unread=0, department_group="Redes", presence="online", presence_label="En línea")
@@ -297,8 +302,13 @@ with sync_playwright() as playwright:
         assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
         expect(page.locator("th")).to_have_count(7)
-        expect(row.locator("button[data-cell=estatus]")).to_have_count(0)
+        expect(row.locator("button[data-cell=estatus]")).to_have_count(1)
         expect(row.locator("[data-cell=estatus]")).to_be_visible()
+        row.locator("button[data-cell=estatus]").tap()
+        page.get_by_role("button",name="En espera",exact=True).tap()
+        page.get_by_role("button",name="Guardar ➔").tap()
+        expect(row).to_have_attribute("data-estatus","En espera")
+        page.goto("https://desk.test/incidencias")
         expect(page.locator("#filters-modal")).to_be_hidden()
         page.locator("#open-filters").tap()
         expect(page.locator("#filters-modal")).to_be_visible()

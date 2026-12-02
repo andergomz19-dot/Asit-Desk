@@ -113,6 +113,47 @@ def main():
         call(transfer_url,status=404)
         call(transfer_url,cookie="other")
         call(transfer_url,cookie="supervisor")
+        # Inline state changes are admin-only, including direct API requests.
+        inline=desk.issue_lifecycle.create(db,pid,"Prueba estado desde bandeja","Datos de prueba","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,inline,"pemex")
+        db.run("INSERT INTO issue_clients VALUES(?,?)",inline,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",inline,"official-sla-16",area)
+        db.run("UPDATE users SET email=? WHERE id=?","qa@example.test",agent)
+        db.conn.commit()
+        inline_url="/incidencias/"+str(inline)
+        assert b'button class="triage-pill" data-cell="estatus"' in call("/incidencias",cookie="admin")
+        for who in ("agent","supervisor"):
+            assert b'button class="triage-pill" data-cell="estatus"' not in call("/incidencias",cookie=who)
+            quick(inline_url,"estatus","En espera",who=who,status=403)
+        version=db.one("SELECT updated FROM issues WHERE id=?",inline)["updated"]
+        call(inline_url+"/quick-update",cookie="admin",data=dict(campo="estatus",valor="En espera",version=version),api=True,csrf="wrong",status=403)
+        quick(inline_url,"estatus","Inexistente",who="admin",status=400)
+        result=json.loads(quick(inline_url,"estatus","En espera",who="admin"))
+        assert result["estatus"]=="En espera"
+        assert db.one("SELECT state FROM issues WHERE id=?",inline)["state"]=="En espera"
+        assert db.one("SELECT body FROM events WHERE issue=? AND body LIKE ?",inline,"%Estado:%En espera%")
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",inline,"%Nuevo estado: En espera%")
+        call(inline_url+"/quick-update",cookie="admin",data=dict(campo="estatus",valor="En atención",version=version),api=True,status=409)
+        quick(inline_url,"estatus","Resuelta",who="admin",status=400)
+        assert db.one("SELECT state FROM issues WHERE id=?",inline)["state"]=="En espera"
+        assert not db.one("SELECT issue FROM issue_closure WHERE issue=?",inline)
+        def close_inline(state):
+            version=db.one("SELECT updated FROM issues WHERE id=?",inline)["updated"]
+            payload=dict(campo="estatus",valor=state,version=version,body="Respuesta de prueba",closure_solution="solution-type-cliente")
+            return json.loads(call(inline_url+"/quick-update",cookie="admin",data=payload,api=True))
+        result=close_inline("Resuelta")
+        assert result["estatus"]=="Resuelta" and result["closure"]["solution_code"]=="solution-type-cliente"
+        assert db.one("SELECT message FROM issue_chat WHERE issue=? AND message=?",inline,"Respuesta de prueba")
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",inline,"%Respuesta de prueba%")
+        assert desk.sla_catalog.snapshot(db,inline)["classification_close"]=="official-sla-16"
+        assert close_inline("Cerrada")["estatus"]=="Cerrada"
+        quick(inline_url,"estatus","Nueva",who="admin")
+        assert not db.one("SELECT issue FROM resolutions WHERE issue=?",inline)
+        assert desk.sla_catalog.snapshot(db,inline)["resolved_at"] is None
+        db.run("UPDATE users SET email='' WHERE id=?",agent)
+        db.conn.commit()
+        print("Estatus en bandeja: admin exclusivo, CSRF, concurrencia, respuesta obligatoria, cierre, reapertura, correo y SLA verificados.",flush=True)
+
         # Department restrictions cap individual grants; cross-area access is explicit,
         # directional and never adds project membership.
         pharmacy=db.one("SELECT id FROM iam_departments WHERE name='Redes Farmacia'")["id"]

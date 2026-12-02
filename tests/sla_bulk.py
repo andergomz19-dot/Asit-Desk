@@ -56,7 +56,7 @@ def main():
         version=select["version"]
         priority=json.loads(call(url,"POST",dict(campo="prioridad",valor="Alta",version=version)))
         assert priority["sla"]["area_assigned_at"]==start and priority["sla"]["sla_due_at"]==start+3*86400
-        call(url,"POST",dict(campo="estatus",valor="Resuelta",version=priority["version"]),status=403)
+        call(url,"POST",dict(campo="estatus",valor="Resuelta",version=priority["version"]),status=400)
         from urllib.parse import urlencode
         def close_detail(data,status=303):
             body=urlencode(dict(data,csrf="token")).encode()
