@@ -64,7 +64,7 @@ def clean_body(body):
         # recognizable forwarded header block, not at an isolated field.
         if re.match(r"^\s*(de|from|enviado|sent)\s*:",line,re.I):
             following=source[index+1:index+6]
-            if sum(bool(re.match(r"^\s*(de|from|enviado|sent|para|to|asunto|subject|fecha|date)\s*:",s,re.I)) for s in following)>=2:
+            if re.match(r"^\s*(de|from)\s*:\s*[^\n]*@[^\s]+",line,re.I) or sum(bool(re.match(r"^\s*(de|from|enviado|sent|para|to|asunto|subject|fecha|date)\s*:",s,re.I)) for s in following)>=2:
                 break
         if normalized in ("saludos","saludos cordiales","atentamente","best regards","regards"):
             break
