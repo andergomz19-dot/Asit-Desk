@@ -18,3 +18,5 @@ jobs:
       - run: python -m unittest -v test_department_mailboxes
       - name: Evaluación de precisión con los 10 correos sintéticos reales
         run: python tests/qa_rf_benchmark.py
+      - name: Gestión masiva y correo de notificaciones
+        run: python tests/bulk_incidents_notifications.py
