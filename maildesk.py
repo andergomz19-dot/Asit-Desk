@@ -99,6 +99,7 @@ def mail_words(text):
 def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_ai=True):
     import smart_triage
     import ai_triage
+    import lexical_triage
     def note(reason,**extra):
         if diagnostic is not None:
             diagnostic.update({"version":smart_triage.VERSION,"reason":reason,"ai_enabled":ai_triage.enabled(),**extra})
@@ -135,6 +136,10 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
                 agreed.append((None,None))
                 continue
             area=choice["area"] if choice else smart_triage.decide_department(subject,body,records,active,candidate_project,why)[0]
+            if not choice and why in ("sin coincidencia suficiente","contexto insuficiente para confirmar"):
+                suggested,lexical=lexical_triage.suggest(subject,body,records,active,candidate_project,evidence)
+                area=area or suggested
+                choice=lexical
             agreed.append((area,choice))
         areas={a for a,_ in agreed}
         area=next(iter(areas)) if len(areas)==1 and None not in areas else None
@@ -153,12 +158,22 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
         note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
     ai_used=False
+    lexical_used=False
     ai_status=""
     if winner is None:
         area,reason=smart_triage.decide_department(subject,body,records,active,project,reason)
+        # Local library runs before the external API; it cannot override rule conflicts.
+        if reason in ("sin coincidencia suficiente","contexto insuficiente para confirmar","área inequívoca; clasificación específica pendiente") and not error and len(signals)<=1:
+            suggested,lexical=lexical_triage.suggest(subject,body,records,active,project,signals)
+            if lexical and reason!="varias clasificaciones posibles":
+                winner=lexical
+                lexical_used=True
+            elif suggested and not area:
+                area=suggested
+                reason="área sugerida por RapidFuzz; clasificación específica pendiente"
         # Never ask AI to override a cancellation, explicit invalid destination
         # or disagreement between departments. Dedicated mailboxes stay scoped.
-        if "negada o cancelada" not in reason and not error and len(signals)<=1 and not forced_area and allow_ai and ai_triage.enabled():
+        if winner is None and "negada o cancelada" not in reason and not error and len(signals)<=1 and not forced_area and allow_ai and ai_triage.enabled():
             suggestion,ai_status=ai_triage.suggest(subject,body,records,active,project,signals)
             if suggestion:
                 area=suggestion["area"]
@@ -175,7 +190,7 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
     people=[u["id"] for u in candidates(db,project=project)
             if sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(area) and u["id"] in row["people"]]
     # AI cannot select users; semantic-only area evidence requires human assignment.
-    assignee=people[0] if len(people)==1 and (not ai_used or area in signals) else None
+    assignee=people[0] if len(people)==1 and (not (ai_used or lexical_used) or area in signals) else None
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION,ai_used=ai_used)
     return client,project,row,area,assignee
 
