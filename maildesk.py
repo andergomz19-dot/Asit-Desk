@@ -96,12 +96,13 @@ def ensure_chat_link(db,iid,address):
 def mail_words(text):
     return " "+" ".join(re.findall(r"[a-z0-9]+",unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()))+" "
 
-def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
+def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_ai=True):
     import smart_triage
     import ai_triage
+    import lexical_triage
     def note(reason,**extra):
         if diagnostic is not None:
-            diagnostic.update({"version":smart_triage.VERSION,"reason":reason,**extra})
+            diagnostic.update({"version":smart_triage.VERSION,"reason":reason,"ai_enabled":ai_triage.enabled(),**extra})
     # Client identification uses only the current subject and unquoted body.
     clients=smart_triage.clients_in(subject[:200])|smart_triage.clients_in(smart_triage.clean_body(body))
     if len(clients)>1:
@@ -109,16 +110,14 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
         return None,intake,None,None,None
     client=next(iter(clients),None)
     project=intake
+    matching_projects=[]
     if client in CLIENTS:
-        candidates=[p["id"] for p in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
+        matching_projects=[p["id"] for p in db.rows("""SELECT p.id,p.name,pc.client FROM projects p
             LEFT JOIN project_clients pc ON pc.project=p.id
             WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id)
             AND NOT EXISTS(SELECT 1 FROM intake_projects q WHERE q.project=p.id)""")
             if (p["client"] or project_client(p["name"]))==client]
-        if len(candidates)>1:
-            note("varios proyectos activos para el cliente")
-            return client,intake,None,None,None
-        if len(candidates)==1:project=candidates[0]
+        if len(matching_projects)==1:project=matching_projects[0]
     from routing_policy import active_departments, candidates
     active=active_departments(db)
     records=sla_catalog.all_records(db)
@@ -126,18 +125,56 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
         key=sla_catalog.normalized_area(forced_area)
         active={k:v for k,v in active.items() if k==key}
         records=[r for r in records if any(sla_catalog.normalized_area(a)==key for a in r["areas"])]
+    # Project ambiguity must not erase an independently confirmed department.
+    # Keep the ticket in intake, never select a project or assign a person.
+    if len(matching_projects)>1:
+        agreed=[]
+        for candidate_project in matching_projects:
+            choice,why=smart_triage.decide(subject,body,records,active,candidate_project,intake)
+            evidence,problem=smart_triage.area_evidence(subject,body,records,active,candidate_project)
+            if problem or len(evidence)>1 or "negada o cancelada" in why or (choice and evidence and choice["area"] not in evidence):
+                agreed.append((None,None))
+                continue
+            area=choice["area"] if choice else smart_triage.decide_department(subject,body,records,active,candidate_project,why)[0]
+            if not choice and why in ("sin coincidencia suficiente","contexto insuficiente para confirmar"):
+                suggested,lexical=lexical_triage.suggest(subject,body,records,active,candidate_project,evidence)
+                area=area or suggested
+                choice=lexical
+            agreed.append((area,choice))
+        areas={a for a,_ in agreed}
+        area=next(iter(areas)) if len(areas)==1 and None not in areas else None
+        reason="varios proyectos activos para el cliente ("+str(len(matching_projects))+"); proyecto pendiente de revisión"
+        # Only a global classification identical for every candidate is portable.
+        choices=[w for _,w in agreed]
+        if area and all(w and w["row"]["project"] is None for w in choices) and len({w["row"]["code"] for w in choices})==1:
+            choice=choices[0]
+            note(reason,method=choice["method"],origin=choice["origin"],score=choice["score"],eligible=0,project_pending=True)
+            return client,intake,choice["row"],area,None
+        note(reason+("; área confirmada por todos los proyectos" if area else "; área no inequívoca"),project_pending=True)
+        return client,intake,None,area,None
     winner,reason=smart_triage.decide(subject,body,records,active,project,intake)
     signals,error=smart_triage.area_evidence(subject,body,records,active,project)
     if not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals)):
         note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
     ai_used=False
+    lexical_used=False
     ai_status=""
     if winner is None:
+        local_reason=reason
         area,reason=smart_triage.decide_department(subject,body,records,active,project,reason)
+        # Local library runs before the external API; it cannot override rule conflicts.
+        if local_reason in ("sin coincidencia suficiente","contexto insuficiente para confirmar") and not error and len(signals)<=1:
+            suggested,lexical=lexical_triage.suggest(subject,body,records,active,project,signals)
+            if lexical:
+                winner=lexical
+                lexical_used=True
+            elif suggested and not area:
+                area=suggested
+                reason="área sugerida por RapidFuzz; clasificación específica pendiente"
         # Never ask AI to override a cancellation, explicit invalid destination
         # or disagreement between departments. Dedicated mailboxes stay scoped.
-        if "negada o cancelada" not in reason and not error and len(signals)<=1 and not forced_area and ai_triage.enabled():
+        if winner is None and "negada o cancelada" not in reason and not error and len(signals)<=1 and not forced_area and allow_ai and ai_triage.enabled():
             suggestion,ai_status=ai_triage.suggest(subject,body,records,active,project,signals)
             if suggestion:
                 area=suggestion["area"]
@@ -147,14 +184,14 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
                 else:
                     reason="área sugerida por IA; clasificación específica pendiente"
         if winner is None:
-            note(reason+(" | "+ai_status if ai_status else ""),version=smart_triage.VERSION)
+            note(reason+(" | "+ai_status if ai_status else " | IA desactivada" if not ai_triage.enabled() else ""),version=smart_triage.VERSION)
             return (client,project,None,area,None) if area else (client,intake,None,None,None)
     row,area=winner["row"],winner["area"]
     # Only a unique, active catalog-authorized person in the project's area.
     people=[u["id"] for u in candidates(db,project=project)
             if sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(area) and u["id"] in row["people"]]
     # AI cannot select users; semantic-only area evidence requires human assignment.
-    assignee=people[0] if len(people)==1 and (not ai_used or area in signals) else None
+    assignee=people[0] if len(people)==1 and (not (ai_used or lexical_used) or area in signals) else None
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION,ai_used=ai_used)
     return client,project,row,area,assignee
 
@@ -227,7 +264,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if classification:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
-            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+(" | Motor: IA semántica; sin puntuación calibrada | " if diagnostic.get("ai_used") else " | Puntuación de regla: "+str(diagnostic["score"])+"/100 | ")+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados; revisión si corresponde."),now)
+            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+(" | Motor: IA semántica; sin puntuación calibrada | " if diagnostic.get("ai_used") else " | Puntuación de regla: "+str(diagnostic["score"])+"/100 | ")+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados; revisión si corresponde.")+(" | "+diagnostic["reason"] if diagnostic.get("project_pending") else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         else:
             if area:
