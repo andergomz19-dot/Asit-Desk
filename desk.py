@@ -1035,7 +1035,9 @@ def portal(db, env, append_header):
         item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
         if not item or not routing_policy.can_view_issue(db,uid,admin,item["id"]):
             raise Notice("Incidencia no disponible.",404)
-        required={"area":"classify","kind":"classify","responsable":"assign","prioridad":"priority"}.get(form.get("campo"))
+        if form.get("campo")=="estatus" and not admin:
+            raise Notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
+        required={"area":"classify","kind":"classify","responsable":"assign","prioridad":"priority","estatus":"state"}.get(form.get("campo"))
         if required:access_policy.require(permissions,required,Notice)
         env["desk.action"]="Canalización rápida"
         return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,active_priorities,uid,now,Notice)
