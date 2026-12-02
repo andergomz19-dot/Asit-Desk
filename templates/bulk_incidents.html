@@ -3,16 +3,16 @@
 <div class="heading"><div><p class="eyebrow">Administración</p><h1>Gestión masiva de incidencias</h1></div><a href="/incidencias">Volver a incidencias</a></div>
 {% if results is not none %}<section class="card"><h2>Resultado de la operación</h2><p>{{ results|selectattr('ok')|list|length }} de {{results|length}} actualizadas.</p><table><thead><tr><th>Folio</th><th>Resultado</th></tr></thead><tbody>{% for r in results %}<tr><td>{{r.folio}}</td><td>{{r.message}}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
 <section class="card"><h2>Operación sobre incidencias seleccionadas</h2>
-<p>Introduce hasta 100 folios abiertos de la lista. La asignación aleatoria conserva los responsables existentes y respeta área, proyecto y permisos. La resolución requiere atención comprobada y una respuesta documentada. Si faltan datos de clasificación, cliente, departamento, responsable o tipo de solución, se registra la documentación pendiente sin impedir resolver.</p>
+<p>Introduce hasta 100 folios abiertos de la lista. La asignación aleatoria conserva los responsables existentes y respeta área, proyecto y permisos. La resolución masiva no exige completar los campos de clasificación, responsable, cliente, departamento, tipo de solución ni respuesta. Los campos faltantes quedan registrados en el historial. Confirma únicamente cuando las incidencias seleccionadas hayan sido atendidas.</p>
 <form method="post" action="/incidencias/gestion-masiva">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <label>Folios (separados por espacio o coma)<textarea name="selection" required maxlength="2400" rows="4"></textarea></label>
 <label>Operación<select name="operation"><option value="assign">Asignar aleatoriamente los pendientes de responsable</option><option value="resolve">Resolver las incidencias atendidas</option></select></label>
 <fieldset><legend>Solo para resolver</legend>
 <label>Tipo de solución (opcional)<select name="closure_solution"><option value="">Sin especificar</option>{% for s in solutions %}<option value="{{s.code}}">{{s.name}}</option>{% endfor %}</select></label>
-<label>Solución documentada que aplica a cada folio<textarea name="body" maxlength="4000" rows="4"></textarea></label>
-<label><input type="checkbox" name="verified" value="yes"> Confirmo que cada incidencia fue atendida y esta solución corresponde a todas.</label></fieldset>
-<label><input type="checkbox" name="confirm" value="yes" required> Confirmo aplicar la operación a los folios indicados.</label>
+<label>Respuesta de atención (opcional)<textarea name="body" maxlength="4000" rows="4"></textarea></label>
+</fieldset>
+<label><input type="checkbox" name="confirm" value="yes" required> Confirmo aplicar la operación a los folios indicados; si elegí resolver, confirmo que fueron atendidos.</label>
 <button class="primary" type="submit">Aplicar gestión masiva</button></form></section>
 <section class="card"><h2>Incidencias abiertas</h2><p>{{issues|length}} mostradas (hasta 100). Consulta la bandeja para otros folios.</p>
 <div class="table-wrap"><table><thead><tr><th>Folio</th><th>Asunto</th><th>Departamento</th><th>Responsable</th><th>Estado</th></tr></thead><tbody>{% for i in issues %}<tr><td><a href="/incidencias/{{i.id}}">{{i.folio or i.id}}</a></td><td>{{i.title}}</td><td>{{i.area or 'Sin área'}}</td><td>{{i.assigned or 'Sin asignar'}}</td><td>{{i.state}}</td></tr>{% else %}<tr><td colspan="5">No hay incidencias abiertas.</td></tr>{% endfor %}</tbody></table></div></section>
