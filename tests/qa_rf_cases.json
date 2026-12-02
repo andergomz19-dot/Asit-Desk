@@ -108,5 +108,60 @@
       "area": null,
       "kind": null
     }
+  },
+  {
+    "case": "RF-11",
+    "folio": null,
+    "subject": "[PRUEBA QA-V4-11] NAFIN | Presentación comercial distinta a la registrada",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: NAFIN\nNombre del solicitante: Usuario sintético QA 11\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-11@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V4-20261202-11\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEn el mostrador se revisó una receta cuya presentación y principio activo coinciden con lo solicitado. El producto está disponible físicamente, pero el código de barras del empaque nuevo es distinto al registrado para la presentación anterior. El encargado confirma que no existe problema de inventario y que la autorización se encuentra vigente. Se necesita validar la correspondencia de ambos identificadores comerciales antes de continuar con el surtimiento.\n\nSolicitud del cliente:\nValidar el cambio de EAN asociado a la presentación autorizada.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "nafin",
+      "area": "Redes Farmacia",
+      "kind": "Cambio de EAN"
+    }
+  },
+  {
+    "case": "RF-12",
+    "folio": null,
+    "subject": "[PRUEBA QA-V4-12] PEMEX | Folio autorizado pendiente de utilización en sucursal",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 12\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-12@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V4-20261202-12\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nLa primera sucursal registró una operación de surtimiento que no llegó a concretarse. El producto está disponible en otra sucursal, pero el folio de la receta quedó reservado por la operación anterior. El encargado confirma que no se entregó ningún producto y que el folio continúa retenido. No se solicita una nueva autorización ni sustituir el medicamento.\n\nSolicitud del cliente:\nGestionar la liberación del NUR retenido por la operación anterior para permitir el surtimiento.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Redes Farmacia",
+      "kind": "Liberación de NUR"
+    }
+  },
+  {
+    "case": "RF-13",
+    "folio": null,
+    "subject": "[PRUEBA QA-V4-13] CNBV | Actualización de datos de atención de especialista externo",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 13\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-13@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V4-20261202-13\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nUn médico independiente que presta servicios por cuenta propia informó un cambio de domicilio de su consultorio y nuevos horarios de consulta. Los pacientes siguen recibiendo la dirección anterior en el directorio de prestadores. El convenio individual permanece vigente y el profesional conserva la misma especialidad. Su consultorio se encuentra dentro de un edificio con otros prestadores, sin que estos intervengan en la gestión.\n\nSolicitud del cliente:\nActualizar los datos del médico y su ubicación en el directorio de prestadores individuales.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": "Redes Personas Físicas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-14",
+    "folio": null,
+    "subject": "[PRUEBA QA-V4-14] BANCOMEXT | Validación de movimientos del periodo anterior",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANCOMEXT\nNombre del solicitante: Usuario sintético QA 14\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-14@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V4-20261202-14\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl administrador de una clínica constituida como persona moral solicita conciliar los servicios prestados durante el último periodo. Las tarifas coinciden con el catálogo vigente, pero existen movimientos cuyo registro no aparece reflejado en el estado de cuenta recibido por la institución. La aclaración se refiere a los movimientos administrativos del prestador institucional, no a los precios unitarios ni al surtimiento de recetas.\n\nSolicitud del cliente:\nValidar el estado de cuenta del prestador institucional y aclarar los movimientos faltantes.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "bancomext",
+      "area": "Redes Personas Morales",
+      "kind": "Validación de estado de cuenta"
+    }
+  },
+  {
+    "case": "RF-15",
+    "folio": null,
+    "subject": "[PRUEBA QA-V4-15] BANRURAL | Incorporación de establecimiento a directorio institucional",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANRURAL\nNombre del solicitante: Usuario sintético QA 15\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-15@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V4-20261202-15\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nUna unidad hospitalaria con convenio vigente abrió un nuevo establecimiento de atención ambulatoria bajo la misma razón social. El responsable administrativo requiere que el nuevo domicilio y los horarios aparezcan en el directorio web de prestadores institucionales. El convenio pertenece a la institución, no a los médicos que atienden dentro de sus instalaciones. Los precios y condiciones contractuales permanecen sin cambios.\n\nSolicitud del cliente:\nGestionar los cambios de directorio web correspondientes al establecimiento institucional.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "banrural",
+      "area": "Redes Personas Morales",
+      "kind": "Cambios de directorio web"
+    }
   }
 ]
