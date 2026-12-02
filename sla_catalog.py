@@ -83,7 +83,7 @@ def snapshot(db,iid):
     r=db.one("SELECT * FROM issue_sla WHERE issue=?",iid)
     return dict(r) if r else {}
 
-def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
+def update(db,issue,area,kind,state,actor,now,notice,close_code="",allow_incomplete=False):
     old=snapshot(db,issue["id"])
     old_state=issue["state"]
     changed_area=area!=issue["area"]
@@ -95,7 +95,11 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
     if changed_kind and kind and not selected:
         raise notice("La clasificación debe pertenecer al área y cliente de la incidencia.")
     closure=next((r for r in rows if r["code"]==close_code),None)
-    if terminal and state!=old_state and not closure:
+    if allow_incomplete:
+        owner=db.one("SELECT role FROM users WHERE id=? AND active=1",actor)
+        if not owner or owner["role"]!="Administrador" or state!="Resuelta" or old_state in TERMINAL:
+            raise notice("Excepción reservada a resolución masiva administrativa.",403)
+    if terminal and state!=old_state and not closure and not allow_incomplete:
         raise notice("Selecciona una clasificación de cierre activa del área actual.")
     if old_state in TERMINAL and terminal and (changed_area or changed_kind):
         raise notice("Reabre la incidencia antes de cambiar su área o clasificación.")
@@ -137,7 +141,7 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code=""):
         resolved=resolved or now
     record=dict(issue=issue["id"],area=area,kind=kind,area_assigned_at=start,
         sla_due_at=due,sla_completed_at=end,yellow_percent=percent,
-        classification_close=None if reopening else close_code or old.get("classification_close"),resolved_at=resolved)
+        classification_close=None if reopening else (close_code or None) if allow_incomplete else close_code or old.get("classification_close"),resolved_at=resolved)
     db.run("""INSERT INTO issue_sla(issue,area,kind,area_assigned_at,sla_due_at,sla_completed_at,yellow_percent,classification_close,resolved_at)
         VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(issue) DO UPDATE SET area=excluded.area,kind=excluded.kind,
         area_assigned_at=excluded.area_assigned_at,sla_due_at=excluded.sla_due_at,sla_completed_at=excluded.sla_completed_at,
