@@ -141,7 +141,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"3.1")
+        self.assertEqual(info["version"],"3.2")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
@@ -235,6 +235,51 @@ class SmartMailTriage(unittest.TestCase):
         self.assertEqual(result[2:5],(None,None,None))
     def test_stockout_does_not_escape_department_mailbox(self):
         result,_=self.classify("Reporte",CAT_STOCKOUT_REPORT,forced_area="Sistemas")
+        self.assertEqual(result[2:5],(None,None,None))
+
+
+    def test_reported_production_subjects(self):
+        cases=[
+            ("CNBV | Error al consultar autorización en portal | NUR 0000000000","cnbv","Sistemas",None,None),
+            ("PEMEX | Receta sin surtir por falta de existencias | NUR 0000000000","pemex","Redes Farmacia","farm","Alta"),
+            ("PEMEX | Hospital rechaza carta de autorización | NUR 0000000000","pemex","Redes Personas Morales",None,"Alta"),
+            ("CNBV | Dificultad para agendar consulta con especialista | NUR 0000000000","cnbv","Redes Personas Físicas",None,None),
+            ("CNBV | Incidencia de atención médica | Prestador no reconoce convenio","cnbv",None,None,None),
+        ]
+        for subject,client,area,kind,priority in cases:
+            with self.subTest(subject=subject):
+                result,_=self.classify(subject,"Reporte de primer contacto")
+                self.assertEqual(result[0],client)
+                self.assertEqual(result[3],area)
+                self.assertEqual(result[2]["code"] if result[2] else None,kind)
+                self.assertIsNone(result[4])
+                self.assertEqual(smart_triage.priority_hint(subject,"",area),priority)
+    def test_provider_type_from_body(self):
+        subject="CNBV | Prestador no reconoce convenio"
+        for body,area in (("Médico independiente sin convenio activo","Redes Personas Físicas"),
+                          ("Hospital no reconoce el convenio","Redes Personas Morales")):
+            with self.subTest(body=body):
+                result,_=self.classify(subject,body)
+                self.assertEqual(result[3],area)
+    def test_domain_conflict_and_inactive_department(self):
+        result,_=self.classify("Hospital rechaza carta de autorización","El portal no funciona")
+        self.assertEqual(result[2:5],(None,None,None))
+        self.active.pop("redes personas morales")
+        result,_=self.classify("Hospital rechaza carta de autorización","Reporte CAT")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_domain_mentions_without_problem(self):
+        for body in ("Consultar autorización en portal","Hospital acepta carta de autorización",
+                     "Médico independiente con convenio activo","El cliente solicita información de hospitales"):
+            with self.subTest(body=body):
+                result,_=self.classify("Consulta",body)
+                self.assertEqual(result[2:5],(None,None,None))
+    def test_domain_cancelled_and_quoted(self):
+        result,_=self.classify("Hospital rechaza carta de autorización","Solicitud cancelada")
+        self.assertEqual(result[2:5],(None,None,None))
+        result,_=self.classify("Consulta","Validar datos\nDe: antiguo@example.test\nError al consultar autorización en portal")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_domain_forced_mailbox_remains_isolated(self):
+        result,_=self.classify("Hospital rechaza carta de autorización","Reporte CAT",forced_area="Sistemas")
         self.assertEqual(result[2:5],(None,None,None))
 
 if __name__=="__main__":
