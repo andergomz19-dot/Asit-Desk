@@ -229,8 +229,16 @@ def main():
         assert ticket["project"]==db.one("SELECT project FROM intake_projects WHERE channel=?","mail")["project"]
         assert ticket["assignee"] is None
         assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"%proyecto pendiente de revisión%")
+        db.conn.commit()
+        before=dict(db.one("SELECT project,state,assignee,updated FROM issues WHERE id=?",ticket["id"]))
+        before_events=db.one("SELECT COUNT(*) AS n FROM events WHERE issue=?",ticket["id"])["n"]
+        page,_=call("/incidencias/"+str(ticket["id"]),cookie="admin")
+        assert b'id="triage-diagnostic"' in page and "proyecto pendiente".encode() in page
+        assert dict(db.one("SELECT project,state,assignee,updated FROM issues WHERE id=?",ticket["id"]))==before
+        assert db.one("SELECT COUNT(*) AS n FROM events WHERE issue=?",ticket["id"])["n"]==before_events
+        call("/incidencias/"+str(ticket["id"]),cookie="learner",expected=404)
         db.run("INSERT INTO archived_projects(project) VALUES(?)",duplicate)
-        print("Clasificador contextual: 33 casos de recepción aprobados.",flush=True)
+        print("Clasificador contextual: 33 casos de recepción y diagnóstico admin aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
         db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
