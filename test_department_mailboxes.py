@@ -78,6 +78,44 @@ class Mailboxes(unittest.TestCase):
             refresh.assert_not_called()
 
 
+
+# Anonymized reproduction of a first-contact email, keeping its actual wording.
+CAT_STOCKOUT_REPORT = """Buen día, equipo de Mesa de Ayuda.
+
+Solicito su apoyo para atender la siguiente incidencia reportada a través de nuestro Centro de Atención a Clientes.
+
+**Cliente:** PEMEX
+**Nombre del solicitante:** Persona de prueba
+**Teléfono de contacto:** 55 0000 0000
+**Correo electrónico:** usuario@example.test
+**Fecha y hora de la llamada:** 01/12/2026 – 17:35 h
+**NUR o referencia:** 0000000000
+
+**Descripción de la incidencia:**
+
+El cliente reporta que acudió a la farmacia asignada para realizar el surtimiento de su receta médica. Sin embargo, el personal de farmacia le informó que no cuenta con disponibilidad del medicamento de prueba.
+
+El cliente indica que cuenta con una receta vigente y que es la segunda ocasión que acude a la sucursal sin obtener el medicamento.
+
+**Solicitud del cliente:**
+
+Validar la disponibilidad del medicamento, confirmar si existe otra farmacia dentro de la red que pueda realizar el surtimiento y proporcionar una alternativa de atención.
+
+**Agente CAT:** Agente de prueba
+
+**Observaciones adicionales:**
+- El cliente cuenta con receta médica vigente.
+- No se ha realizado el surtimiento del medicamento.
+- El cliente solicita seguimiento vía telefónica.
+- Se solicita atención prioritaria debido a la continuidad de su tratamiento.
+
+Quedo pendiente de sus comentarios para proporcionar seguimiento al cliente.
+
+Saludos.
+
+**Centro de Atención a Clientes (CAT)**"""
+
+
 class SmartMailTriage(unittest.TestCase):
     def setUp(self):
         self.active={"redes farmacia":"Redes Farmacia","redes personas morales":"Redes Personas Morales",
@@ -103,7 +141,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"3.0")
+        self.assertEqual(info["version"],"3.1")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
@@ -150,6 +188,54 @@ class SmartMailTriage(unittest.TestCase):
         result,_=self.classify("Bloqueo de pantalla","Incidencia")
         self.assertEqual(result[2]["code"],"custom")
         self.assertEqual(result[3],"Sistemas")
+
+
+    def test_cat_full_narrative_stockout(self):
+        result,info=self.classify("Reporte de incidencia",CAT_STOCKOUT_REPORT)
+        self.assertEqual(result[0],"pemex")
+        self.assertEqual(result[2]["code"],"farm")
+        self.assertEqual(result[3:5],("Redes Farmacia",None))
+        self.assertEqual(info["method"],"hecho contextual de desabasto")
+        self.assertEqual(info["origin"],"contenido")
+    def test_stockout_language_variants(self):
+        for body in ("No cuenta con disponibilidad del medicamento",
+                     "No cuentan con existencias de los medicamentos",
+                     "El medicamento solicitado no está disponible",
+                     "Acudió a la sucursal sin poder obtener el medicamento",
+                     "No había existencia del medicamento",
+                     "La farmacia informó que el medicamento estaba agotado"):
+            with self.subTest(body=body):
+                result,_=self.classify("Seguimiento",body)
+                self.assertEqual(result[2]["code"],"farm")
+                self.assertEqual(result[3],"Redes Farmacia")
+    def test_availability_request_without_stockout(self):
+        for body in ("Validar la disponibilidad del medicamento",
+                     "Confirmar si existe otra farmacia para realizar el surtimiento",
+                     "Cuenta con disponibilidad del medicamento y receta vigente",
+                     "No hay falta de medicamento",
+                     "El medicamento ya fue surtido"):
+            with self.subTest(body=body):
+                result,_=self.classify("Consulta",body)
+                self.assertEqual(result[2:5],(None,None,None))
+    def test_stockout_metadata_does_not_route(self):
+        result,_=self.classify("Consulta","**Nombre del solicitante:** No cuenta con disponibilidad del medicamento\n**NUR o referencia:** Falta de medicamento\n**Fecha y hora de la llamada:** Falta de medicamento\n**Descripción:** Solicita información")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_stockout_quoted_history_does_not_route(self):
+        result,_=self.classify("Seguimiento","Validar disponibilidad del medicamento\nDe: antiguo@example.test\nNo cuenta con disponibilidad del medicamento")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_stockout_and_system_failure_still_conflict(self):
+        result,_=self.classify("Reporte","No cuenta con disponibilidad del medicamento. También el sistema no responde.")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_stockout_without_active_classification_routes_area_only(self):
+        self.rows[0]["archived"]=1
+        result,_=self.classify("Reporte","No cuenta con disponibilidad del medicamento")
+        self.assertEqual(result[2:5],(None,"Redes Farmacia",None))
+    def test_stockout_with_cancelled_request(self):
+        result,_=self.classify("Reporte","No cuenta con disponibilidad del medicamento. Solicitud cancelada.")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_stockout_does_not_escape_department_mailbox(self):
+        result,_=self.classify("Reporte",CAT_STOCKOUT_REPORT,forced_area="Sistemas")
+        self.assertEqual(result[2:5],(None,None,None))
 
 if __name__=="__main__":
     unittest.main()
