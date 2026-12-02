@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "3.2"
+VERSION = "4.0"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -205,7 +205,7 @@ def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
     head,content=routing_text(subject,body)
     for words in (head,content):
-        if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud|ya (?:se )?(?:resolvio|soluciono)|solicitud cancelada)\b"," ".join(words)):
+        if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde(?! a (?:una |la )?solicitud de atencion real))|sin necesidad de|cancelar (?:la |el )?solicitud|ya (?:se )?(?:resolvio|soluciono)|solicitud cancelada)\b"," ".join(words)):
             return None,"solicitud negada o cancelada; requiere revisión"
     candidates=[]
     for row in records:
