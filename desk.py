@@ -1202,6 +1202,19 @@ def portal(db, env, append_header):
             return redirect(destination)
         history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
+        if admin:
+            import ai_triage
+            import smart_triage
+            ctx["triage_diagnostic"]={"version":smart_triage.VERSION,"ai_enabled":ai_triage.enabled(),"is_mail":False}
+            if db.one("SELECT issue FROM outlook_threads WHERE issue=?",iid):
+                details=ctx["triage_diagnostic"]
+                details["is_mail"]=True
+                details["recorded"]=next((e["body"] for e in history if e["private"] and e["body"].startswith(("Clasificación automática","Canalización automática"))),"No hay diagnóstico registrado para esta recepción.")
+                intake=db.one("SELECT project FROM intake_projects WHERE channel=?","mail")
+                if intake:
+                    explanation={}
+                    client,project,kind,area,assignee=maildesk.classify_mail(db,item["title"],item["impact"],intake["project"],explanation,allow_ai=False)
+                    details.update(reason=explanation.get("reason",""),area=area or "",classification=kind["name"] if kind else "",project_pending=explanation.get("project_pending",False))
         attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
         event_files=workflow.history_files(db,iid,manage)
         linked_ids={f["id"] for group in event_files.values() for f in group}
