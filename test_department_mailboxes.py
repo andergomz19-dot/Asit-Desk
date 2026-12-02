@@ -290,6 +290,9 @@ class SmartMailTriage(unittest.TestCase):
         result,_=self.classify("PEMEX | Receta sin surtir por falta de existencias","Datos ficticios; no corresponde a una solicitud de atención real. No contactar proveedores ni gestionar servicios reales.")
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3],"Redes Farmacia")
+    def test_real_cancellation_after_simulation_notice(self):
+        result,_=self.classify("PEMEX | Receta sin surtir por falta de existencias","Datos ficticios; no corresponde a una solicitud de atención real. Solicitud cancelada.")
+        self.assertEqual(result[2:5],(None,None,None))
     def test_ai_disabled_by_default(self):
         with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"0","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model") as provider:
             self.classify("Consulta","El portal presenta una falla extraña")
