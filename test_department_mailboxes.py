@@ -141,7 +141,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"3.2")
+        self.assertEqual(info["version"],"3.2.1")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
@@ -281,6 +281,47 @@ class SmartMailTriage(unittest.TestCase):
     def test_domain_forced_mailbox_remains_isolated(self):
         result,_=self.classify("Hospital rechaza carta de autorización","Reporte CAT",forced_area="Sistemas")
         self.assertEqual(result[2:5],(None,None,None))
+
+
+    def price_fixture(self):
+        self.active["redes lista de precio"]="Redes Lista de Precio"
+        self.rows.extend([
+            dict(code="legacy-load",name="Carga de lista de precios",areas=["Redes Personas Morales"],people=[7],archived=0,project=None,description=""),
+            dict(code="legacy-review",name="Análisis de lista de precios",areas=["Redes Personas Morales"],people=[7],archived=0,project=None,description="")])
+    def test_price_list_actual_qa_mail(self):
+        self.price_fixture()
+        subject="[QA-1201-B] CNBV | Carga de lista de precios"
+        body="Cliente: CNBV\nUn proveedor de servicios médicos reporta que actualizó su tabulador de servicios para el siguiente periodo. Solicita cargar la lista de precios de proveedor en el catálogo correspondiente para mantener actualizadas las tarifas pactadas.\nSolicitud: Revisar y cargar la lista de precios vigente del proveedor."
+        result,_=self.classify(subject,body,[dict(id=7,area="Redes Personas Morales")])
+        self.assertEqual(result[0],"cnbv")
+        self.assertEqual(result[2:5],(None,"Redes Lista de Precio",None))
+    def test_price_list_with_compatible_catalog(self):
+        self.price_fixture()
+        self.rows.append(dict(code="load",name="Carga de lista de precios",areas=["Redes Lista de Precio"],people=[9],archived=0,project=None,description=""))
+        result,_=self.classify("CNBV | Carga de lista de precios","Solicito cargar la lista de precios",[dict(id=7,area="Redes Personas Morales"),dict(id=9,area="Redes Lista de Precio")])
+        self.assertEqual(result[2]["code"],"load")
+        self.assertEqual(result[3:5],("Redes Lista de Precio",9))
+    def test_price_list_inactive_and_wrong_mailbox(self):
+        self.price_fixture()
+        result,_=self.classify("Carga de lista de precios","Reporte CAT",forced_area="Redes Personas Morales")
+        self.assertEqual(result[2:5],(None,None,None))
+        self.active.pop("redes lista de precio")
+        result,info=self.classify("Carga de lista de precios","Reporte CAT")
+        self.assertEqual(result[2:5],(None,None,None))
+        self.assertIn("ausente, inactivo o ambiguo",info["reason"])
+    def test_price_list_variants_and_cross_area(self):
+        self.price_fixture()
+        for subject in ("Actualizar listas de precios","Análisis de lista de precios","Importar lista de precio"):
+            result,_=self.classify(subject,"Reporte CAT")
+            self.assertEqual(result[3],"Redes Lista de Precio")
+        result,_=self.classify("Carga de lista de precios","Hospital rechaza carta de autorización")
+        self.assertEqual(result[2:5],(None,None,None))
+        result,_=self.classify("Carga de lista de precios","Solicitud cancelada")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_price_difference_without_list_preserves_catalog(self):
+        self.price_fixture()
+        result,_=self.classify("Diferencia de precios","El precio no coincide")
+        self.assertEqual(result[3],"Redes Personas Morales")
 
 if __name__=="__main__":
     unittest.main()

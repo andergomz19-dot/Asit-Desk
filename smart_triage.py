@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "3.2"
+VERSION = "3.2.1"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -201,12 +201,35 @@ def clients_in(text):
     words=tokens(text)
     return {key for key,variants in ALIASES.items() if any(phrase_match(words,tokens(v)) for v in variants)}
 
+# Price-list operations have their own department. Never repurpose a
+# legacy Personas Morales classification or grant its assignees access.
+PRICE_LIST_AREAS = frozenset(("redes lista de precio","redes lista de precios",
+    "redes listas de precio","redes listas de precios"))
+PRICE_LIST_ACTION = re.compile(
+    r"\b(?:carga|cargar|carguen|importacion|importar|alta|actualizacion|actualizar|analisis|analizar|revision|revisar|validacion|validar) (?:de |del )?(?:(?:la|las|una) )?(?:lista|listas) (?:de )?precios?\b")
+def price_list_intent(head,content):
+    return any(PRICE_LIST_ACTION.search(" ".join(w)) for w in (head,content))
+
+def price_list_area(active_areas):
+    matches={v for v in active_areas.values() if " ".join(tokens(v)) in PRICE_LIST_AREAS}
+    return next(iter(matches)) if len(matches)==1 else None
+
+def record_areas(row,active_areas,price_request):
+    areas={active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"]}-{None}
+    # Do not move catalogue entries or select a person from another area.
+    # A missing compatible classification is handled as department-only routing.
+    if price_request and re.search(r"\blistas? (?:de )?precios?\b"," ".join(tokens(row["name"]))):
+        target=price_list_area(active_areas)
+        return areas & ({target} if target else set())
+    return areas
+
 def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
     head,content=routing_text(subject,body)
     for words in (head,content):
         if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud|ya (?:se )?(?:resolvio|soluciono)|solicitud cancelada)\b"," ".join(words)):
             return None,"solicitud negada o cancelada; requiere revisión"
+    price_request=price_list_intent(head,content)
     candidates=[]
     for row in records:
         if row["archived"] or row["project"] not in (None,project):continue
@@ -215,7 +238,7 @@ def decide(subject,body,records,active_areas,project,intake):
         if not max(h,b):continue
         score,method,origin=(h,hm,"asunto") if h>=b else (b,bm,"contenido")
         # A subject that contains multiple requests is inherently ambiguous.
-        for area in dict.fromkeys(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"]):
+        for area in sorted(record_areas(row,active_areas,price_request)):
             if area:candidates.append(dict(row=row,area=area,score=score,method=method,origin=origin,head=h,body=b))
     if not candidates:return None,"sin coincidencia suficiente"
     # A client-specific copy of precisely the same catalog entry and area
@@ -253,7 +276,7 @@ AREA_SIGNALS = {
         "farmacia no acepta receta", "desabasto de medicamento", "problema en mostrador",
         "cambio de ean", "ean incorrecto", "liberar nur", "liberar el nur"),
     "redes personas morales": ("alta de proveedor persona moral", "contrato de persona moral",
-        "facturacion de persona moral", "lista de precios de proveedor", "diferencia de precios",
+        "facturacion de persona moral", "diferencia de precios",
         "precio no coincide", "validar estado de cuenta", "actualizar abc"),
     "redes personas fisicas": ("alta de medico", "alta del medico", "registro de medico",
         "actualizar datos del medico", "actualizar directorio de medicos", "tabulador medico",
@@ -277,11 +300,17 @@ def area_evidence(subject,body,records,active_areas,project):
     """Return strong area evidence, with conflicts visible to the caller."""
     head,content=routing_text(subject,body)
     signals=set()
+    price_request=price_list_intent(head,content)
+    if price_request:
+        target=price_list_area(active_areas)
+        if not target:
+            return set(),"departamento Redes Lista de Precio ausente, inactivo o ambiguo"
+        signals.add(target)
     for row in records:
         if row["archived"] or row["project"] not in (None,project):
             continue
         if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
-            signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
+            signals.update(record_areas(row,active_areas,price_request))
     active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
     active_by_words.update({" ".join(tokens(v)):v for v in active_areas.values()})
     for key in domain_facts(head)|domain_facts(content):

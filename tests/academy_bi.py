@@ -174,12 +174,12 @@ def main():
             if code:
                 assert classification["area"]=="Redes Farmacia"
                 assert desk.sla_catalog.snapshot(db,ticket["id"])["kind"]==code
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v3.2:%")
+                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v3.2.1:%")
             else:
                 assert record["state"]=="Nueva"
                 if area_only:
                     assert desk.sla_catalog.snapshot(db,ticket["id"])["area"]==area_only
-                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v3.2:%Clasificación automática pendiente de revisión:%")
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v3.2.1:%Clasificación automática pendiente de revisión:%")
                 else:
                     assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
         check_class("v2-typo","Liveracion de NUR BANCOMEX","Favor de apoyar.", "official-sla-4","bancomext",operator)
@@ -214,7 +214,12 @@ def main():
         check_class("v32-provider","CNBV | Prestador no reconoce convenio","Reporte CAT",None,"cnbv",priority="Media")
         check_class("v32-provider-physical","CNBV | Prestador no reconoce convenio","Médico independiente sin convenio activo",None,"cnbv",area_only="Redes Personas Físicas",priority="Media")
         check_class("v32-provider-moral","PEMEX | Prestador no reconoce convenio","Hospital no reconoce el convenio",None,"pemex",area_only="Redes Personas Morales",priority="Media")
-        print("Clasificador contextual: 25 casos de recepción aprobados.",flush=True)
+        price_dep=desk.sla_catalog.department(db,"Redes Lista de Precio")
+        check_class("v321-price-list","[QA-1201-B] CNBV | Carga de lista de precios","Solicita cargar la lista de precios de proveedor en el catálogo correspondiente.",None,"cnbv",area_only="Redes Lista de Precio",priority="Media")
+        db.run("UPDATE iam_departments SET active=0 WHERE id=?",price_dep)
+        check_class("v321-price-inactive","CNBV | Carga de lista de precios","Solicita cargar la lista de precios.",None,"cnbv",priority="Media")
+        db.run("UPDATE iam_departments SET active=1 WHERE id=?",price_dep)
+        print("Clasificador contextual: 27 casos de recepción aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
         db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
