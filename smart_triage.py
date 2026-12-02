@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "2.0"
+VERSION = "3.0"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -23,6 +23,26 @@ SYNONYMS = {
     "cambios de directorio web": ("actualizar directorio web", "modificar directorio web"),
     "formateo de usuarios y contrasenas": ("restablecer contrasena", "resetear contrasena", "recuperar contrasena"),
 }
+# Common first-contact formulations; exact phrases rather than isolated words.
+SYNONYMS.update({
+    "monto 0": ("monto cero", "importe en cero", "importe cero", "monto en ceros"),
+    "transcripciones": ("transcribir receta", "transcripcion de receta", "capturar receta manuscrita"),
+    "incidencia en mostrador": ("problema en mostrador", "no atienden en mostrador"),
+    "falta de red proveedor": ("sin red de proveedores", "no hay proveedor de farmacia"),
+    "error alta medico redes": ("error al dar de alta al medico", "no puedo dar de alta al medico"),
+    "reactivacion nur": ("reactivar nur", "nur inactivo"),
+    "bloqueo nur": ("bloquear nur", "solicita bloqueo de nur"),
+    "nur ajuste": ("ajustar nur", "corregir nur"),
+    "callmed error": ("error en callmed", "callmed no funciona", "callmed no carga"),
+    "usuarios callmed": ("crear usuario callmed", "alta usuario callmed"),
+    "solicitudes e incidencias relacionadas con la validacion de surtido de medicamentos": ("validar surtido de medicamentos", "validacion de surtido medico"),
+    "solicitudes e incidencias de entrega de medicamentos reportadas por el cliente": ("entrega de medicamentos pendiente", "no han entregado los medicamentos", "retraso en entrega de medicamentos"),
+})
+SYNONYMS["falta de medicamento"] += ("no cuentan con el medicamento", "no tienen medicina", "medicamento no disponible", "no hay existencia del medicamento")
+SYNONYMS["negativa de servicio"] += ("no le quisieron dar servicio", "se negaron a atender", "no quisieron atender")
+SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar")
+SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "precio distinto al autorizado")
+SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no recuerda su contrasena")
 STOP = frozenset("de del la las el los un una unos unas a al en por para y o con se que su sus".split())
 GENERIC = frozenset(("otros","otras","otro","otra","general","solicitud","incidencia","soporte","ayuda","consulta"))
 # Short identifiers must be exact. Never confuse NUR/EAN/ABC or numeric identifiers.
@@ -33,12 +53,19 @@ def tokens(text):
 def clean_body(body):
     """Ignore quoted threads, signatures and link noise, not the current request."""
     lines=[]
-    for line in body[:4000].splitlines():
+    source=body[:4000].splitlines()
+    for index,line in enumerate(source):
         normalized=" ".join(tokens(line))
         if line.lstrip().startswith(">"):
             continue
-        if re.match(r"^(de |from |enviado |sent |original message|mensaje original|on .+ wrote)", normalized) and (":" in line or "mensaje original" in normalized or "original message" in normalized or normalized.endswith("wrote")):
+        if re.match(r"^(original message|mensaje original|on .+ wrote|el .+ escribio)", normalized):
             break
+        # A standalone "De:" can be a field in CAT intake. Stop only at a
+        # recognizable forwarded header block, not at an isolated field.
+        if re.match(r"^\s*(de|from|enviado|sent)\s*:",line,re.I):
+            following=source[index+1:index+6]
+            if sum(bool(re.match(r"^\s*(de|from|enviado|sent|para|to|asunto|subject|fecha|date)\s*:",s,re.I)) for s in following)>=2:
+                break
         if normalized in ("saludos","saludos cordiales","atentamente","best regards","regards"):
             break
         lines.append(re.sub(r"https?://\S+", " ", line))
@@ -107,7 +134,7 @@ def clients_in(text):
 
 def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
-    head=tokens(subject[:200]);content=tokens(clean_body(body))
+    head,content=routing_text(subject,body)
     for words in (head,content):
         if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud)\b"," ".join(words)):
             return None,"solicitud negada o cancelada; requiere revisión"
@@ -133,11 +160,83 @@ def decide(subject,body,records,active_areas,project,intake):
         scoped=[c for c in group if c["row"]["project"] is not None and c["row"]["project"]==project and project!=intake]
         unique.extend(scoped or group)
     unique.sort(key=lambda c:(c["score"],c["head"],c["body"]),reverse=True)
-    if len(unique)>1:
-        return None,"varias clasificaciones posibles"
     winner=unique[0]
+    if len(unique)>1:
+        # Only discard weak, context-only competitors when the leading
+        # category has strong independent corroboration in both sources.
+        if not (winner["head"]>=90 and winner["body"]>=90
+                and all(c["score"]<90 for c in unique[1:])):
+            return None,"varias clasificaciones posibles"
     if winner["score"]<90:
         # Context-only matches require corroboration in both subject and body.
         if not (winner["head"]>=86 and winner["body"]>=86):
             return None,"contexto insuficiente para confirmar"
+    if winner["head"]>=90 and winner["body"]>=90:
+        winner.update(origin="asunto y contenido",method=winner["method"]+" corroborada")
     return winner,""
+
+# Department-only routing is deliberately separate from catalog classification.
+# These rules are used only for existing active departments and never select a person.
+AREA_SIGNALS = {
+    "redes farmacia": ("no hay medicamento", "no tienen el medicamento", "no tienen medicina",
+        "medicamento agotado", "no cuentan con el medicamento", "medicamento sin existencia",
+        "medicamento no disponible", "farmacia no surte", "no surtieron la receta",
+        "farmacia no acepta receta", "desabasto de medicamento", "problema en mostrador",
+        "cambio de ean", "ean incorrecto", "liberar nur", "liberar el nur"),
+    "redes personas morales": ("alta de proveedor persona moral", "contrato de persona moral",
+        "facturacion de persona moral", "lista de precios de proveedor", "diferencia de precios",
+        "precio no coincide", "validar estado de cuenta", "actualizar abc"),
+    "redes personas fisicas": ("alta de medico", "alta del medico", "registro de medico",
+        "actualizar datos del medico", "actualizar directorio de medicos", "tabulador medico",
+        "consultorio no aparece en directorio"),
+    "sistemas": ("error de acceso a callmed", "no puedo iniciar sesion en callmed",
+        "no puede iniciar sesion en callmed", "callmed no funciona", "callmed no carga",
+        "error de servidor", "sistema no responde", "pantalla en blanco del sistema",
+        "error de conexion a la plataforma", "no abre la plataforma"),
+}
+
+def routing_text(subject,body):
+    # Ignore administrative fields that are not the actual incident.
+    lines=[]
+    for line in clean_body(body).splitlines():
+        if re.match(r"^\s*(?:nombre(?: del (?:cliente|agente|paciente|solicitante))?|telefono|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|fecha(?: de llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
+            continue
+        lines.append(line)
+    return tokens(subject[:200]),tokens("\n".join(lines))
+
+def area_evidence(subject,body,records,active_areas,project):
+    """Return strong area evidence, with conflicts visible to the caller."""
+    head,content=routing_text(subject,body)
+    signals=set()
+    for row in records:
+        if row["archived"] or row["project"] not in (None,project):
+            continue
+        if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
+            signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
+    active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
+    for key,phrases in AREA_SIGNALS.items():
+        area=active_by_words.get(key)
+        if area and any(phrase_match(words,tokens(phrase)) for words in (head,content) for phrase in phrases):
+            signals.add(area)
+    # Only an explicit destination field, not a generic mention of CAT or a sender's department.
+    for line in clean_body(body).splitlines():
+        match=re.match(r"^\s*(?:[aá]rea destino|[aá]rea responsable|departamento destino)\s*:\s*(.+?)\s*$",line,re.I)
+        if match:
+            area=active_by_words.get(" ".join(tokens(match[1])))
+            if area:
+                signals.add(area)
+            else:
+                return set(),"destino explícito no reconocido o inactivo"
+    return signals-{None},""
+
+def decide_department(subject,body,records,active_areas,project,reason=""):
+    if "negada o cancelada" in reason:
+        return None,reason
+    signals,error=area_evidence(subject,body,records,active_areas,project)
+    if error:
+        return None,error
+    if len(signals)>1:
+        return None,"varios departamentos posibles"
+    if len(signals)==1:
+        return next(iter(signals)),"área inequívoca; clasificación específica pendiente"
+    return None,reason or "sin evidencia departamental suficiente"
