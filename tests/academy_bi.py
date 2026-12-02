@@ -139,7 +139,7 @@ def main():
         # A real maildesk.receive call with an isolated database, not a live mailbox.
         def incoming(identifier,subject,body):
             desk.maildesk.receive(db,dict(id=identifier,conversationId=identifier,subject=subject,body=dict(content=body),**{"from":{"emailAddress":{"address":"prueba@example.test"}}}))
-            return db.one("SELECT id,assignee FROM issues WHERE title=?",subject)
+            return db.one("SELECT i.id,i.assignee FROM issues i JOIN outlook_threads t ON t.issue=i.id WHERE t.message=?",identifier)
         matched=incoming("acceptance-matched","PEMEX Cambio de EAN","Solicito un cambio de EAN para farmacia.")
         unknown_mail=incoming("acceptance-unknown","Solicitud sin referencia XYZ","Información insuficiente XYZ")
         assigned_class=db.one("SELECT kind,area FROM issue_class WHERE issue=?",matched["id"])
