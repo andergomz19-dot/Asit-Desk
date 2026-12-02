@@ -3,13 +3,13 @@
 <div class="heading"><div><p class="eyebrow">Administración</p><h1>Gestión masiva de incidencias</h1></div><a href="/incidencias">Volver a incidencias</a></div>
 {% if results is not none %}<section class="card"><h2>Resultado de la operación</h2><p>{{ results|selectattr('ok')|list|length }} de {{results|length}} actualizadas.</p><table><thead><tr><th>Folio</th><th>Resultado</th></tr></thead><tbody>{% for r in results %}<tr><td>{{r.folio}}</td><td>{{r.message}}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
 <section class="card"><h2>Operación sobre incidencias seleccionadas</h2>
-<p>Introduce hasta 100 folios abiertos de la lista. La asignación aleatoria conserva los responsables existentes y respeta área, proyecto y permisos. La resolución requiere atención comprobada, clasificación y responsable vigente.</p>
+<p>Introduce hasta 100 folios abiertos de la lista. La asignación aleatoria conserva los responsables existentes y respeta área, proyecto y permisos. La resolución requiere atención comprobada y una respuesta documentada. Si faltan datos de clasificación, cliente, departamento, responsable o tipo de solución, se registra la documentación pendiente sin impedir resolver.</p>
 <form method="post" action="/incidencias/gestion-masiva">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <label>Folios (separados por espacio o coma)<textarea name="selection" required maxlength="2400" rows="4"></textarea></label>
 <label>Operación<select name="operation"><option value="assign">Asignar aleatoriamente los pendientes de responsable</option><option value="resolve">Resolver las incidencias atendidas</option></select></label>
 <fieldset><legend>Solo para resolver</legend>
-<label>Tipo de solución<select name="closure_solution"><option value="">Seleccionar</option>{% for s in solutions %}<option value="{{s.code}}">{{s.name}}</option>{% endfor %}</select></label>
+<label>Tipo de solución (opcional)<select name="closure_solution"><option value="">Sin especificar</option>{% for s in solutions %}<option value="{{s.code}}">{{s.name}}</option>{% endfor %}</select></label>
 <label>Solución documentada que aplica a cada folio<textarea name="body" maxlength="4000" rows="4"></textarea></label>
 <label><input type="checkbox" name="verified" value="yes"> Confirmo que cada incidencia fue atendida y esta solución corresponde a todas.</label></fieldset>
 <label><input type="checkbox" name="confirm" value="yes" required> Confirmo aplicar la operación a los folios indicados.</label>
