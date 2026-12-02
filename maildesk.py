@@ -461,6 +461,12 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         db.run("DELETE FROM mail_out WHERE id=?",item["id"])
         db.conn.commit()
 
+    if mailbox==MAILBOX:
+        import notifications
+        notifications.collect_email(db,int(time.time()))
+        db.conn.commit()
+        notifications.deliver_email(db,token,graph,graph_root,int(time.time()))
+
 def run_worker(log):
     from desk import DB
     while True:
