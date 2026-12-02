@@ -130,14 +130,14 @@ class SmartMailTriage(unittest.TestCase):
                    row("prices","Diferencia de precios","Redes Personas Morales")]
     def decide(self,subject,body):
         return smart_triage.decide(subject,body,self.rows,self.active,1,1)
-    def classify(self,subject,body,people=(),forced_area=None):
+    def classify(self,subject,body,people=(),forced_area=None,projects=(),allow_ai=True):
         db=Mock()
-        db.rows.return_value=[]
+        db.rows.return_value=list(projects)
         info={}
         with patch.object(routing_policy,"active_departments",return_value=self.active), \
              patch.object(routing_policy,"candidates",return_value=people), \
              patch.object(maildesk.sla_catalog,"all_records",return_value=self.rows):
-            result=maildesk.classify_mail(db,subject,body,1,info,forced_area)
+            result=maildesk.classify_mail(db,subject,body,1,info,forced_area,allow_ai)
         return result,info
     def test_cat_structured_first_contact(self):
         body="De: agente CAT\nÁrea de origen: Atención a Clientes (CAT)\nNombre: Prueba\nDescripción: reporta que no tienen medicina."
@@ -358,6 +358,37 @@ class SmartMailTriage(unittest.TestCase):
             self.assertEqual(result[3:5],("Sistemas",7))
             result,_=self.classify(subject,"Reporte CAT",[dict(id=7,area="Sistemas"),dict(id=9,area="Sistemas")])
             self.assertEqual(result[3:5],("Sistemas",None))
+
+
+    def test_duplicate_projects_keep_unanimous_global_classification(self):
+        projects=[dict(id=2,name="PEMEX A",client="pemex"),dict(id=3,name="PEMEX B",client="pemex")]
+        result,info=self.classify("PEMEX | Falta de medicamento","No cuenta con disponibilidad del medicamento",people=[dict(id=7,area="Redes Farmacia")],projects=projects)
+        self.assertEqual(result[:2],("pemex",1))
+        self.assertEqual(result[2]["code"],"farm")
+        self.assertEqual(result[3:5],("Redes Farmacia",None))
+        self.assertTrue(info["project_pending"])
+    def test_duplicate_projects_allow_area_only(self):
+        projects=[dict(id=2,name="CNBV A",client="cnbv"),dict(id=3,name="CNBV B",client="cnbv")]
+        result,info=self.classify("CNBV | Error al consultar autorización en portal","Reporte CAT",projects=projects)
+        self.assertEqual(result,("cnbv",1,None,"Sistemas",None))
+        self.assertIn("proyecto pendiente",info["reason"])
+    def test_duplicate_projects_never_choose_scoped_category(self):
+        projects=[dict(id=2,name="PEMEX A",client="pemex"),dict(id=3,name="PEMEX B",client="pemex")]
+        self.rows.append(dict(self.rows[0],code="farm-local",project=2))
+        result,_=self.classify("PEMEX | Falta de medicamento","No hay medicamento",projects=projects)
+        self.assertEqual(result,("pemex",1,None,"Redes Farmacia",None))
+    def test_duplicate_projects_conflict_cancellation_and_ai(self):
+        projects=[dict(id=2,name="PEMEX A",client="pemex"),dict(id=3,name="PEMEX B",client="pemex")]
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model") as provider:
+            for body in ("El sistema no responde","Solicitud cancelada"):
+                result,_=self.classify("PEMEX | Falta de medicamento",body,projects=projects)
+                self.assertEqual(result,("pemex",1,None,None,None))
+            provider.assert_not_called()
+    def test_diagnostic_mode_never_sends_data(self):
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model") as provider:
+            result,_=self.classify("Error al consultar autorización en portal","Reporte CAT",allow_ai=False)
+            self.assertEqual(result[3],"Sistemas")
+            provider.assert_not_called()
 
 if __name__=="__main__":
     unittest.main()
