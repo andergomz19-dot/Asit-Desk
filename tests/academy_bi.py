@@ -220,7 +220,17 @@ def main():
         check_class("v4-qa-pm","PEMEX | Hospital rechaza carta de autorización",qa_notice+"El hospital no acepta el convenio.",None,"pemex",area_only="Redes Personas Morales",priority="Alta")
         check_class("v4-qa-sys","CNBV | Error al consultar autorización en portal",qa_notice+"El módulo de autorizaciones no carga.",None,"cnbv",area_only="Sistemas",priority="Media")
         check_class("v4-qa-review","CNBV | Prestador no reconoce convenio",qa_notice+"Tipo de prestador desconocido.",None,"cnbv",priority="Media")
-        print("Clasificador contextual: 30 casos de recepción aprobados.",flush=True)
+        duplicate=project("QA PEMEX duplicado")
+        db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",duplicate,"pemex")
+        check_class("v4-duplicate-global","PEMEX | Falta de medicamento","No cuenta con disponibilidad del medicamento.","official-sla-8","pemex",priority="Media")
+        check_class("v4-duplicate-area","PEMEX | Error al consultar autorización en portal","Reporte CAT",None,"pemex",area_only="Sistemas",priority="Media")
+        check_class("v4-duplicate-conflict","PEMEX | Falta de medicamento","El sistema no responde.",None,"pemex",priority="Media")
+        ticket=db.one("SELECT i.id,i.project,i.assignee FROM issues i JOIN outlook_threads t ON t.issue=i.id WHERE t.message=?","v4-duplicate-global")
+        assert ticket["project"]==db.one("SELECT project FROM intake_projects WHERE channel=?","mail")["project"]
+        assert ticket["assignee"] is None
+        assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"%proyecto pendiente de revisión%")
+        db.run("INSERT INTO archived_projects(project) VALUES(?)",duplicate)
+        print("Clasificador contextual: 33 casos de recepción aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
         db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
