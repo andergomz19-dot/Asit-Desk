@@ -158,12 +158,13 @@ def main():
         db.run("UPDATE users SET department=?,department_id=? WHERE id=?",farm["name"],farm["id"],operator)
         db.run("INSERT INTO members VALUES(?,?)",bancomext,operator)
         db.run("UPDATE classification_catalog SET people=? WHERE code='official-sla-4'",json.dumps([operator,uid]))
-        def check_class(identifier,subject,body,code=None,client=None,assigned=None):
+        def check_class(identifier,subject,body,code=None,client=None,assigned=None,area_only=None):
             ticket=incoming(identifier,subject,body)
             classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",ticket["id"])
             linked=db.one("SELECT client FROM issue_clients WHERE issue=?",ticket["id"])
             record=db.one("SELECT project,state FROM issues WHERE id=?",ticket["id"])
-            assert (classification["kind"] if classification else None)==code,(subject,classification)
+            assert ((classification["kind"] or None) if classification else None)==code,(subject,classification)
+            assert (classification["area"] if classification else None)==("Redes Farmacia" if code else area_only),(subject,classification)
             assert (linked["client"] if linked else None)==client,(subject,linked)
             assert ticket["assignee"]==assigned,(subject,ticket["assignee"])
             if assigned:
@@ -171,10 +172,14 @@ def main():
             if code:
                 assert classification["area"]=="Redes Farmacia"
                 assert desk.sla_catalog.snapshot(db,ticket["id"])["kind"]==code
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v2.0:%")
+                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v3.0:%")
             else:
                 assert record["state"]=="Nueva"
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
+                if area_only:
+                    assert desk.sla_catalog.snapshot(db,ticket["id"])["area"]==area_only
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v3.0:%Clasificación automática pendiente de revisión:%")
+                else:
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
         check_class("v2-typo","Liveracion de NUR BANCOMEX","Favor de apoyar.", "official-sla-4","bancomext",operator)
         check_class("v2-accent","Liberación de NUR BANCOMEXT","Apoyo con la solicitud.", "official-sla-4","bancomext",operator)
         check_class("v2-synonym","Favor de liberar el NUR BANCOMEX","Gracias.", "official-sla-4","bancomext",operator)
@@ -182,7 +187,8 @@ def main():
         check_class("v2-body","Solicitud BANCOMEX","No tienen el medicamento.", "official-sla-8","bancomext")
         check_class("v2-ean","PEMEX: solicito cambiar EAN","Apoyo por favor.", "official-sla-2","pemex")
         check_class("v2-acronym","Liberación de NVR BANCOMEX","Apoyo por favor.", None,"bancomext")
-        check_class("v2-ambiguous","Liberación de NUR y cambio de EAN BANCOMEX","Apoyo por favor.", None,"bancomext")
+        check_class("v2-ambiguous","Liberación de NUR y cambio de EAN BANCOMEX","Apoyo por favor.", None,"bancomext",area_only="Redes Farmacia")
+        check_class("v3-area-only","Solicitud técnica BANCOMEX","No puede iniciar sesión en Callmed",None,"bancomext",area_only="Sistemas")
         check_class("v2-conflict","Liberación de NUR BANCOMEX","Solicitud para PEMEX.", None,None)
         check_class("v2-negated","No se requiere liberación de NUR BANCOMEX","Gracias.", None,"bancomext")
         check_class("v2-quoted","Solicitud sin detalle BANCOMEX","Gracias.\nDe: otro@example.test\nLiberación de NUR PEMEX", None,"bancomext")
@@ -195,7 +201,7 @@ def main():
         db.run("UPDATE classification_catalog SET archived=1 WHERE code='official-sla-4'")
         check_class("v2-archived","Liberacion de NUR BANCOMEX","Apoyo.", None,"bancomext")
         db.run("UPDATE classification_catalog SET archived=0 WHERE code='official-sla-4'")
-        print("Clasificador contextual: 14 casos de recepción aprobados.",flush=True)
+        print("Clasificador contextual: 15 casos de recepción aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
         db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
