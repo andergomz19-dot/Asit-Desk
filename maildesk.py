@@ -196,6 +196,16 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             from routing_policy import active_departments
             area=active_departments(db).get(sla_catalog.normalized_area(forced_area))
         priority=default_priority(db)
+        # Escalate concrete incidents only after successful area routing.
+        # Respect active configured priorities and never lower the default.
+        if area and not automatic and not diagnostic.get("reason","").startswith(("solicitud negada","varios clientes","varios proyectos")):
+            import smart_triage
+            from iam_catalogs import priorities
+            hint=smart_triage.priority_hint(subject,body,area)
+            if hint:
+                configured=priorities(db)
+                if hint in configured and (priority not in configured or configured.index(hint)>configured.index(priority)):
+                    priority=hint
         from issue_lifecycle import create as create_issue
         state="En atención" if assignee is not None else "Nueva"
         iid = create_issue(db,project,subject[:200],body,priority,state,uid,assignee,now)
@@ -209,7 +219,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)
                 sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,"",state,uid,now,ValueError)
             if not automatic:
-                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.1")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.2")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
