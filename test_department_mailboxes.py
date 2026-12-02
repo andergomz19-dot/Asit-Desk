@@ -390,5 +390,28 @@ class SmartMailTriage(unittest.TestCase):
             self.assertEqual(result[3],"Sistemas")
             provider.assert_not_called()
 
+
+    def test_rapidfuzz_reordered_system_terms_without_api(self):
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"0"}):
+            result,info=self.classify("Autorización portal error consultar","Reporte CAT")
+        self.assertEqual(result[3:5],("Sistemas",None))
+        self.assertIn("RapidFuzz",info["reason"])
+    def test_rapidfuzz_catalog_reordered_terms(self):
+        self.rows.append(dict(code="load-prices",name="Carga de lista de precios",areas=["Redes Personas Morales"],people=[7],archived=0,project=None,description=""))
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"0"}):
+            result,info=self.classify("Precios lista cargar","Solicitud de apoyo",people=[dict(id=7,area="Redes Personas Morales")])
+        self.assertEqual(result[2]["code"],"load-prices")
+        self.assertEqual(result[3:5],("Redes Personas Morales",None))
+        self.assertIn("RapidFuzz",info["method"])
+    def test_rapidfuzz_does_not_accept_short_identifier_mismatch(self):
+        import lexical_triage
+        self.assertEqual(lexical_triage.match(("liberar","folio","nur"),("liberar","folio","nvr")),0)
+    def test_rapidfuzz_no_override_cancelled_request(self):
+        result,_=self.classify("Autorización portal error consultar","Solicitud cancelada")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_rapidfuzz_no_route_unknown_provider(self):
+        result,_=self.classify("Prestador no reconoce convenio","Tipo de prestador desconocido")
+        self.assertEqual(result[2:5],(None,None,None))
+
 if __name__=="__main__":
     unittest.main()
