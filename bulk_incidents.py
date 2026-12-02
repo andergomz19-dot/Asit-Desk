@@ -35,6 +35,7 @@ def resolve_incomplete(db,row,body,solution,uid,now,permissions,notice):
     if not person: missing.append("responsable autorizado")
     if not active_kind: missing.append("clasificación vigente")
     if not selected_solution: missing.append("tipo de solución")
+    if not body: missing.append("respuesta de atención")
     if not missing:
         raise notice("La incidencia tiene documentación completa; utiliza el cierre ordinario.")
     if not db.run("UPDATE issues SET state='Resuelta',updated=? WHERE id=? AND updated=? AND state NOT IN ('Resuelta','Cerrada')",
@@ -53,9 +54,10 @@ def resolve_incomplete(db,row,body,solution,uid,now,permissions,notice):
     db.run("DELETE FROM resolutions WHERE issue=?",iid)
     event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,summary,now)
     db.run("INSERT INTO internal_events VALUES(?)",event["id"])
-    actor=db.one("SELECT name FROM users WHERE id=?",uid)
-    db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,actor["name"],body,now)
-    db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Estado: "+row["state"]+" → Resuelta\n"+body,now)
+    if body:
+        actor=db.one("SELECT name FROM users WHERE id=?",uid)
+        db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,actor["name"],body,now)
+    db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,("Estado: "+row["state"]+" → Resuelta\n"+body).strip(),now)
     from maildesk import queue_update
     queue_update(db,iid,row["state"],"Resuelta",body=body)
     return ", ".join(missing)
@@ -71,11 +73,11 @@ def execute(db,form,issue_query,uid,admin,permissions,states,priorities,now,noti
     if action=="resolve":
         access_policy.require(permissions,"respond",notice)
         body=form.get("body","").strip()
-        if not 0<len(body)<=4000 or form.get("verified")!="yes":
-            raise notice("Confirma que cada incidencia seleccionada fue atendida y documenta su solución.")
+        if len(body)>4000:
+            raise notice("La respuesta opcional admite hasta 4000 caracteres.")
         solution=form.get("closure_solution","")
         if solution and not any(s["code"]==solution for s in closure_catalog.directory(db,uid)["solutions"]):
-            raise notice("Selecciona un tipo de solución vigente.")
+            solution=""
     directory=incident_triage.directory(db,uid,True,now)
     results=[]
     for iid in selected(form,notice):
@@ -100,7 +102,7 @@ def execute(db,form,issue_query,uid,admin,permissions,states,priorities,now,noti
             update=dict(campo="responsable",valor=person["id"],version=row["updated"])
         else:
             data=closure_catalog.directory(db,uid,row)
-            complete=bool(solution and closure_catalog.client_for_issue(row) and data["areas"] and
+            complete=bool(body and solution and closure_catalog.client_for_issue(row) and data["areas"] and
                 any(p["id"]==row["assignee"] for p in data["people"]) and
                 any(r["code"]==row["kind"] for r in sla_catalog.available(db,row["project"],row["area"])))
             update=dict(campo="estatus",valor="Resuelta",version=row["updated"],body=body,closure_solution=solution)
