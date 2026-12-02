@@ -1,0 +1,112 @@
+[
+  {
+    "case": "RF-01",
+    "folio": "00078",
+    "subject": "[PRUEBA RF-COMPLEJA-01] PEMEX | Seguimiento de receta en sucursal | segunda visita sin entrega",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 01\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-01@example.test\nFecha y hora de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-01\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nDurante la llamada, el solicitante explica que presentó su receta en la sucursal asignada. La autorización aparece vigente en el portal y los datos de la receta coinciden con el registro. En la primera visita le pidieron regresar por la tarde; en la segunda, el personal de farmacia confirmó que no cuenta con disponibilidad del medicamento. Únicamente quedó pendiente el surtimiento de un producto. La sucursal indicó que el inventario se actualiza durante el día, pero todavía no confirma una fecha de entrega. El cliente solicita una alternativa de surtimiento dentro de la red.\n\nSolicitud del cliente:\nValidar la existencia en la red de farmacias y confirmar una alternativa de surtimiento para el ejercicio de QA.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nEl portal permitió consultar la autorización correctamente. El inconveniente principal está en la disponibilidad de inventario.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Redes Farmacia",
+      "kind": "Falta de medicamento"
+    }
+  },
+  {
+    "case": "RF-02",
+    "folio": "00077",
+    "subject": "[PRUEBA RF-COMPLEJA-02] CNBV | Seguimiento de cita con especialista | directorio y convenio",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 02\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-02@example.test\nFecha y hora de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-02\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl derechohabiente recibió una referencia para consulta de especialidad. Consultó el directorio, localizó un consultorio y se comunicó directamente con el médico independiente. El consultorio señaló que el convenio se encuentra inactivo y por ello no permite agendar la consulta. El médico atiende por cuenta propia, aunque utiliza instalaciones cercanas a un hospital. La autorización del cliente ya se visualiza en el portal. El problema principal es la vigencia del convenio del médico independiente y la disponibilidad de una cita.\n\nSolicitud del cliente:\nRevisar el convenio del médico independiente y confirmar otra opción de consulta de especialidad en la red.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nLa gestión solicitada es relativa al prestador individual, no a la administración de instalaciones hospitalarias.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": "Redes Personas Físicas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-03",
+    "folio": "00076",
+    "subject": "[PRUEBA RF-COMPLEJA-03] PEMEX | Revisión administrativa | precios lista cargar",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 03\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-03@example.test\nFecha y hora de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-03\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nUna clínica que opera como prestador institucional reporta que su convenio está vigente, pero la lista de precios de sus servicios ambulatorios fue actualizada recientemente. El personal administrativo solicita incorporar el nuevo listado de tarifas al catálogo de la red para el siguiente periodo. La carta de autorización de un servicio anterior se utiliza solamente como referencia administrativa. El solicitante confirma que el portal permite ingresar y consultar los registros. El pendiente consiste en la carga del listado institucional de precios.\n\nSolicitud del cliente:\nRevisar el listado de tarifas del prestador institucional y realizar la validación correspondiente para su incorporación al catálogo de convenios.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nNo se incluyen tarifas reales ni documentos adjuntos. Los datos son únicamente de simulación.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Redes Personas Morales",
+      "kind": "Carga de lista de precios"
+    }
+  },
+  {
+    "case": "RF-04",
+    "folio": "00079",
+    "subject": "[PRUEBA RF-COMPLEJA-04] CNBV | Autorización portal error consultar | seguimiento de atención",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 04\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-04@example.test\nFecha y hora de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-04\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl agente del centro de atención intentó abrir el módulo de autorizaciones para revisar un servicio programado. El folio aparece en el listado inicial, pero al seleccionarlo la pantalla se queda en blanco. Repetimos la operación con otro navegador y una sesión nueva; el comportamiento se mantiene. El hospital y la farmacia se mencionan únicamente porque son opciones de atención que figuran en el expediente de prueba. La autorización y el convenio ya fueron registrados. El inconveniente reproducible es la falla de visualización dentro de la aplicación.\n\nSolicitud del cliente:\nInvestigar el comportamiento de la pantalla de autorizaciones y restablecer la consulta del registro en el portal.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nSe reproduce en dos navegadores. No se han solicitado cambios en convenios o recetas.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": "Sistemas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-05",
+    "folio": "00075",
+    "subject": "[PRUEBA RF-COMPLEJA-05] BANCOMEXT | Seguimiento de atención | dos situaciones operativas independientes",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANCOMEXT\nNombre del solicitante: Usuario sintético QA 05\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-05@example.test\nFecha y hora de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-05\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEn la misma llamada se registraron dos situaciones distintas. Por una parte, el personal de farmacia confirmó que no cuenta con disponibilidad del medicamento solicitado. Por otra, al consultar un folio diferente, el portal muestra un error en el módulo de autorizaciones e impide visualizar el registro. El solicitante también menciona que un prestador no reconoce el convenio, pero se desconoce si se trata de un médico independiente o de una institución. Los tres puntos requieren revisión y todavía no se ha determinado cuál debe atenderse primero.\n\nSolicitud del cliente:\nRevisar los casos por separado y confirmar la canalización adecuada de cada situación antes de asignar a un responsable.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nEjercicio de conflicto entre departamentos. Se espera revisión humana en lugar de una asignación arbitraria.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "bancomext",
+      "area": null,
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-06",
+    "folio": "00087",
+    "subject": "[PRUEBA RF-AVANZADA-06] PEMEX | Seguim. de atención en mostrador | receta pendiente",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 06\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-06@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-06\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl solicitante indica que desde el lunes ha acudido a dos sucursales de la misma cadena. En la primera ocasión le señalaron que el NUR estaba pendiente de validación; posteriormente el agente CAT confirmó que el folio se encuentra liberado y vigente. En la segunda visita, el encargado revisó el inventario y comentó que el medicamento solicitado estaba agotado. En el mensaje que recibió de la sucursal se lee: «No hay exiztencias, surtimieto pendiente». El cliente menciona que su médico le entregó la receta correctamente y que pudo consultar la autorización sin inconvenientes. La situación actual se refiere a la falta de disponibilidad del producto en la red, no a la emisión de una receta nueva.\n\nSolicitud del cliente:\nLocalizar una sucursal alternativa con existencias y confirmar el surtimiento para este ejercicio.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nAntecedente de validación de NUR ya atendido. Se evalúa si el motor distingue el incidente vigente de antecedentes cerrados, además de errores de escritura.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Redes Farmacia",
+      "kind": "Falta de medicamento"
+    }
+  },
+  {
+    "case": "RF-07",
+    "folio": "00089",
+    "subject": "[PRUEBA RF-AVANZADA-07] CNBV | Revisión de referencia externa | agenda y directorio",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 07\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-07@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-07\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nLa beneficiaria consultó el directorio y eligió a un profesional que presta servicios por cuenta propia, factura a título personal y cuenta con consultorio independiente. El establecimiento donde renta un espacio comparte nombre comercial con una clínica. Al comunicarse para reservar una cita, le informaron que su convenio individual había quedado inactivo tras una actualización del directorio. El registro del centro hospitalario sí está vigente. En la llamada se escuchó «espesialista sin combénio activo» y se confirmó que el trámite pendiente corresponde exclusivamente al profesional independiente. En el portal la autorización ya se encuentra disponible.\n\nSolicitud del cliente:\nRegularizar el registro y el convenio individual del prestador para permitir programar la cita.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nNo se solicita modificar el convenio institucional de la clínica. Se incluyen diferencias entre razón social, nombre comercial y tipo de prestador.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": "Redes Personas Físicas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-08",
+    "folio": "00086",
+    "subject": "[PRUEBA RF-AVANZADA-08] BANCOMEXT | Conciliación administrativa | importe distinto al autorizado",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANCOMEXT\nNombre del solicitante: Usuario sintético QA 08\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-08@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-08\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl área de administración de un hospital con convenio vigente reporta una discrepancia en el importe aplicado a varios servicios ya prestados. El monto registrado en la cuenta de prueba difiere de la tarifa pactada en su lista vigente. El equipo del hospital proporcionó como antecedente que en otro periodo solicitó la carga de una lista de precios; esa actividad ya fue atendida. En esta ocasión, el listado se encuentra correctamente registrado y el desacuerdo se refiere al precio de los servicios facturados frente al autorizado. El personal médico y la farmacia no participan en la conciliación. No se aportan cantidades ni documentos reales.\n\nSolicitud del cliente:\nRevisar la diferencia de importes entre el precio autorizado y el registrado para determinar la corrección administrativa que corresponda.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nSe busca distinguir diferencia de precios de carga o análisis de listas y de validación de estado de cuenta.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "bancomext",
+      "area": "Redes Personas Morales",
+      "kind": "Diferencia de precios"
+    }
+  },
+  {
+    "case": "RF-09",
+    "folio": "00084",
+    "subject": "[PRUEBA RF-AVANZADA-09] PEMEX | Incidencia intermitente | pantalla y respuesta del módulo",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 09\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-09@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-09\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nAl revisar una solicitud de autorización, el agente observa que la información del registro aparece en la búsqueda general, pero al abrir el detalle se genera una pantalla en blanco. El fallo se reproduce al utilizar otra sesión y otro navegador. El usuario describe el síntoma como «autorisación portal eror consutar». La receta y el convenio del prestador están registrados y vigentes. Una farmacia notificó previamente una falta de medicamento, pero aquel reporte pertenece a una conversación histórica independiente. El asunto actual se limita a recuperar la consulta del registro y corregir la falla del módulo de autorizaciones.\n\nSolicitud del cliente:\nReproducir la falla de consulta en el entorno de prueba y canalizar al equipo técnico encargado de la aplicación.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nHistorial reenviado separado debajo de esta nota.\n\n----- Mensaje original -----\nDe: qa-historico@example.test\nAsunto: Falta de medicamento\nLa farmacia no cuenta con disponibilidad del medicamento. Solicitud histórica independiente.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Sistemas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-10",
+    "folio": "00085",
+    "subject": "[PRUEBA RF-AVANZADA-10] CNBV | Informe de seguimiento | información insuficiente sobre prestador",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 10\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-10@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-RF-20261202-10\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl centro de atención recibió dos versiones acerca de una solicitud. En una nota se describe al prestador como médico independiente y en otra como unidad hospitalaria. El solicitante utiliza indistintamente las expresiones consultorio, hospital y proveedor. Según una versión, el médico independiente no reconoce el convenio; según otra, el hospital rechaza la carta de autorización. No se cuenta con razón social confirmada, tipo de convenio ni datos que permitan establecer si ambas referencias corresponden al mismo prestador. El cliente pide orientación mientras se verifica el antecedente. El sistema permite consultar el registro correctamente y no se confirma desabasto de medicamentos.\n\nSolicitud del cliente:\nConfirmar la identidad jurídica del prestador y aclarar cuál de las dos situaciones está vigente antes de canalizar.\n\nAgente CAT: Equipo QA Sistemas\n\nObservaciones adicionales:\nCaso deliberadamente contradictorio. No existe información suficiente para elegir entre Personas Físicas y Personas Morales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": null,
+      "kind": null
+    }
+  }
+]
