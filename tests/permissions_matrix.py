@@ -131,8 +131,8 @@ def main():
         result=json.loads(quick(inline_url,"estatus","En espera",who="admin"))
         assert result["estatus"]=="En espera"
         assert db.one("SELECT state FROM issues WHERE id=?",inline)["state"]=="En espera"
-        assert db.one("SELECT body FROM events WHERE issue=? AND body LIKE '%Estado:%En espera%'",inline)
-        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE '%Nuevo estado: En espera%'",inline)
+        assert db.one("SELECT body FROM events WHERE issue=? AND body LIKE ?",inline,"%Estado:%En espera%")
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",inline,"%Nuevo estado: En espera%")
         call(inline_url+"/quick-update",cookie="admin",data=dict(campo="estatus",valor="En atención",version=version),api=True,status=409)
         quick(inline_url,"estatus","Resuelta",who="admin",status=400)
         assert db.one("SELECT state FROM issues WHERE id=?",inline)["state"]=="En espera"
@@ -144,7 +144,7 @@ def main():
         result=close_inline("Resuelta")
         assert result["estatus"]=="Resuelta" and result["closure"]["solution_code"]=="solution-type-cliente"
         assert db.one("SELECT message FROM issue_chat WHERE issue=? AND message=?",inline,"Respuesta de prueba")
-        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE '%Respuesta de prueba%'",inline)
+        assert db.one("SELECT id FROM mail_out WHERE issue=? AND body LIKE ?",inline,"%Respuesta de prueba%")
         assert desk.sla_catalog.snapshot(db,inline)["classification_close"]=="official-sla-16"
         assert close_inline("Cerrada")["estatus"]=="Cerrada"
         quick(inline_url,"estatus","Nueva",who="admin")
