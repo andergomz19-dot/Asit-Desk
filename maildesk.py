@@ -98,6 +98,7 @@ def mail_words(text):
 
 def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
     import smart_triage
+    import ai_triage
     def note(reason,**extra):
         if diagnostic is not None:
             diagnostic.update({"version":smart_triage.VERSION,"reason":reason,**extra})
@@ -130,17 +131,31 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
     if not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals)):
         note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
+    ai_used=False
+    ai_status=""
     if winner is None:
         area,reason=smart_triage.decide_department(subject,body,records,active,project,reason)
-        # Department-only evidence never grants a personal assignment.
-        note(reason,version=smart_triage.VERSION)
-        return (client,project,None,area,None) if area else (client,intake,None,None,None)
+        # Never ask AI to override a cancellation, explicit invalid destination
+        # or disagreement between departments. Dedicated mailboxes stay scoped.
+        if "negada o cancelada" not in reason and not error and len(signals)<=1 and not forced_area and ai_triage.enabled():
+            suggestion,ai_status=ai_triage.suggest(subject,body,records,active,project,signals)
+            if suggestion:
+                area=suggestion["area"]
+                if suggestion["row"]:
+                    winner=dict(row=suggestion["row"],area=area,method="IA semántica validada por catálogo",origin="asunto y contenido minimizados",score=None)
+                    ai_used=True
+                else:
+                    reason="área sugerida por IA; clasificación específica pendiente"
+        if winner is None:
+            note(reason+(" | "+ai_status if ai_status else ""),version=smart_triage.VERSION)
+            return (client,project,None,area,None) if area else (client,intake,None,None,None)
     row,area=winner["row"],winner["area"]
     # Only a unique, active catalog-authorized person in the project's area.
     people=[u["id"] for u in candidates(db,project=project)
             if sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(area) and u["id"] in row["people"]]
-    assignee=people[0] if len(people)==1 else None
-    note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION)
+    # AI cannot select users; semantic-only area evidence requires human assignment.
+    assignee=people[0] if len(people)==1 and (not ai_used or area in signals) else None
+    note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION,ai_used=ai_used)
     return client,project,row,area,assignee
 
 def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_area=None):
@@ -212,14 +227,14 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if classification:
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,classification["code"],area)
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
-            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+" | Puntuación de regla: "+str(diagnostic["score"])+"/100 | "+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados."),now)
+            e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+(" | Motor: IA semántica; sin puntuación calibrada | " if diagnostic.get("ai_used") else " | Puntuación de regla: "+str(diagnostic["score"])+"/100 | ")+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados; revisión si corresponde."),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         else:
             if area:
                 db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)
                 sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,"",state,uid,now,ValueError)
             if not automatic:
-                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.2")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "4.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
