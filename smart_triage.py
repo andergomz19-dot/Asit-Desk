@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "3.1"
+VERSION = "3.2"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -47,6 +47,9 @@ SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no r
 # Restrict gaps to grammatical modifiers; do not infer a shortage from a
 # request to check availability, a prescription, a drug name, or an NUR.
 STOCKOUT_PATTERNS = tuple(re.compile(p) for p in (
+    r"\b(?:receta|medicamentos?) (?:medica )?(?:sin surtir|no surtid[oa]s?|pendiente de surtir) (?:por|debido a) (?:la )?(?:falta de (?:existencia[s]?|stock|disponibilidad)|desabasto)\b",
+    r"\b(?:falta de (?:existencia[s]?|stock|disponibilidad)|desabasto) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicinas?|farmacos?)\b",
+    r"\b(?:no (?:pudo|pudieron|logro|lograron) surtir|no (?:se )?surtio|no surtieron) (?:la |su )?receta (?:por|debido a) (?:la )?(?:falta de (?:existencia[s]?|stock|disponibilidad)|desabasto)\b",
     r"\bno (?:se )?(?:cuenta|cuentan|contaba|contaban) con (?:la )?(?:suficiente )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicina|medicinas|f[aá]rmacos?)\b",
     r"\b(?:sin|no (?:hay|habia|tiene|tienen|tenia|tenian)) (?:la )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicinas?|farmacos?)\b",
     r"\b(?:medicamentos?|medicinas?|farmacos?) (?:solicitad[oa]s? |recetad[oa]s? )?(?:no (?:esta|estan|estaba|estaban) disponible[s]?|sin (?:existencia[s]?|stock|disponibilidad)|agotad[oa]s?)\b",
@@ -61,6 +64,48 @@ def stockout(words):
     if NO_STOCKOUT.search(text):
         return False
     return any(p.search(text) for p in STOCKOUT_PATTERNS)
+
+# Domain facts require an actor/object plus a problem or requested action.
+# Do not infer the legal status of an unspecified "prestador".
+DOMAIN_PATTERNS = {
+    "redes personas fisicas": (
+        r"\b(?:dificultad|problema[s]?|imposibilidad) (?:para|al) (?:agendar|programar|concertar) (?:una )?(?:cita|consulta) con (?:un |el |la )?(?:especialista|medico|doctor)\b",
+        r"\b(?:no (?:puede|pueden|pudo|pudieron|logra|logran) (?:agendar|programar)|no (?:hay|tiene) (?:cita[s]?|disponibilidad)) (?:una )?(?:cita|consulta)? ?(?:con|para) (?:el |un |la )?(?:medico|especialista|doctor)\b",
+        r"\b(?:medico|doctor|especialista) (?:independiente|particular) (?:sin (?:un )?convenio(?: activo)?|no (?:reconoce|acepta|tiene) (?:el |un )?convenio)\b",
+        r"\b(?:medico|doctor|especialista) (?:no (?:reconoce|acepta|tiene)|rechaza) (?:el |un )?convenio\b",
+        r"\b(?:convenio|contrato) (?:inactivo|vencido|no reconocido) (?:del|de un) (?:medico|especialista|doctor)\b",
+    ),
+    "redes personas morales": (
+        r"\b(?:hospital|clinica|sanatorio|institucion hospitalaria) (?:no (?:acepta|reconoce|valida)|rechaza|rechazo|deniega|denego) (?:la |el |una )?(?:carta de autorizacion|autorizacion|convenio)\b",
+        r"\b(?:rechazo|negativa) (?:de |del )?(?:la )?(?:carta de autorizacion|autorizacion|convenio) (?:en|por|del) (?:el |un |la )?(?:hospital|clinica|sanatorio)\b",
+        r"\b(?:validacion|revision|confirmacion) de (?:el |del )?convenio (?:y autorizacion )?hospitalari[oa]\b",
+        r"\b(?:hospital|clinica|sanatorio|persona moral) (?:sin (?:un )?convenio(?: activo)?|no (?:reconoce|acepta|tiene) (?:el |un )?convenio)\b",
+    ),
+    "sistemas": (
+        r"\b(?:error|falla|fallo|problema) (?:al|para) (?:consultar|visualizar|cargar|generar|registrar|abrir) (?:la |una |las )?(?:autorizacion(?:es)?|folio[s]?|nur|receta[s]?) (?:en|del) (?:el |la )?(?:portal|plataforma|sistema|callmed)\b",
+        r"\b(?:error|falla|fallo) (?:del|en (?:el )?) (?:modulo|pantalla|seccion) de (?:autorizaciones|autorizacion|consultas|recetas|nur)\b",
+        r"\b(?:portal|plataforma|sistema|callmed) (?:no (?:carga|responde|abre|funciona|permite (?:consultar|visualizar|generar|registrar))|(?:muestra|arroja|presenta) (?:un )?error)\b",
+        r"\b(?:error|falla|fallo) (?:tecnic[oa] )?(?:en|del) (?:el |la )?(?:portal|plataforma|sistema|callmed)\b",
+    ),
+}
+DOMAIN_PATTERNS = {area:tuple(re.compile(p) for p in patterns)
+                   for area,patterns in DOMAIN_PATTERNS.items()}
+
+def domain_facts(words):
+    text=" ".join(words)
+    return {area for area,patterns in DOMAIN_PATTERNS.items() if any(p.search(text) for p in patterns)}
+
+def priority_hint(subject,body,area):
+    """Escalation for concrete operational impact, not a generic urgency word."""
+    head,content=routing_text(subject,body)
+    key=" ".join(tokens(area or ""))
+    if key=="redes farmacia" and any(stockout(w) for w in (head,content)):
+        return "Alta"
+    if key=="redes personas morales" and any(
+        re.search(r"\b(?:hospital|clinica|sanatorio) (?:no (?:acepta|reconoce|valida)|rechaza|rechazo|deniega|denego) (?:la |una )?(?:carta de autorizacion|autorizacion)\b"," ".join(w))
+        for w in (head,content)):
+        return "Alta"
+    return None
 
 STOP = frozenset("de del la las el los un una unos unas a al en por para y o con se que su sus".split())
 GENERIC = frozenset(("otros","otras","otro","otra","general","solicitud","incidencia","soporte","ayuda","consulta"))
@@ -239,6 +284,9 @@ def area_evidence(subject,body,records,active_areas,project):
             signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
     active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
     active_by_words.update({" ".join(tokens(v)):v for v in active_areas.values()})
+    for key in domain_facts(head)|domain_facts(content):
+        if key in active_by_words:
+            signals.add(active_by_words[key])
     pharmacy=active_by_words.get("redes farmacia")
     if pharmacy and any(stockout(words) for words in (head,content)):
         signals.add(pharmacy)
