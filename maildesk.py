@@ -118,19 +118,25 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
             note("varios proyectos activos para el cliente")
             return client,intake,None,None,None
         if len(candidates)==1:project=candidates[0]
-    active={sla_catalog.normalized_area(a):a for a in sla_catalog.area_names(db)}
+    from routing_policy import active_departments, candidates
+    active=active_departments(db)
     records=sla_catalog.all_records(db)
     if forced_area:
         key=sla_catalog.normalized_area(forced_area)
         active={k:v for k,v in active.items() if k==key}
         records=[r for r in records if any(sla_catalog.normalized_area(a)==key for a in r["areas"])]
     winner,reason=smart_triage.decide(subject,body,records,active,project,intake)
-    if winner is None:
-        note(reason)
+    signals,error=smart_triage.area_evidence(subject,body,records,active,project)
+    if not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals)):
+        note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
+    if winner is None:
+        area,reason=smart_triage.decide_department(subject,body,records,active,project,reason)
+        # Department-only evidence never grants a personal assignment.
+        note(reason,version=smart_triage.VERSION)
+        return (client,project,None,area,None) if area else (client,intake,None,None,None)
     row,area=winner["row"],winner["area"]
     # Only a unique, active catalog-authorized person in the project's area.
-    from routing_policy import candidates
     people=[u["id"] for u in candidates(db,project=project)
             if sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(area) and u["id"] in row["people"]]
     assignee=people[0] if len(people)==1 else None
@@ -187,7 +193,8 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         diagnostic={}
         client,project,classification,area,assignee=(classify_mail(db,subject,body,pid,diagnostic,forced_area=forced_area) if forced_area else classify_mail(db,subject,body,pid,diagnostic)) if not automatic else (project_client(subject),pid,None,None,None)
         if forced_area:
-            area=forced_area
+            from routing_policy import active_departments
+            area=active_departments(db).get(sla_catalog.normalized_area(forced_area))
         priority=default_priority(db)
         from issue_lifecycle import create as create_issue
         state="En atención" if assignee is not None else "Nueva"
@@ -198,10 +205,11 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+" | Puntuación de regla: "+str(diagnostic["score"])+"/100 | "+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados."),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         else:
-            if forced_area:
-                db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",forced_area)
+            if area:
+                db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)
+                sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,"",state,uid,now,ValueError)
             if not automatic:
-                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])

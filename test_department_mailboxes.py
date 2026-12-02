@@ -4,6 +4,9 @@ import unittest
 from unittest.mock import patch
 import outlook
 import maildesk
+import smart_triage
+import routing_policy
+from unittest.mock import Mock
 
 class DB:
     def __init__(self):
@@ -73,6 +76,80 @@ class Mailboxes(unittest.TestCase):
         with patch.object(maildesk,"delegated_token") as refresh:
             maildesk.sync(self.db,"department@example.com","shared","Redes")
             refresh.assert_not_called()
+
+
+class SmartMailTriage(unittest.TestCase):
+    def setUp(self):
+        self.active={"redes farmacia":"Redes Farmacia","redes personas morales":"Redes Personas Morales",
+                     "redes personas físicas":"Redes Personas Físicas","sistemas":"Sistemas"}
+        def row(code,name,area,people=()):
+            return dict(code=code,name=name,areas=[area],people=list(people),archived=0,project=None,description="")
+        self.rows=[row("farm","Falta de medicamento","Redes Farmacia",[7]),
+                   row("ean","Cambio de EAN","Redes Farmacia"),
+                   row("prices","Diferencia de precios","Redes Personas Morales")]
+    def decide(self,subject,body):
+        return smart_triage.decide(subject,body,self.rows,self.active,1,1)
+    def classify(self,subject,body,people=(),forced_area=None):
+        db=Mock()
+        db.rows.return_value=[]
+        info={}
+        with patch.object(routing_policy,"active_departments",return_value=self.active), \
+             patch.object(routing_policy,"candidates",return_value=people), \
+             patch.object(maildesk.sla_catalog,"all_records",return_value=self.rows):
+            result=maildesk.classify_mail(db,subject,body,1,info,forced_area)
+        return result,info
+    def test_cat_structured_first_contact(self):
+        body="De: agente CAT\nÁrea de origen: Atención a Clientes (CAT)\nNombre: Prueba\nDescripción: reporta que no tienen medicina."
+        result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
+        self.assertEqual(result[2]["code"],"farm")
+        self.assertEqual(result[3:5],("Redes Farmacia",7))
+        self.assertEqual(info["version"],"3.0")
+    def test_area_only_without_person(self):
+        result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
+        self.assertEqual(result[2:5],(None,"Sistemas",None))
+        self.assertIn("pendiente",info["reason"])
+    def test_physical_network_area(self):
+        result,_=self.classify("Alta de médico","Solicitud recibida por teléfono")
+        self.assertEqual(result[2:5],(None,"Redes Personas Físicas",None))
+    def test_two_categories_same_department(self):
+        result,_=self.classify("Cambio de EAN","También falta de medicamento")
+        self.assertEqual(result[2:5],(None,"Redes Farmacia",None))
+    def test_cross_area_conflict(self):
+        result,_=self.classify("Falta de medicamento","El sistema no responde")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_metadata_not_evidence(self):
+        result,_=self.classify("Seguimiento","Nombre del cliente: Falta de medicamento\nÁrea de origen: Redes Farmacia\nDescripción: revisar solicitud")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_quoted_history_ignored(self):
+        result,_=self.classify("Seguimiento","El sistema no responde\nDe: otro@example.com\nPara: agente@example.com\nAsunto: Falta de medicamento\nFalta de medicamento")
+        self.assertEqual(result[2:5],(None,"Sistemas",None))
+    def test_cancelled_not_routed(self):
+        result,_=self.classify("Falta de medicamento","Ya se solucionó")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_explicit_destination_conflict(self):
+        result,_=self.classify("Falta de medicamento","Área destino: Sistemas")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_no_inactive_destination(self):
+        result,_=self.classify("Seguimiento","Área destino: Departamento eliminado")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_unique_authorized_person_only(self):
+        people=[dict(id=7,area="Sistemas"),dict(id=9,area="Redes Farmacia")]
+        result,_=self.classify("Falta de medicamento","No hay medicamento",people)
+        self.assertEqual(result[3:5],("Redes Farmacia",None))
+    def test_corroborated_evidence(self):
+        winner,_=self.decide("Falta de medicamento","No hay medicamento")
+        self.assertEqual(winner["origin"],"asunto y contenido")
+    def test_department_mailbox_stays_scoped(self):
+        result,_=self.classify("Falta de medicamento","No hay medicamento",forced_area="Sistemas")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_multiple_clients_not_routed(self):
+        result,_=self.classify("PEMEX CNBV","Falta de medicamento")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_admin_synonyms(self):
+        self.rows.append(dict(code="custom",name="Revisión especializada",areas=["Sistemas"],people=[],archived=0,project=None,description="Sinónimos: bloqueo de pantalla"))
+        result,_=self.classify("Bloqueo de pantalla","Incidencia")
+        self.assertEqual(result[2]["code"],"custom")
+        self.assertEqual(result[3],"Sistemas")
 
 if __name__=="__main__":
     unittest.main()
