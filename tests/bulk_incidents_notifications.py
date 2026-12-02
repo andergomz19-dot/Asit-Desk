@@ -45,6 +45,7 @@ def main():
         already=ticket(dept["name"],"official-sla-8",good,"Resuelta")
         no_owner=ticket(dept["name"],"official-sla-8")
         no_kind=ticket(dept["name"],"",good)
+        no_response=ticket(dept["name"],"official-sla-8",good)
         db.run("UPDATE users SET email=? WHERE id=?","qa-requester@example.test",uid)
         db.conn.commit()
         def call(method="GET",data=None,cookie="admin",expected=200):
@@ -64,20 +65,23 @@ def main():
         assert db.one("SELECT state FROM issues WHERE id=?",first)["state"]=="En atención"
         assert db.one("SELECT assignee FROM issues WHERE id=?",unclassified)["assignee"] is None
         assert db.one("SELECT state FROM issues WHERE id=?",already)["state"]=="Resuelta"
-        call("POST",dict(csrf="csrf",selection=str(first),operation="resolve",confirm="yes",body="Prueba ficticia"),expected=400)
+        call("POST",dict(csrf="csrf",selection=str(first),operation="resolve",body="Prueba ficticia"),expected=400)
         call("POST",dict(csrf="csrf",selection=str(first),operation="resolve",confirm="yes",verified="yes",body="Simulación atendida.",closure_solution="solution-type-interna"))
         assert db.one("SELECT state FROM issues WHERE id=?",first)["state"]=="Resuelta"
         assert db.one("SELECT resolver FROM issue_closure WHERE issue=?",first)["resolver"]==good
         call("POST",dict(csrf="csrf",selection=str(unclassified),operation="resolve",confirm="yes",verified="yes",body="Simulación atendida."),cookie="agent",expected=403)
-        result=call("POST",dict(csrf="csrf",selection=f"{unclassified},{no_owner},{no_kind},{already}",operation="resolve",confirm="yes",verified="yes",body="Atención de prueba comprobada."))
+        result=call("POST",dict(csrf="csrf",selection=f"{unclassified},{no_owner},{no_kind},{already}",operation="resolve",confirm="yes"))
         assert "documentación pendiente" in result.decode()
-        for iid in (unclassified,no_owner,no_kind):
+        call("POST",dict(csrf="csrf",selection=str(no_response),operation="resolve",confirm="yes",closure_solution="solution-type-interna"))
+        for iid in (unclassified,no_owner,no_kind,no_response):
             assert db.one("SELECT state FROM issues WHERE id=?",iid)["state"]=="Resuelta"
             assert db.one("SELECT 1 FROM issue_closure WHERE issue=?",iid) is None
             assert db.one("SELECT 1 FROM resolutions WHERE issue=?",iid) is None
             assert db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",iid,"Resolución masiva administrativa%")
             assert db.one("SELECT 1 FROM mail_out WHERE issue=? AND body LIKE ?",iid,"%Nuevo estado: Resuelta%")
             assert db.one("SELECT sla_completed_at FROM issue_sla WHERE issue=?",iid)["sla_completed_at"]
+            assert db.one("SELECT 1 FROM issue_chat WHERE issue=?",iid) is None
+            assert db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",iid,"%respuesta de atención%")
         assert db.one("SELECT assignee FROM issues WHERE id=?",unclassified)["assignee"] is None
         assert db.one("SELECT assignee FROM issues WHERE id=?",no_owner)["assignee"] is None
         assert db.one("SELECT assignee FROM issues WHERE id=?",no_kind)["assignee"]==good
