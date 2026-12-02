@@ -73,7 +73,8 @@ def main():
         for area,people in global_directory["users"].items():
             assert all(u["id"] not in (str(1),str(same_admin)) for u in people)
         assert {u["id"] for u in global_directory["users"]["Sistemas"] if u["project"]==str(pid)}=={str(wrong)}
-        call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="supervisor",status=400)
+        _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="supervisor",status=303)
+        assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
         _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Asignación administrativa"),cookie="admin",status=303)
         assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
         route="/incidencias/"+str(iid)
@@ -94,7 +95,8 @@ def main():
         count=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         for change in (dict(assignee=other),dict(assignee=inactive),dict(assignee=wrong),dict(area=""),dict(kind="official-sla-1")):
             call(data=dict(data,**change),cookie="supervisor",status=400)
-        call(data=dict(data,project=second),cookie="supervisor",status=403)
+        call(data=dict(data,project=second),cookie="supervisor",status=400)
+        assert call("/proyectos/"+str(second),cookie="supervisor")[0]
         call(data=data,cookie="requester",status=403)
         assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==count
         db.run("DELETE FROM members WHERE project=? AND uid=?",pid,supervisor)

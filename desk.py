@@ -478,6 +478,9 @@ def portal(db, env, append_header):
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], user["role"] == ROLES[0]
+    global_operations=routing_policy.global_operations(db,uid,admin)
+    agent=user["role"]=="Agente"
+    visibility,visibility_args=routing_policy.issue_scope(db,uid,admin)
     if path == "/salir" and method == "POST":
         security.audit(db,env,now,"cierre_sesion","correcto",uid)
         db.run("DELETE FROM sessions WHERE token=?", key)
@@ -700,9 +703,8 @@ def portal(db, env, append_header):
                 AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
                 AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"""
             args=[recipient]
-            if not admin:
-                assignment_scope+=" AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=?)"
-                args.append(uid)
+            assignment_scope+=" AND "+visibility
+            args.extend(visibility_args)
             chat_directory=triage.directory(db,uid,admin,now)
             eligible_pairs={(a,int(u["project"])) for a,users in chat_directory["users"].items() for u in users if u["id"]==str(recipient)}
             can_assign=bool(permissions["assign"] and eligible_pairs)
@@ -754,6 +756,8 @@ def portal(db, env, append_header):
             messages=db.rows("""SELECT m.id,m.sender,m.body,m.stamp,a.issue FROM staff_messages m LEFT JOIN staff_chat_assignments a ON a.message=m.id
                 WHERE (m.sender=? AND m.recipient=?) OR (m.sender=? AND m.recipient=?) ORDER BY m.id DESC LIMIT 100""",
                 uid,recipient,recipient,uid)[::-1]
+            if agent:
+                messages=[m for m in messages if not m["issue"] or routing_policy.can_view_issue(db,uid,admin,m["issue"])]
             if messages:
                 ids=[m["id"] for m in messages]
                 placeholders=",".join("?" for _ in ids)
@@ -764,8 +768,9 @@ def portal(db, env, append_header):
         return page("chat_interno.html",**ctx,people=people,contact=contact,messages=messages,attachments=attachments,assignable=assignable,can_assign=can_assign)
     if path in ("/reportes","/reportes/excel","/api/reportes/bi-data","/reportes/exportar-excel-bi") and not permissions["reports"]:
         raise Notice("No tienes acceso a Reportes.",403)
-    scope = "" if admin else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
-    args = () if admin else (uid,)
+    scope = "" if global_operations else " WHERE p.id IN (SELECT project FROM members WHERE uid=?)"
+    args = () if global_operations else (uid,)
+    issue_scope=" WHERE "+visibility
     projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
@@ -955,6 +960,10 @@ def portal(db, env, append_header):
         if client in CLIENTS and project_key not in (None,client):
             raise Notice("El proyecto pertenece a otro cliente.")
         area,kind,assignee,assigned_name,kind_name=triage.initial_assignment(db,form,project,directory,permissions["manage"],Notice)
+        if agent and not area:
+            area=routing_policy.actor_department(db,uid)
+            if not area:
+                raise Notice("Tu cuenta no tiene un departamento activo.",403)
         initial_state="En atención" if assignee is not None else STATES[0]
         row = {"id":issue_lifecycle.create(db,project,value(form,"title"),value(form,"impact",4000),choice(form,"priority",active_priorities),initial_state,uid,assignee,now)}
         registration=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",row["id"],uid,"Incidencia registrada.",now)["id"]
@@ -977,7 +986,7 @@ def portal(db, env, append_header):
     if chat:
         iid = int(chat[1])
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
-        if not issue or issue["project"] not in allowed or (not permissions["manage"] and issue["reporter"] != uid):
+        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid) or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
         if method=="POST":
             access_policy.require(permissions,"respond",Notice)
@@ -988,7 +997,7 @@ def portal(db, env, append_header):
     if download and method == "GET":
         iid, fid = map(int, download.groups())
         issue = db.one("SELECT project FROM issues WHERE id=?", iid)
-        if not issue or issue["project"] not in allowed:
+        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Archivo no disponible.", 404)
         file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files))", iid, fid,int(permissions["manage"]))
         if not file:
@@ -1024,7 +1033,7 @@ def portal(db, env, append_header):
         if not permissions["manage"]:
             raise Notice("No tienes permiso para gestionar incidencias.",403)
         item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
-        if not item or item["project"] not in allowed:
+        if not item or not routing_policy.can_view_issue(db,uid,admin,item["id"]):
             raise Notice("Incidencia no disponible.",404)
         required={"area":"classify","kind":"classify","responsable":"assign","prioridad":"priority"}.get(form.get("campo"))
         if required:access_policy.require(permissions,required,Notice)
@@ -1034,7 +1043,7 @@ def portal(db, env, append_header):
     if match:
         iid = int(match[1])
         item = db.one(issue_query+" WHERE i.id=?",iid)
-        if not item or item["project"] not in allowed:
+        if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Incidencia no disponible.",404)
         team = db.rows("""SELECT u.id,u.name FROM users u WHERE
             (u.active=1 AND u.password<>'disabled' AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
@@ -1097,6 +1106,8 @@ def portal(db, env, append_header):
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
+                if agent and state=="Escalada" and state!=item["state"]:
+                    raise Notice("Solo supervisión puede escalar incidencias.",403)
                 access_policy.transition(permissions,item["state"],state,Notice)
                 priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
                 assignee = (number(form,"assignee") if form.get("assignee") else None) if "assignee" in form else item["assignee"]
@@ -1123,10 +1134,20 @@ def portal(db, env, append_header):
                 if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
                     raise Notice("No puedes canalizar fuera de tu departamento.",403)
                 eligible={int(u["id"]) for u in routing_policy.area_people(detail_directory,area) if u["project"]==str(item["project"])}
+                if area!=classification["area"] and assignee==item["assignee"] and assignee not in eligible:
+                    assignee=None
                 if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
                     raise Notice("Selecciona un responsable del departamento autorizado.",403)
                 if area!=classification["area"] and kind==classification["kind"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,item["project"],area)):
                     kind=""
+                if area!=classification["area"] and classification["area"] and global_operations and state not in ("Resuelta","Cerrada"):
+                    access_policy.require(permissions,"state",Notice)
+                    if state!="Escalada":
+                        changes.append("Estado: "+state+" → Escalada")
+                    state="Escalada"
+                    changes.append("Escalamiento: "+classification["area"]+" → "+area)
+                    if assignee is None and item["assignee"] is not None:
+                        changes.append("Responsable anterior retirado al cambiar de área.")
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     routing_policy.require_initial_classification(permissions,area,kind,Notice)
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
@@ -1195,6 +1216,8 @@ def portal(db, env, append_header):
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
         ctx["detail_states"]=access_policy.state_options(permissions,item["state"],STATES)
+        if agent and item["state"]!="Escalada":
+            ctx["detail_states"]=[s for s in ctx["detail_states"] if s!="Escalada"]
         if loaded and loaded.get("state",item["state"]) not in ctx["detail_states"]:
             loaded=dict(loaded,state=item["state"])
         saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
@@ -1216,7 +1239,7 @@ def portal(db, env, append_header):
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
-        issues = db.rows(issue_query+scope+" ORDER BY i.updated DESC,i.id DESC", *args)
+        issues = db.rows(issue_query+issue_scope+" ORDER BY i.updated DESC,i.id DESC", *visibility_args)
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
         filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")).casefold()]
         if path=="/incidencias":
@@ -1243,7 +1266,7 @@ def portal(db, env, append_header):
                 ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
                         directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,
-                        created=triage.creation_times(db,scope,args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now))
+                        created=triage.creation_times(db,issue_scope,visibility_args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):
             teams.setdefault(member["project"],[]).append(member)
@@ -1258,7 +1281,7 @@ def portal(db, env, append_header):
                 key=issue["client_key"] or project_client(issue["project_name"])
                 customers[CLIENTS.get(key,"Sin cliente identificado")]+=1
             resolvers=db.rows("""SELECT u.id,u.name,COUNT(*) AS n FROM resolutions x JOIN users u ON u.id=x.uid
-                JOIN issues i ON i.id=x.issue JOIN projects p ON p.id=i.project"""+scope+" GROUP BY u.id,u.name ORDER BY n DESC,u.name",*args)
+                JOIN issues i ON i.id=x.issue JOIN projects p ON p.id=i.project"""+issue_scope+" GROUP BY u.id,u.name ORDER BY n DESC,u.name",*visibility_args)
             counts=[(r["name"],r["n"]) for r in resolvers]
             unknown=sum(i["state"] in ("Resuelta","Cerrada") for i in issues)-sum(n for _,n in counts)
             if unknown:
@@ -1292,6 +1315,10 @@ def portal(db, env, append_header):
                 ) a JOIN users u ON u.id=a.uid
                 WHERE (?=0 OR a.uid=?) ORDER BY a.stamp DESC, a.id DESC LIMIT 101 OFFSET ?""",
                 int(selected or 0),int(selected or 0),offset)
+            if agent:
+                # Activity routes may refer to tickets outside the current department.
+                visible_ids={i["id"] for i in issues}
+                activity=[a for a in activity if not (m:=re.match(r"/incidencias/([0-9]+)(?:/|$)",a["route"])) or int(m[1]) in visible_ids]
             return page("reportes.html",**ctx,bi=bi.dataset(db,uid,admin,env,now,Notice),series=series,activity=activity[:100],users=users,
                         selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
         dashboard_people=[]
@@ -1305,7 +1332,7 @@ def portal(db, env, append_header):
                 (" AND " if scope else " WHERE ")+"u.password<>'disabled' AND u.active=1 AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY u.name",
                 now,*args)
             reopened={row["issue"] for row in db.rows("""SELECT DISTINCT e.issue FROM events e JOIN issues i ON i.id=e.issue
-                JOIN projects p ON p.id=i.project"""+scope+(" AND " if scope else " WHERE ")+"e.body LIKE ?",*args,"Estado: Resuelta → En atención%")}
+                JOIN projects p ON p.id=i.project"""+issue_scope+" AND e.body LIKE ?",*visibility_args,"Estado: Resuelta → En atención%")}
             reopened_count=sum(i["id"] in reopened and i["state"] not in ("Resuelta","Cerrada") for i in issues)
             dashboard_sla=sla_catalog.clocks(db,issues,now)
         return page("panel.html",stats=stats,teams=teams,people=sorted(people.items(), key=lambda pair:pair[1]),

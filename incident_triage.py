@@ -31,7 +31,7 @@ def directory(db, uid, admin, now):
     own=routing_policy.actor_department(db,uid)
     areas=routing_policy.authorized_areas(db,uid,admin)
     by_area={}
-    for row in routing_policy.candidates(db,actor=None if admin else uid):
+    for row in routing_policy.candidates(db,actor=None if routing_policy.global_operations(db,uid,admin) else uid):
         area=areas.get(sla_catalog.normalized_area(row["area"]))
         if area:
             by_area.setdefault(area,[]).append(dict(id=str(row["id"]),name=row["name"],
@@ -87,6 +87,14 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         if value not in directory["areas"]:
             raise notice("Selecciona un área registrada.")
         if area!=value:
+            if area and issue["state"] not in ("Resuelta","Cerrada") and routing_policy.global_operations(db,uid,directory.get("admin",False)):
+                actor=routing_policy.actor_role(db,uid)
+                if not iam_catalogs.effective(db,uid,actor).get("state"):
+                    raise notice("No tienes permiso para escalar incidencias.",403)
+                if state!="Escalada":
+                    changes.append("Estado: "+state+" → Escalada")
+                state="Escalada"
+                changes.append("Escalamiento: "+area+" → "+value)
             changes.append(f"Área: {area or 'Sin área'} → {value}")
         area = value
         if area!=issue["area"] and kind and not any(r["code"]==kind for r in sla_catalog.available(db,issue["project"],area)):

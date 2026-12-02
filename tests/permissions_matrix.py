@@ -67,20 +67,52 @@ def main():
         call("/roles",cookie="admin",data=matrix("role","Administrador",{"manage":"0"}),status=403)
         call("/roles",cookie="admin",data=matrix("user",1,{"manage":"0"}),status=403)
         assert iam_catalogs.effective(db,agent,"Agente")["manage"]
-        # An unclassified incident remains visible to authorized agents, but its
-        # initial area/type and assignment are reserved to supervisors.
+        # Unrouted incidents are hidden from agents until supervision routes them.
         pending=desk.issue_lifecycle.create(db,pid,"Pendiente de supervisor","Datos de prueba","Media","Nueva",agent,None,now)
         desk.assign_folio(db,pending,"pemex")
         db.conn.commit()
         pending_url="/incidencias/"+str(pending)
-        assert b"Pendiente de supervisor" in call("/incidencias")
-        assert "Pendiente de clasificación por un supervisor".encode() in call(pending_url)
+        assert b"Pendiente de supervisor" not in call("/incidencias")
+        assert b"Pendiente de supervisor" in call("/incidencias",cookie="supervisor")
+        call(pending_url,status=404)
+        call(pending_url,cookie="supervisor")
         assert b'new-assignee' not in call("/incidencias/nueva?cliente=general")
         assert b'new-assignee' in call("/incidencias/nueva?cliente=general",cookie="supervisor")
         def quick(path,field,value,who="agent",status=200):
             ident=int(path.rsplit("/",1)[1])
             current=db.one("SELECT updated FROM issues WHERE id=?",ident)["updated"]
             return call(path+"/quick-update",cookie=who,data=dict(campo=field,valor=value,version=current),api=True,status=status)
+        # Operational hierarchy: supervisor sees all projects, agents only their area.
+        independent=db.one("INSERT INTO projects(name,description,owner) VALUES('Proyecto independiente','',1) RETURNING id")["id"]
+        db.run("INSERT INTO members VALUES(?,?)",independent,other)
+        foreign=desk.issue_lifecycle.create(db,independent,"Folio externo de seguridad","Contenido reservado","Media","Nueva",other,None,now)
+        desk.assign_folio(db,foreign,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",foreign,"official-sla-1","Redes Farmacia")
+        attachment=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",foreign,"privado.txt",b"secreto")["id"]
+        transfer=desk.issue_lifecycle.create(db,pid,"Solicitud de escalamiento","Prueba","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,transfer,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",transfer,"official-sla-16",area)
+        session("other",other)
+        db.conn.commit()
+        foreign_url="/incidencias/"+str(foreign)
+        assert b"Folio externo de seguridad" not in call("/incidencias")
+        assert b"Folio externo de seguridad" in call("/incidencias",cookie="supervisor")
+        call(foreign_url,status=404)
+        call(foreign_url+"/chat",status=404)
+        call(foreign_url+"/archivos/"+str(attachment),status=404)
+        quick(foreign_url,"prioridad","Alta",status=404)
+        assert all(x["id"]!=foreign for x in desk.bi.records(db,agent,False,now))
+        assert any(x["id"]==foreign for x in desk.bi.records(db,supervisor,False,now))
+        assert b"secreto"==call(foreign_url+"/archivos/"+str(attachment),cookie="supervisor")
+        transfer_url="/incidencias/"+str(transfer)
+        quick(transfer_url,"area","Redes Farmacia",status=400)
+        quick(transfer_url,"area","Redes Farmacia",who="supervisor")
+        assert db.one("SELECT state,assignee FROM issues WHERE id=?",transfer)["state"]=="Escalada"
+        assert db.one("SELECT assignee FROM issues WHERE id=?",transfer)["assignee"] is None
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",transfer)["area"]=="Redes Farmacia"
+        call(transfer_url,status=404)
+        call(transfer_url,cookie="other")
+        call(transfer_url,cookie="supervisor")
         # Department restrictions cap individual grants; cross-area access is explicit,
         # directional and never adds project membership.
         pharmacy=db.one("SELECT id FROM iam_departments WHERE name='Redes Farmacia'")["id"]
@@ -153,16 +185,16 @@ def main():
         assert iam_catalogs.effective(db,agent,"Agente")["assign"]
         call("/roles",cookie="admin",data=matrix("user",agent,{"assign":"inherit"}),status=303)
         session("agent",agent);db.conn.commit()
-        quick(url,"responsable",str(second),who="other",status=403)
+        quick(url,"responsable",str(second),who="other",status=404)
         call("/roles",cookie="admin",data=department_matrix(pharmacy,delegations=(dep,)),status=303)
         session("other",other);db.conn.commit()
-        assert desk.routing_policy.can_manage_area(db,other,False,area)
+        assert not desk.routing_policy.can_manage_area(db,other,False,area)
         assert not desk.routing_policy.can_manage_area(db,agent,False,"Redes Farmacia")
-        quick(url,"responsable",str(second),who="other")
-        quick(url,"responsable",str(agent),who="other")
+        quick(url,"responsable",str(second),who="other",status=404)
+        quick(url,"responsable",str(agent),who="other",status=404)
         call("/roles",cookie="admin",data=matrix("user",other,{"cross_area":"0"}),status=303)
         session("other",other);db.conn.commit()
-        quick(url,"responsable",str(second),who="other",status=403)
+        quick(url,"responsable",str(second),who="other",status=404)
         call("/roles",cookie="admin",data=matrix("user",other,{"cross_area":"inherit"}),status=303)
         session("other",other);db.conn.commit()
         call("/roles",cookie="admin",data=matrix("user",second,{"receive_assignment":"0"}),status=303)
@@ -186,11 +218,13 @@ def main():
         assert db.one("SELECT id FROM security_events WHERE kind='permisos_departamento'")
         print("Restricciones de departamento, colaboración direccional y aislamiento de proyectos verificados.",flush=True)
         for field,value in (("area",area),("kind","official-sla-16"),("responsable",str(second))):
-            quick(pending_url,field,value,status=403)
-        call(pending_url,data=dict(action="assign",version=now,assignee=second),status=403)
-        call(pending_url,data=dict(version=now,state="Nueva",body="Prueba",area=area,kind="official-sla-16",assignee=second),status=403)
+            quick(pending_url,field,value,status=404)
+        call(pending_url,data=dict(action="assign",version=now,assignee=second),status=404)
+        call(pending_url,data=dict(version=now,state="Nueva",body="Prueba",area=area,kind="official-sla-16",assignee=second),status=404)
         assert not db.one("SELECT issue FROM issue_class WHERE issue=?",pending)
         quick(pending_url,"area",area,who="supervisor")
+        assert b"Pendiente de supervisor" in call("/incidencias")
+        assert "Pendiente de clasificación por un supervisor".encode() in call(pending_url)
         quick(pending_url,"kind","official-sla-16",status=403)
         quick(pending_url,"responsable",str(second),status=403)
         call("/chat-interno/"+str(second),data=dict(assignment=pending),status=404)

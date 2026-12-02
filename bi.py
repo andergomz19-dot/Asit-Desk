@@ -42,8 +42,9 @@ def filters(env,now,notice):
     return result,start,end
 
 def records(db,uid,admin,now):
-    scope="" if admin else " WHERE i.project IN (SELECT project FROM members WHERE uid=?)"
-    args=() if admin else (uid,)
+    import routing_policy
+    predicate,args=routing_policy.issue_scope(db,uid,admin)
+    scope=" WHERE "+predicate
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
         u.name AS assigned,u.department AS assigned_area,r.uid AS resolver,v.name AS resolved_by,v.department AS resolver_area,
@@ -131,10 +132,12 @@ def dataset(db,uid,admin,env,now,notice):
     all_rows=records(db,uid,admin,now)
     # Report filter choices are active configured staff, never administrators.
     # Preserve historic attribution in unfiltered data; do not rewrite old closures.
-    staff_scope="" if admin else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
+    import routing_policy
+    global_scope=routing_policy.global_operations(db,uid,admin)
+    staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
     staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
-        AND u.role<>'Administrador'"""+staff_scope+" ORDER BY u.name,u.id",*(() if admin else (uid,uid)))
+        AND u.role<>'Administrador'"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
