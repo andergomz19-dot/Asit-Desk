@@ -157,6 +157,44 @@
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:(data.active_priorities||data.priorities);
     return values.map(name=>({id:name,name}));
   }
+  const terminal = s => ['Resuelta','Cerrada'].includes(s);
+  function closureFields(ctx) {
+    const list=$('#choices');
+    list.querySelector('.quick-closure')?.remove();
+    ctx.closure=null;
+    if(ctx.key!=='estatus'||!terminal(ctx.staged)||ctx.staged===ctx.row.dataset.estatus)return;
+    const row=ctx.row, catalog=data.closure||{}, box=node('div','','quick-closure');
+    const norm=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
+    const kinds=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area)));
+    const people=options({row,key:'responsable'}).filter(p=>p.id!=='ninguno');
+    const assigned=people.find(p=>p.id===row.dataset.responsable);
+    const kind=kinds.find(c=>c.code===row.dataset.kind);
+    const clients=Object.entries(catalog.clients||{}).filter(([id])=>!row.dataset.closureClient||id===row.dataset.closureClient);
+    const solutions=catalog.solutions||[];
+    box.append(node('strong','Datos de resolución y cierre'));
+    if(!row.dataset.area||!people.length||!kinds.length||!clients.length||!solutions.length){
+      box.append(node('p','Completa primero el área, la clasificación y los responsables autorizados. No se guardará el cierre.'));
+      list.append(box);save.disabled=true;position();return;
+    }
+    const fields={};
+    const previous=data.closure_records?.[row.dataset.id]||{};
+    function select(key,label,items,preset,locked=false){
+      const wrap=node('label',label), el=node('select','');
+      el.required=true;el.name=key;
+      const blank=node('option','Selecciona…');blank.value='';el.append(blank);
+      for(const [value,text] of items){const opt=node('option',text);opt.value=value;el.append(opt);}
+      if(items.some(([id])=>id===preset))el.value=preset;
+      el.disabled=locked;wrap.append(el);box.append(wrap);fields[key]=el;
+    }
+    select('closure_client','Cliente',clients,row.dataset.closureClient||previous.client||'',!!row.dataset.closureClient);
+    select('closure_resolver','Resolvió',people.map(p=>[p.id,p.name]),assigned?.id||String(previous.resolver||''),!!assigned);
+    select('closure_classification','Clasificación',kinds.map(c=>[c.code,(c.subarea?c.subarea+' · ':'')+c.name]),kind?.code||previous.classification||'',!!kind);
+    select('closure_solution','Tipo de solución',solutions.map(s=>[s.code,s.name]),previous.solution_code||'');
+    const wrap=node('label','Respuesta al solicitante'), body=node('textarea','');
+    body.name='body';body.required=true;body.maxLength=4000;body.rows=3;wrap.append(body);box.append(wrap);fields.body=body;
+    ctx.closure=fields;
+    list.append(box);position();
+  }
   function choose(ctx) {
     const list=$('#choices');
     list.replaceChildren();
@@ -181,6 +219,7 @@
         list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
         ctx.staged=opt.id; $('#pending').textContent=opt.name;
         save.disabled=ctx.staged===ctx.row.dataset[ctx.key];
+        closureFields(ctx);
         
       };
       list.append(b);
@@ -212,7 +251,7 @@
   }
   tbody.addEventListener('click',e=>{
     const button=e.target.closest('button[data-cell]');
-    if(!button || button.dataset.cell==='estatus' || editor?.saving) return;
+    if(!button || (button.dataset.cell==='estatus'&&!data.directory.admin) || editor?.saving) return;
     if(editor) close();
     const row=button.closest('tr'),key=button.dataset.cell;
     editor={row,key,button,staged:row.dataset[key],saving:false};
@@ -239,12 +278,20 @@
     const ctx=editor;
     if(!ctx || ctx.saving || save.disabled) return;
     const {row,key,staged}=ctx;
+    const extra={};
+    if(key==='estatus'&&terminal(staged)){
+      if(!ctx.closure)return;
+      for(const [name,el] of Object.entries(ctx.closure)){
+        if(!el.value.trim()){el.reportValidity();el.focus();return;}
+        extra[name]=el.value;
+      }
+    }
     ctx.saving=true; save.disabled=true; row.setAttribute('aria-busy','true');
     $('#choices').inert=true; $('#pending').textContent='Guardando…';
     try {
       const r=await fetch('/incidencias/'+row.dataset.id+'/quick-update',{method:'POST',
         headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},
-        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version)})});
+        body:JSON.stringify({campo:key,valor:staged==='ninguno'?'':staged,version:Number(row.dataset.version),...extra})});
       const result=await r.json();
       if(!r.ok) throw new Error(result.error||'Error al guardar.');
       const {closure: savedClosure,sla,...rowResult}=result;
