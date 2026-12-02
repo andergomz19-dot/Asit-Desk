@@ -221,7 +221,9 @@ def main():
         check_class("v4-qa-sys","CNBV | Error al consultar autorización en portal",qa_notice+"El módulo de autorizaciones no carga.",None,"cnbv",area_only="Sistemas",priority="Media")
         check_class("v4-qa-review","CNBV | Prestador no reconoce convenio",qa_notice+"Tipo de prestador desconocido.",None,"cnbv",priority="Media")
         duplicate=project("QA PEMEX duplicado")
-        db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",duplicate,"pemex")
+        duplicate2=project("QA PEMEX duplicado B")
+        for pid in (duplicate,duplicate2):
+            db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",pid,"pemex")
         check_class("v4-duplicate-global","PEMEX | Falta de medicamento","No cuenta con disponibilidad del medicamento.","official-sla-8","pemex",priority="Media")
         check_class("v4-duplicate-area","PEMEX | Error al consultar autorización en portal","Reporte CAT",None,"pemex",area_only="Sistemas",priority="Media")
         check_class("v4-duplicate-conflict","PEMEX | Falta de medicamento","El sistema no responde.",None,"pemex",priority="Media")
@@ -237,7 +239,8 @@ def main():
         assert dict(db.one("SELECT project,state,assignee,updated FROM issues WHERE id=?",ticket["id"]))==before
         assert db.one("SELECT COUNT(*) AS n FROM events WHERE issue=?",ticket["id"])["n"]==before_events
         call("/incidencias/"+str(ticket["id"]),cookie="learner",expected=404)
-        db.run("INSERT INTO archived_projects(project) VALUES(?)",duplicate)
+        for pid in (duplicate,duplicate2):
+            db.run("INSERT INTO archived_projects(project) VALUES(?)",pid)
         print("Clasificador contextual: 33 casos de recepción y diagnóstico admin aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
