@@ -1,5 +1,6 @@
 """Presencia por sesión y actualización atómica de incidencias."""
 import json
+import access_policy
 import closure_catalog
 import iam_catalogs
 import routing_policy
@@ -66,9 +67,9 @@ def response(data):
 
 def update(db, issue, form, directory, states, priorities, uid, now, notice):
     field, value = form.get("campo"), form.get("valor")
-    if field=="estatus":
-        raise notice("Abre la incidencia para modificar su estado.",403)
-    if field not in ("area","responsable","prioridad","kind") or not isinstance(value,str):
+    if field=="estatus" and (not directory.get("admin",False) or routing_policy.actor_role(db,uid)!="Administrador"):
+        raise notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
+    if field not in ("area","responsable","prioridad","kind","estatus") or not isinstance(value,str):
         raise notice("Campo u opción inválida.")
     iid, project = issue["id"],str(issue["project"])
     assignee,area,state,priority = issue["assignee"],issue["area"],issue["state"],issue["priority"]
@@ -126,7 +127,23 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
         if priority!=value:
             changes.append(f"Prioridad: {priority} → {value}")
         priority=value
-    if form.get("version") != issue["updated"]:
+    closure_body=""
+    if field=="estatus":
+        if value not in states:
+            raise notice("Estado inválido.")
+        flags=iam_catalogs.effective(db,uid,"Administrador")
+        access_policy.transition(flags,state,value,notice)
+        if state==value:
+            raise notice("Selecciona un estado diferente.")
+        changes.append("Estado: "+state+" → "+value)
+        state=value
+        if closure_catalog.needs(issue["state"],state):
+            closure_body=form.get("body","")
+            if not isinstance(closure_body,str) or not 0<len(closure_body.strip())<=4000:
+                raise notice("La respuesta es obligatoria para resolver o cerrar la incidencia (máximo 4000 caracteres).")
+            closure_body=closure_body.strip()
+            form=closure_catalog.prepare_resolution(db,issue,form,closure_body,uid,notice)
+    if type(form.get("version")) is not int or form.get("version") != issue["updated"]:
         raise notice("Otra persona modificó esta incidencia. Actualiza la bandeja antes de continuar.",409)
     version=max(now,issue["updated"]+1)
     if not db.run("""UPDATE issues SET state=?,priority=?,assignee=?,updated=?
@@ -141,11 +158,15 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     elif state!=issue["state"]:
         resolution(db,iid,uid,state)
     from maildesk import queue_update
-    queue_update(db,iid,issue["state"],state,[x for x in changes if not x.startswith("Estado:")])
+    if closure_body:
+        actor=db.one("SELECT name FROM users WHERE id=?",uid)
+        db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,actor["name"],closure_body,now)
+    queue_update(db,iid,issue["state"],state,[x for x in changes if not x.startswith("Estado:")],closure_body)
     if changes:
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
-                     iid,uid,"\n".join(changes),now)
-        db.run("INSERT INTO internal_events VALUES(?)",event["id"])
+                     iid,uid,"\n".join(changes+([closure_body] if closure_body else [])),now)
+        if not closure_body:
+            db.run("INSERT INTO internal_events VALUES(?)",event["id"])
     return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,kind=kind,sla=sla_catalog.view_clock(clock,area,state,now),
                          **({"closure":dict(closure_catalog.existing(db,iid),classification=clock.get("classification_close",""))} if closure_catalog.needs(issue["state"],state) else {})))
 
