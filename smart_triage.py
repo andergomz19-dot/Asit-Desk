@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "3.0"
+VERSION = "3.1"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -43,6 +43,25 @@ SYNONYMS["negativa de servicio"] += ("no le quisieron dar servicio", "se negaron
 SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar")
 SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "precio distinto al autorizado")
 SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no recuerda su contrasena")
+# Stock shortages are expressed as reported events, not just catalog labels.
+# Restrict gaps to grammatical modifiers; do not infer a shortage from a
+# request to check availability, a prescription, a drug name, or an NUR.
+STOCKOUT_PATTERNS = tuple(re.compile(p) for p in (
+    r"\bno (?:se )?(?:cuenta|cuentan|contaba|contaban) con (?:la )?(?:suficiente )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicina|medicinas|f[aá]rmacos?)\b",
+    r"\b(?:sin|no (?:hay|habia|tiene|tienen|tenia|tenian)) (?:la )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicinas?|farmacos?)\b",
+    r"\b(?:medicamentos?|medicinas?|farmacos?) (?:solicitad[oa]s? |recetad[oa]s? )?(?:no (?:esta|estan|estaba|estaban) disponible[s]?|sin (?:existencia[s]?|stock|disponibilidad)|agotad[oa]s?)\b",
+    r"\b(?:sin (?:poder )?(?:obtener|conseguir)|no (?:pudo|pudieron) (?:obtener|conseguir)) (?:el |los |la |las )?(?:medicamentos?|medicinas?|farmacos?)\b",
+    r"\b(?:no (?:tienen|tiene|tenian|tenia|cuentan con|cuenta con)|no hay) (?:el |los |la |las )?(?:medicamentos?|medicinas?|farmacos?)\b",
+    r"\b(?:farmacia|sucursal|mostrador) (?:les? )?(?:informo|indic[oó]|confirmo) que (?:el )?(?:medicamento|producto) (?:esta |estaba )?(?:agotado|sin existencia[s]?)\b",
+))
+NO_STOCKOUT = re.compile(r"\b(?:no (?:hay|existe|presenta|tiene) (?:una )?falta de medicamentos?|no (?:hay|existe) desabasto de medicamentos?|no falta (?:el )?medicamento)\b")
+def stockout(words):
+    text=" ".join(words)
+    # Explicit denial of shortage must not be interpreted as lack of stock.
+    if NO_STOCKOUT.search(text):
+        return False
+    return any(p.search(text) for p in STOCKOUT_PATTERNS)
+
 STOP = frozenset("de del la las el los un una unos unas a al en por para y o con se que su sus".split())
 GENERIC = frozenset(("otros","otras","otro","otra","general","solicitud","incidencia","soporte","ayuda","consulta"))
 # Short identifiers must be exact. Never confuse NUR/EAN/ABC or numeric identifiers.
@@ -68,7 +87,7 @@ def clean_body(body):
                 break
         if normalized in ("saludos","saludos cordiales","atentamente","best regards","regards"):
             break
-        lines.append(re.sub(r"https?://\S+", " ", line))
+        lines.append(re.sub(r"https?://\S+", " ", line).replace("**","").replace("__",""))
     return "\n".join(lines)
 
 def near(a,b):
@@ -105,6 +124,11 @@ def aliases(row):
 
 def evidence(row,words):
     name=tokens(row["name"])
+    if " ".join(name)=="falta de medicamento":
+        if NO_STOCKOUT.search(" ".join(words)):
+            return (0,"sin falta de medicamento reportada")
+        if stockout(words):
+            return (96,"hecho contextual de desabasto")
     # A generic or single-token category cannot auto-route on its own.
     if len([w for w in name if w not in STOP and w not in GENERIC])>=2:
         if phrase_match(words,name):return (100,"exacta")
@@ -199,7 +223,7 @@ def routing_text(subject,body):
     # Ignore administrative fields that are not the actual incident.
     lines=[]
     for line in clean_body(body).splitlines():
-        if re.match(r"^\s*(?:de|from|nombre(?: del (?:cliente|agente|paciente|solicitante))?|telefono|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|fecha(?: de llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
+        if re.match(r"^\s*(?:de|from|nombre(?: del (?:cliente|agente|paciente|solicitante))?|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|nur(?: o referencia)?|referencia|fecha(?: y hora)?(?: de (?:la )?llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
             continue
         lines.append(line)
     return tokens(subject[:200]),tokens("\n".join(lines))
@@ -215,6 +239,9 @@ def area_evidence(subject,body,records,active_areas,project):
             signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
     active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
     active_by_words.update({" ".join(tokens(v)):v for v in active_areas.values()})
+    pharmacy=active_by_words.get("redes farmacia")
+    if pharmacy and any(stockout(words) for words in (head,content)):
+        signals.add(pharmacy)
     for key,phrases in AREA_SIGNALS.items():
         area=active_by_words.get(key)
         if area and any(phrase_match(words,tokens(phrase)) for words in (head,content) for phrase in phrases):
