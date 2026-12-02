@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "4.0"
+VERSION = "5.0"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -18,7 +18,7 @@ SYNONYMS = {
     "carga de lista de precios": ("cargar lista de precios", "importar lista de precios"),
     "analisis de lista de precios": ("analizar lista de precios", "revisar lista de precios"),
     "solicitud de reportes": ("solicito reporte", "solicitar reporte", "generar reporte", "solicitud de reporte"),
-    "validacion de estado de cuenta": ("validar estado de cuenta", "revisar estado de cuenta"),
+    "validacion de estado de cuenta": ("validar estado de cuenta", "revisar estado de cuenta", "validar el estado de cuenta", "revisar el estado de cuenta"),
     "actualizacion abc": ("actualizar abc", "actualiza abc"),
     "cambios de directorio web": ("actualizar directorio web", "modificar directorio web"),
     "formateo de usuarios y contrasenas": ("restablecer contrasena", "resetear contrasena", "recuperar contrasena"),
@@ -40,7 +40,7 @@ SYNONYMS.update({
 })
 SYNONYMS["falta de medicamento"] += ("no cuentan con el medicamento", "no tienen medicina", "medicamento no disponible", "no hay existencia del medicamento")
 SYNONYMS["negativa de servicio"] += ("no le quisieron dar servicio", "se negaron a atender", "no quisieron atender")
-SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar")
+SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar", "liberacion del nur", "nur retenido")
 SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "diferencia de importes", "precio distinto al autorizado", "discrepancia en el importe")
 SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no recuerda su contrasena")
 # Stock shortages are expressed as reported events, not just catalog labels.
@@ -261,10 +261,10 @@ AREA_SIGNALS = {
         "liberacion de nur", "nur retenido", "validar receta", "validacion de recetas", "cambio de equivalencias"),
     "redes personas morales": ("alta de proveedor persona moral", "contrato de persona moral",
         "facturacion de persona moral", "lista de precios de proveedor", "diferencia de precios",
-        "precio no coincide", "validar estado de cuenta", "validacion de estado de cuenta", "actualizar abc",
+        "precio no coincide", "validar estado de cuenta", "validar el estado de cuenta", "validacion de estado de cuenta", "actualizar abc",
         "cargar lista de precios", "carga de lista de precios", "cambios de directorio web", "actualizar directorio institucional"),
     "redes personas fisicas": ("alta de medico", "alta del medico", "registro de medico",
-        "actualizar datos del medico", "actualizar directorio de medicos", "tabulador medico",
+        "actualizar datos del medico", "actualizar los datos del medico", "actualizar el domicilio del medico", "actualizar directorio de medicos", "tabulador medico",
         "consultorio no aparece en directorio"),
     "sistemas": ("error de acceso a callmed", "no puedo iniciar sesion en callmed",
         "no puede iniciar sesion en callmed", "callmed no funciona", "callmed no carga",
