@@ -96,11 +96,11 @@ def main():
         result=api(url,dict(campo="area",valor="CAT",version=result["version"]))
         result=api(url,dict(campo="responsable",valor="2",version=result["version"]))
         assert result["estatus"]=="Escalada"
-        assert 'button data-cell="estatus"' not in request("/incidencias")
+        assert 'button class="triage-pill" data-cell="estatus"' in request("/incidencias")
         payload=dict(campo="estatus",valor="Resuelta",version=result["version"])
-        api(url,payload,status=403)
+        api(url,payload,status=400)
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Escalada"
-        # Complete classification only from detail; the resolver and area are derived from the ticket.
+        # Complete classification from detail in this regression; the resolver and area are derived from the ticket.
         detail=dict(state="Resuelta",version=result["version"],body="Configuración validada.",
                     closure_client="pemex",closure_solution="solution-type-cliente",closure_classification="official-sla-13")
         request("/incidencias/1",dict(detail,closure_solution=""),status=400)
@@ -117,7 +117,7 @@ def main():
         assert db.one("SELECT uid FROM resolutions WHERE issue=1")["uid"]==2
         assert desk.sla_catalog.normalized_area(db.one("SELECT area_name FROM issue_closure WHERE issue=1")["area_name"])=="cat"
         stamp=db.one("SELECT updated FROM issues WHERE id=1")["updated"]
-        api(url,dict(campo="estatus",valor="Cerrada",version=stamp),status=403)
+        api(url,dict(campo="estatus",valor="Cerrada",version=stamp),status=400)
         request("/incidencias/1",dict(detail,state="Cerrada",version=stamp),status=303)
         assert db.one("SELECT state FROM issues WHERE id=1")["state"]=="Cerrada"
         assert db.one("SELECT classification_close FROM issue_sla WHERE issue=1")["classification_close"]=="official-sla-13"
