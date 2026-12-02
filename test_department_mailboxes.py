@@ -5,6 +5,9 @@ from unittest.mock import patch
 import outlook
 import maildesk
 import smart_triage
+import ai_triage
+import os
+import json
 import routing_policy
 from unittest.mock import Mock
 
@@ -141,7 +144,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"3.2")
+        self.assertEqual(info["version"],"4.0")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
@@ -281,6 +284,64 @@ class SmartMailTriage(unittest.TestCase):
     def test_domain_forced_mailbox_remains_isolated(self):
         result,_=self.classify("Hospital rechaza carta de autorización","Reporte CAT",forced_area="Sistemas")
         self.assertEqual(result[2:5],(None,None,None))
+
+
+    def test_simulation_disclaimer_is_not_cancellation(self):
+        result,_=self.classify("PEMEX | Receta sin surtir por falta de existencias","Datos ficticios; no corresponde a una solicitud de atención real. No contactar proveedores ni gestionar servicios reales.")
+        self.assertEqual(result[2]["code"],"farm")
+        self.assertEqual(result[3],"Redes Farmacia")
+    def test_ai_disabled_by_default(self):
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"0","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model") as provider:
+            self.classify("Consulta","El portal presenta una falla extraña")
+            provider.assert_not_called()
+    def test_ai_validated_category_and_no_person_without_corroboration(self):
+        self.rows.append(dict(code="technical",name="Diagnóstico técnico",areas=["Sistemas"],people=[7],archived=0,project=None,description=""))
+        def model(payload):
+            option=next(c for c in payload["clasificaciones"] if c["nombre"]=="Diagnóstico técnico")
+            return dict(decision="route",certainty="strong",area=option["area"],classification=option["id"])
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model",side_effect=model):
+            result,info=self.classify("Solicitud de apoyo","Al ingresar a una pantalla de consulta aparece una falla",[dict(id=7,area="Sistemas")])
+        self.assertEqual(result[2]["code"],"technical")
+        self.assertEqual(result[3:5],("Sistemas",None))
+        self.assertTrue(info["ai_used"])
+    def test_ai_preserves_local_routing_on_timeout(self):
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model",side_effect=TimeoutError):
+            result,info=self.classify("Error al consultar autorización en portal","Reporte CAT")
+        self.assertEqual(result[2:5],(None,"Sistemas",None))
+        self.assertIn("servicio no disponible",info["reason"])
+    def test_ai_cannot_choose_unknown_or_mismatched_catalog(self):
+        for response in (dict(decision="route",certainty="strong",area="999",classification=""),dict(decision="route",certainty="strong",area="4",classification="999"),dict(decision="route",certainty="uncertain",area="4",classification=""),dict(decision="route",certainty="strong",area="4",classification="",assignee="7")):
+            with self.subTest(response=response),patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model",return_value=response):
+                result,_=self.classify("Solicitud de apoyo","Al ingresar a una pantalla de consulta aparece una falla")
+                self.assertEqual(result[2:5],(None,None,None))
+    def test_ai_never_overrides_conflict_or_cancelled_or_forced_mailbox(self):
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model") as provider:
+            for subject,body,forced in (("Falta de medicamento","El sistema no responde",None),("Reporte","No cuenta con disponibilidad del medicamento. Solicitud cancelada.",None),("Reporte","Al ingresar a una pantalla aparece una falla","Sistemas")):
+                self.classify(subject,body,forced_area=forced)
+            provider.assert_not_called()
+    def test_ai_minimizes_data_and_uses_opaque_catalog_ids(self):
+        def model(payload):
+            raw=json.dumps(payload,ensure_ascii=False)
+            for secret in ("Ximena","ximena","Paredes","paredes","secret123","1234567890","losartan","example.test","private"):
+                self.assertNotIn(secret,raw)
+            return dict(decision="review",certainty="uncertain",area="",classification="")
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model",side_effect=model) as provider:
+            self.classify("Solicitud de apoyo 1234567890","Nombre del solicitante: Ximena Paredes\nCorreo electrónico: private@example.test\nAl ingresar a una pantalla de consulta aparece una falla secret123 Losartan")
+            provider.assert_called_once()
+    def test_ai_transport_requests_strict_schema_and_no_storage(self):
+        from unittest.mock import MagicMock
+        response=MagicMock()
+        response.__enter__.return_value.read.return_value=json.dumps(dict(status="completed",output=[dict(type="message",content=[dict(type="output_text",text=json.dumps(dict(decision="review",certainty="uncertain",area="",classification="")))])])).encode()
+        opener=MagicMock()
+        opener.open.return_value=response
+        with patch.dict(os.environ,{"OPENAI_API_KEY":"test","ASIT_TRIAGE_AI_MODEL":"gpt-4.1-mini"}),patch.object(ai_triage,"build_opener",return_value=opener):
+            self.assertEqual(ai_triage.request_model({"asunto":"error"} )["decision"],"review")
+        req=opener.open.call_args.args[0]
+        payload=json.loads(req.data)
+        self.assertFalse(payload["store"])
+        self.assertTrue(payload["text"]["format"]["strict"])
+        self.assertEqual(opener.open.call_args.kwargs["timeout"],8)
+        self.assertEqual(req.full_url,"https://api.openai.com/v1/responses")
 
 if __name__=="__main__":
     unittest.main()
