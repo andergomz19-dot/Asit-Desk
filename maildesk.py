@@ -100,7 +100,7 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None):
     import smart_triage
     def note(reason,**extra):
         if diagnostic is not None:
-            diagnostic.update(reason=reason,**extra)
+            diagnostic.update({"version":smart_triage.VERSION,"reason":reason,**extra})
     # Client identification uses only the current subject and unquoted body.
     clients=smart_triage.clients_in(subject[:200])|smart_triage.clients_in(smart_triage.clean_body(body))
     if len(clients)>1:
@@ -209,7 +209,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)
                 sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,"",state,uid,now,ValueError)
             if not automatic:
-                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "3.1")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
