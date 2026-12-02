@@ -84,6 +84,8 @@ DOMAIN_PATTERNS = {
         r"\b(?:rechazo|negativa) (?:de |del )?(?:la )?(?:carta de autorizacion|autorizacion|convenio) (?:en|por|del) (?:el |un |la )?(?:hospital|clinica|sanatorio)\b",
         r"\b(?:validacion|revision|confirmacion) de (?:el |del )?convenio (?:y autorizacion )?hospitalari[oa]\b",
         r"\b(?:hospital|clinica|sanatorio|persona moral) (?:sin (?:un )?convenio(?: activo)?|no (?:reconoce|acepta|tiene) (?:el |un )?convenio)\b",
+        r"\b(?:actualizar|modificar|incorporar|registrar) (?:\w+ ){0,5}(?:directorio de prestadores institucionales|directorio institucional)\b",
+        r"\b(?:validar|conciliar|revisar) (?:el )?(?:estado de cuenta|movimientos administrativos) (?:del|de un) prestador institucional\b",
     ),
     "sistemas": (
         r"\b(?:error|falla|fallo|problema) (?:al|para) (?:consultar|visualizar|cargar|generar|registrar|abrir) (?:la |una |las )?(?:autorizacion(?:es)?|folio[s]?|nur|receta[s]?) (?:en|del) (?:el |la )?(?:portal|plataforma|sistema|callmed)\b",
@@ -255,10 +257,12 @@ AREA_SIGNALS = {
         "medicamento agotado", "no cuentan con el medicamento", "medicamento sin existencia",
         "medicamento no disponible", "farmacia no surte", "no surtieron la receta",
         "farmacia no acepta receta", "desabasto de medicamento", "problema en mostrador",
-        "cambio de ean", "ean incorrecto", "liberar nur", "liberar el nur"),
+        "cambio de ean", "ean incorrecto", "liberar nur", "liberar el nur", "liberacion del nur",
+        "liberacion de nur", "nur retenido", "validar receta", "validacion de recetas", "cambio de equivalencias"),
     "redes personas morales": ("alta de proveedor persona moral", "contrato de persona moral",
         "facturacion de persona moral", "lista de precios de proveedor", "diferencia de precios",
-        "precio no coincide", "validar estado de cuenta", "actualizar abc"),
+        "precio no coincide", "validar estado de cuenta", "validacion de estado de cuenta", "actualizar abc",
+        "cargar lista de precios", "carga de lista de precios", "cambios de directorio web", "actualizar directorio institucional"),
     "redes personas fisicas": ("alta de medico", "alta del medico", "registro de medico",
         "actualizar datos del medico", "actualizar directorio de medicos", "tabulador medico",
         "consultorio no aparece en directorio"),
@@ -287,7 +291,7 @@ def routing_text(subject,body):
             closed=bool(re.search(r"\b(?:ya (?:fue|fueron|esta|estan) (?:atendid[oa]s?|resuelt[oa]s?|cerrad[oa]s?)|ya atendid[oa]s?|conversacion historica independiente|reporte historico independiente)\b",normalized))
             if historical and closed and not re.search(r"\b(?:sigue|continua|reaparece|persiste|actualmente|pendiente de resolver)\b",normalized):
                 continue
-            if has_positive_request and re.match(r"^no se solicita (?:modificar|cambiar|actualizar) (?:el |la |los |las )?",normalized) and not re.search(r"\b(?:cancelad[oa]|cancelar|ya se resolvio|sin embargo|pero)\b",normalized):
+            if has_positive_request and re.match(r"^no se solicita (?:(?:modificar|cambiar|actualizar) (?:el |la |los |las )?|(?:una |la )?nueva autorizacion(?: ni sustituir el medicamento)?$)",normalized) and not re.search(r"\b(?:cancelad[oa]|cancelar|ya se resolvio|sin embargo|pero)\b",normalized):
                 continue
             # A comparison of possible labels, not evidence of either problem.
             if re.match(r"^se busca distinguir\b",normalized) and not re.search(r"\b(?:ocurrio|reporta|presenta|sigue|persiste)\b",normalized):
@@ -295,15 +299,10 @@ def routing_text(subject,body):
             current.append(sentence)
     return tokens(subject[:200]),tokens("\n".join(current))
 
-def area_evidence(subject,body,records,active_areas,project):
-    """Return strong area evidence, with conflicts visible to the caller."""
+def department_evidence(subject,body,active_areas):
+    """Department intent independent of the specific classification catalog."""
     head,content=routing_text(subject,body)
     signals=set()
-    for row in records:
-        if row["archived"] or row["project"] not in (None,project):
-            continue
-        if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
-            signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
     active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
     active_by_words.update({" ".join(tokens(v)):v for v in active_areas.values()})
     for key in domain_facts(head)|domain_facts(content):
@@ -325,6 +324,18 @@ def area_evidence(subject,body,records,active_areas,project):
                 signals.add(area)
             else:
                 return set(),"destino explícito no reconocido o inactivo"
+    return signals-{None},""
+
+def area_evidence(subject,body,records,active_areas,project):
+    """Resolve operational department first; catalog evidence only corroborates or exposes conflicts."""
+    signals,error=department_evidence(subject,body,active_areas)
+    if error:return set(),error
+    head,content=routing_text(subject,body)
+    for row in records:
+        if row["archived"] or row["project"] not in (None,project):
+            continue
+        if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
+            signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
     return signals-{None},""
 
 def decide_department(subject,body,records,active_areas,project,reason=""):
