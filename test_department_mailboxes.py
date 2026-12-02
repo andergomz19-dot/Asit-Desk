@@ -343,5 +343,18 @@ class SmartMailTriage(unittest.TestCase):
         self.assertEqual(opener.open.call_args.kwargs["timeout"],8)
         self.assertEqual(req.full_url,"https://api.openai.com/v1/responses")
 
+
+    def test_ai_assigns_only_unique_authorized_catalog_person_with_local_area_evidence(self):
+        self.rows.append(dict(code="technical",name="Diagnóstico técnico",areas=["Sistemas"],people=[7,9],archived=0,project=None,description=""))
+        def model(payload):
+            option=next(c for c in payload["clasificaciones"] if c["nombre"]=="Diagnóstico técnico")
+            return dict(decision="route",certainty="strong",area=option["area"],classification=option["id"])
+        with patch.dict(os.environ,{"ASIT_TRIAGE_AI_ENABLED":"1","OPENAI_API_KEY":"test"}),patch.object(ai_triage,"request_model",side_effect=model):
+            subject="Error al consultar autorización en portal"
+            result,_=self.classify(subject,"Reporte CAT",[dict(id=7,area="Sistemas"),dict(id=8,area="Sistemas"),dict(id=9,area="Redes Farmacia")])
+            self.assertEqual(result[3:5],("Sistemas",7))
+            result,_=self.classify(subject,"Reporte CAT",[dict(id=7,area="Sistemas"),dict(id=9,area="Sistemas")])
+            self.assertEqual(result[3:5],("Sistemas",None))
+
 if __name__=="__main__":
     unittest.main()
