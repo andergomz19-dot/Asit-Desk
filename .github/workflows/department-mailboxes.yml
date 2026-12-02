@@ -16,3 +16,5 @@ jobs:
           python-version: '3.13'
       - run: pip install -r requirements.txt
       - run: python -m unittest -v test_department_mailboxes
+      - name: Evaluación de precisión con los 10 correos sintéticos reales
+        run: python tests/qa_rf_benchmark.py

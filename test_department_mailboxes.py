@@ -413,5 +413,25 @@ class SmartMailTriage(unittest.TestCase):
         result,_=self.classify("Prestador no reconoce convenio","Tipo de prestador desconocido")
         self.assertEqual(result[2:5],(None,None,None))
 
+
+    def test_historical_closed_issue_does_not_conflict(self):
+        result,_=self.classify("Error en el portal","El sistema no responde. Una falta de medicamento corresponde a un antecedente ya atendido.")
+        self.assertEqual(result[3],"Sistemas")
+    def test_historical_unresolved_issue_still_conflicts(self):
+        result,_=self.classify("Error en el portal","El sistema no responde. El antecedente de falta de medicamento sigue pendiente de resolver.")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_scoped_exclusion_not_global_cancellation(self):
+        result,_=self.classify("Consulta con especialista","El convenio individual quedó inactivo.\nSolicitud del cliente:\nRegularizar el convenio individual del prestador.\nNo se solicita modificar el convenio de la clínica.")
+        self.assertEqual(result[3],"Redes Personas Físicas")
+    def test_scoped_exclusion_without_positive_request_still_abstains(self):
+        result,_=self.classify("Falta de medicamento","No se solicita modificar el pedido.")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_past_stockout_state_is_supported(self):
+        result,_=self.classify("Seguimiento","La farmacia informó que el medicamento solicitado estaba agotado.")
+        self.assertEqual(result[2]["code"],"farm")
+    def test_explicit_cancellation_not_erased_by_positive_request(self):
+        result,_=self.classify("Falta de medicamento","Solicitud del cliente:\nRevisar disponibilidad.\nNo se solicita modificar el pedido. Solicitud cancelada.")
+        self.assertEqual(result[2:5],(None,None,None))
+
 if __name__=="__main__":
     unittest.main()

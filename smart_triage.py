@@ -41,7 +41,7 @@ SYNONYMS.update({
 SYNONYMS["falta de medicamento"] += ("no cuentan con el medicamento", "no tienen medicina", "medicamento no disponible", "no hay existencia del medicamento")
 SYNONYMS["negativa de servicio"] += ("no le quisieron dar servicio", "se negaron a atender", "no quisieron atender")
 SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar")
-SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "precio distinto al autorizado")
+SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "diferencia de importes", "precio distinto al autorizado", "discrepancia en el importe")
 SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no recuerda su contrasena")
 # Stock shortages are expressed as reported events, not just catalog labels.
 # Restrict gaps to grammatical modifiers; do not infer a shortage from a
@@ -52,7 +52,7 @@ STOCKOUT_PATTERNS = tuple(re.compile(p) for p in (
     r"\b(?:no (?:pudo|pudieron|logro|lograron) surtir|no (?:se )?surtio|no surtieron) (?:la |su )?receta (?:por|debido a) (?:la )?(?:falta de (?:existencia[s]?|stock|disponibilidad)|desabasto)\b",
     r"\bno (?:se )?(?:cuenta|cuentan|contaba|contaban) con (?:la )?(?:suficiente )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicina|medicinas|f[aá]rmacos?)\b",
     r"\b(?:sin|no (?:hay|habia|tiene|tienen|tenia|tenian)) (?:la )?(?:disponibilidad|existencia|existencias|stock) (?:de |del )?(?:(?:el|la|los|las) )?(?:medicamentos?|medicinas?|farmacos?)\b",
-    r"\b(?:medicamentos?|medicinas?|farmacos?) (?:solicitad[oa]s? |recetad[oa]s? )?(?:no (?:esta|estan|estaba|estaban) disponible[s]?|sin (?:existencia[s]?|stock|disponibilidad)|agotad[oa]s?)\b",
+    r"\b(?:medicamentos?|medicinas?|farmacos?) (?:solicitad[oa]s? |recetad[oa]s? )?(?:no (?:esta|estan|estaba|estaban) disponible[s]?|sin (?:existencia[s]?|stock|disponibilidad)|(?:(?:esta|estan|estaba|estaban|quedo|quedaron) )?agotad[oa]s?)\b",
     r"\b(?:sin (?:poder )?(?:obtener|conseguir)|no (?:pudo|pudieron) (?:obtener|conseguir)) (?:el |los |la |las )?(?:medicamentos?|medicinas?|farmacos?)\b",
     r"\b(?:no (?:tienen|tiene|tenian|tenia|cuentan con|cuenta con)|no hay) (?:el |los |la |las )?(?:medicamentos?|medicinas?|farmacos?)\b",
     r"\b(?:farmacia|sucursal|mostrador) (?:les? )?(?:informo|indic[oó]|confirmo) que (?:el )?(?:medicamento|producto) (?:esta |estaba )?(?:agotado|sin existencia[s]?)\b",
@@ -74,6 +74,10 @@ DOMAIN_PATTERNS = {
         r"\b(?:medico|doctor|especialista) (?:independiente|particular) (?:sin (?:un )?convenio(?: activo)?|no (?:reconoce|acepta|tiene) (?:el |un )?convenio)\b",
         r"\b(?:medico|doctor|especialista) (?:no (?:reconoce|acepta|tiene)|rechaza) (?:el |un )?convenio\b",
         r"\b(?:convenio|contrato) (?:inactivo|vencido|no reconocido) (?:del|de un) (?:medico|especialista|doctor)\b",
+        r"\b(?:revisar|regularizar|reactivar|validar|actualizar|vigencia de) (?:el |la |del |de )?(?:convenio|contrato) (?:del|de un) (?:medico|especialista|doctor) (?:independiente|particular)\b",
+        r"\b(?:consultorio|medico|especialista) (?:\w+ ){0,5}(?:convenio|contrato) (?:se encuentra |esta |quedo |habia quedado )?(?:inactivo|vencido|suspendido)\b",
+        r"\b(?:convenio|contrato) individual (?:se encuentra |esta |quedo |habia quedado )?(?:inactivo|vencido|suspendido)\b",
+        r"\b(?:regularizar|reactivar|revisar|actualizar) (?:el |la )?(?:registro y (?:el )?)?(?:convenio|contrato) individual (?:del|de un) prestador\b",
     ),
     "redes personas morales": (
         r"\b(?:hospital|clinica|sanatorio|institucion hospitalaria) (?:no (?:acepta|reconoce|valida)|rechaza|rechazo|deniega|denego) (?:la |el |una )?(?:carta de autorizacion|autorizacion|convenio)\b",
@@ -271,7 +275,25 @@ def routing_text(subject,body):
         if re.match(r"^\s*(?:de|from|nombre(?: del (?:cliente|agente|paciente|solicitante))?|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|nur(?: o referencia)?|referencia|fecha(?: y hora)?(?: de (?:la )?llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
             continue
         lines.append(line)
-    return tokens(subject[:200]),tokens("\n".join(lines))
+    # Separate completed historical statements and explicit scope exclusions
+    # from current requests. Keep unresolved and contradictory reports intact.
+    current=[]
+    text="\n".join(lines)
+    has_positive_request=bool(re.search(r"(?im)^\s*solicitud del cliente\s*:\s*(?:\n\s*)?(?:revisar|regularizar|validar|confirmar|investigar|localizar|reproducir|solicito|solicitamos|apoyar|gestionar|corregir|restablecer)\b",text))
+    for line in lines:
+        for sentence in re.split(r"(?<=[.!?])\s+",line):
+            normalized=" ".join(tokens(sentence))
+            historical=bool(re.search(r"\b(?:antecedente[s]?|en otro periodo|anteriormente|previamente|historica|historico|historicas|historicos)\b",normalized))
+            closed=bool(re.search(r"\b(?:ya (?:fue|fueron|esta|estan) (?:atendid[oa]s?|resuelt[oa]s?|cerrad[oa]s?)|ya atendid[oa]s?|conversacion historica independiente|reporte historico independiente)\b",normalized))
+            if historical and closed and not re.search(r"\b(?:sigue|continua|reaparece|persiste|actualmente|pendiente de resolver)\b",normalized):
+                continue
+            if has_positive_request and re.match(r"^no se solicita (?:modificar|cambiar|actualizar) (?:el |la |los |las )?",normalized) and not re.search(r"\b(?:cancelad[oa]|cancelar|ya se resolvio|sin embargo|pero)\b",normalized):
+                continue
+            # A comparison of possible labels, not evidence of either problem.
+            if re.match(r"^se busca distinguir\b",normalized) and not re.search(r"\b(?:ocurrio|reporta|presenta|sigue|persiste)\b",normalized):
+                continue
+            current.append(sentence)
+    return tokens(subject[:200]),tokens("\n".join(current))
 
 def area_evidence(subject,body,records,active_areas,project):
     """Return strong area evidence, with conflicts visible to the caller."""
