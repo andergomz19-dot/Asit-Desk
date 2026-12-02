@@ -1014,6 +1014,17 @@ def portal(db, env, append_header):
     issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
                     FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
+    if path=="/incidencias/gestion-masiva":
+        import bulk_incidents
+        if not admin:
+            raise Notice("Gestión masiva exclusiva de administradores.",403)
+        access_policy.require(permissions,"manage",Notice)
+        results=None
+        if method=="POST":
+            results=bulk_incidents.execute(db,form,issue_query,uid,admin,permissions,STATES,active_priorities,now,Notice)
+            env["desk.action"]="Gestión masiva: "+str(sum(r["ok"] for r in results))+" incidencias actualizadas"
+        items=db.rows(issue_query+" WHERE i.state NOT IN ('Resuelta','Cerrada') ORDER BY i.updated DESC,i.id DESC LIMIT 100")
+        return page("bulk_incidents.html",**ctx,issues=items,results=results,solutions=closure_catalog.directory(db,uid)["solutions"])
     deletion = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/eliminar",path)
     if deletion:
         if not admin:
