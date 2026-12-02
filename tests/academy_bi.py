@@ -174,12 +174,12 @@ def main():
             if code:
                 assert classification["area"]=="Redes Farmacia"
                 assert desk.sla_catalog.snapshot(db,ticket["id"])["kind"]==code
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v3.2:%")
+                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v4.0:%")
             else:
                 assert record["state"]=="Nueva"
                 if area_only:
                     assert desk.sla_catalog.snapshot(db,ticket["id"])["area"]==area_only
-                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v3.2:%Clasificación automática pendiente de revisión:%")
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v4.0:%Clasificación automática pendiente de revisión:%")
                 else:
                     assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
         check_class("v2-typo","Liveracion de NUR BANCOMEX","Favor de apoyar.", "official-sla-4","bancomext",operator)
@@ -214,7 +214,13 @@ def main():
         check_class("v32-provider","CNBV | Prestador no reconoce convenio","Reporte CAT",None,"cnbv",priority="Media")
         check_class("v32-provider-physical","CNBV | Prestador no reconoce convenio","Médico independiente sin convenio activo",None,"cnbv",area_only="Redes Personas Físicas",priority="Media")
         check_class("v32-provider-moral","PEMEX | Prestador no reconoce convenio","Hospital no reconoce el convenio",None,"pemex",area_only="Redes Personas Morales",priority="Media")
-        print("Clasificador contextual: 25 casos de recepción aprobados.",flush=True)
+        qa_notice="Datos ficticios; no corresponde a una solicitud de atención real. No contactar proveedores ni gestionar servicios reales. "
+        check_class("v4-qa-farm","PEMEX | Receta sin surtir por falta de existencias",qa_notice+"La farmacia informó que no cuenta con disponibilidad del medicamento.","official-sla-8","pemex",priority="Alta")
+        check_class("v4-qa-pf","CNBV | Dificultad para agendar consulta con especialista",qa_notice+"Médico independiente sin convenio activo.",None,"cnbv",area_only="Redes Personas Físicas",priority="Media")
+        check_class("v4-qa-pm","PEMEX | Hospital rechaza carta de autorización",qa_notice+"El hospital no acepta el convenio.",None,"pemex",area_only="Redes Personas Morales",priority="Alta")
+        check_class("v4-qa-sys","CNBV | Error al consultar autorización en portal",qa_notice+"El módulo de autorizaciones no carga.",None,"cnbv",area_only="Sistemas",priority="Media")
+        check_class("v4-qa-review","CNBV | Prestador no reconoce convenio",qa_notice+"Tipo de prestador desconocido.",None,"cnbv",priority="Media")
+        print("Clasificador contextual: 30 casos de recepción aprobados.",flush=True)
         # Attribute a resolved ticket from the email intake channel to the customer
         # recorded on closure, not to the intake project or the preliminary client.
         db.run("UPDATE issues SET state='Resuelta' WHERE id=?",matched["id"])
