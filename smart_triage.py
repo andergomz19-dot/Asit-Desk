@@ -136,7 +136,7 @@ def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
     head,content=routing_text(subject,body)
     for words in (head,content):
-        if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud)\b"," ".join(words)):
+        if re.search(r"\b(?:no (?:se )?(?:requiere|necesita|solicita|procede|corresponde)|sin necesidad de|cancelar (?:la |el )?solicitud|ya (?:se )?(?:resolvio|soluciono)|solicitud cancelada)\b"," ".join(words)):
             return None,"solicitud negada o cancelada; requiere revisión"
     candidates=[]
     for row in records:
@@ -199,7 +199,7 @@ def routing_text(subject,body):
     # Ignore administrative fields that are not the actual incident.
     lines=[]
     for line in clean_body(body).splitlines():
-        if re.match(r"^\s*(?:nombre(?: del (?:cliente|agente|paciente|solicitante))?|telefono|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|fecha(?: de llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
+        if re.match(r"^\s*(?:de|from|nombre(?: del (?:cliente|agente|paciente|solicitante))?|telefono|tel[eé]fono(?: de contacto)?|correo(?: electr[oó]nico)?|rfc|curp|folio|fecha(?: de llamada)?|agente(?: cat)?|captur[oó]|atendido por|[aá]rea de origen|canal|cliente|proyecto|[aá]rea destino|[aá]rea responsable|departamento destino)\s*:",line,re.I):
             continue
         lines.append(line)
     return tokens(subject[:200]),tokens("\n".join(lines))
@@ -214,6 +214,7 @@ def area_evidence(subject,body,records,active_areas,project):
         if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
             signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
     active_by_words={" ".join(tokens(k)):v for k,v in active_areas.items()}
+    active_by_words.update({" ".join(tokens(v)):v for v in active_areas.values()})
     for key,phrases in AREA_SIGNALS.items():
         area=active_by_words.get(key)
         if area and any(phrase_match(words,tokens(phrase)) for words in (head,content) for phrase in phrases):
