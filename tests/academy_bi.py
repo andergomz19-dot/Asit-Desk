@@ -255,7 +255,10 @@ def main():
             return ("Buen día, equipo de Mesa de Ayuda.\n\nPRUEBA CONTROLADA DE ASIT DESK V3.2. Datos ficticios; no corresponde a una solicitud de atención real. No contactar proveedores ni gestionar servicios reales.\n\nCliente: "+client+"\nNombre del solicitante: Usuario de prueba\nReferencia: QA-V32-"+s.split("-")[1].split("]")[0]+"\n\nDescripción de la incidencia:\n"+desc+"\n\nSolicitud del cliente:\n"+request+"\n\nAgente CAT: Pruebas de sistemas\n\nSaludos.")
         def qa_receive(case,scenario,n):
             s,key,client,desc,req,expected_area,expected_kind,expected_priority=case
-            ticket=incoming("diagnostic-"+scenario+"-"+str(n),s,qa_body(case))
+            body=qa_body(case)
+            if scenario!="original":
+                body=body.replace("no corresponde a una solicitud de atención real","simulación de una incidencia")
+            ticket=incoming("diagnostic-"+scenario+"-"+str(n),s,body)
             result=db.one("SELECT i.project,i.priority,i.state,i.assignee,c.area,c.kind,ic.client FROM issues i LEFT JOIN issue_class c ON c.issue=i.id LEFT JOIN issue_clients ic ON ic.issue=i.id WHERE i.id=?",ticket["id"])
             audit=db.one("SELECT body FROM events WHERE issue=? AND body LIKE '%Clasificación automática%' ORDER BY id DESC",ticket["id"])
             print("QA_DIAGNOSTICO",scenario,n,json.dumps(dict(result),ensure_ascii=False),audit["body"] if audit else "SIN AUDITORIA",flush=True)
@@ -267,6 +270,11 @@ def main():
                 db.run("INSERT INTO archived_projects(project) VALUES(?) ON CONFLICT DO NOTHING",pid)
             pid=project("QA "+label+" principal")
             db.run("INSERT INTO project_clients(project,client) VALUES(?,?)",pid,key)
+        # Original disclaimer contains a generic negation recognized as cancellation.
+        for n,case in enumerate(qa,1):
+            result,audit=qa_receive(case,"original",n)
+            assert result["client"]==case[1] and not result["area"] and not result["kind"] and result["priority"]=="Media",result
+            assert "solicitud negada o cancelada" in audit,audit
         for n,case in enumerate(qa,1):
             result,audit=qa_receive(case,"control",n)
             assert result["client"]==case[1],result
@@ -291,7 +299,7 @@ def main():
             result,audit=qa_receive(case,"area-inactiva",n)
             assert not result["area"] and result["client"]==case[1],(result,audit)
             db.run("UPDATE iam_departments SET active=1 WHERE name=?",case[5])
-        print("QA_DIAGNOSTICO: 14 casos de recepción ejecutados; control 5, duplicados 5, áreas inactivas 4.",flush=True)
+        print("QA_DIAGNOSTICO: 19 casos de recepción ejecutados; originales 5, control 5, duplicados 5, áreas inactivas 4.",flush=True)
 
         db.conn.close()
         desk.initialize()
