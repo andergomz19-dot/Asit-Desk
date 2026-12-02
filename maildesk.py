@@ -130,8 +130,9 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
     if len(matching_projects)>1:
         agreed=[]
         for candidate_project in matching_projects:
-            choice,why=smart_triage.decide(subject,body,records,active,candidate_project,intake)
             evidence,problem=smart_triage.area_evidence(subject,body,records,active,candidate_project)
+            scoped_active={k:v for k,v in active.items() if not evidence or v in evidence}
+            choice,why=smart_triage.decide(subject,body,records,scoped_active,candidate_project,intake)
             if problem or len(evidence)>1 or "negada o cancelada" in why or (choice and evidence and choice["area"] not in evidence):
                 agreed.append((None,None))
                 continue
@@ -152,8 +153,11 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
             return client,intake,choice["row"],area,None
         note(reason+("; área confirmada por todos los proyectos" if area else "; área no inequívoca"),project_pending=True)
         return client,intake,None,area,None
-    winner,reason=smart_triage.decide(subject,body,records,active,project,intake)
+    # Department first: establish the area before looking for a category.
+    # Only a unique, non-conflicting signal can scope category selection.
     signals,error=smart_triage.area_evidence(subject,body,records,active,project)
+    scoped_active={k:v for k,v in active.items() if not signals or v in signals}
+    winner,reason=smart_triage.decide(subject,body,records,scoped_active,project,intake)
     if not forced_area and (error or len(signals)>1 or (winner and signals and winner["area"] not in signals)):
         note(error or "varios departamentos posibles",version=smart_triage.VERSION)
         return client,intake,None,None,None
@@ -271,7 +275,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)
                 sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,"",state,uid,now,ValueError)
             if not automatic:
-                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "4.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
+                e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "5.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])

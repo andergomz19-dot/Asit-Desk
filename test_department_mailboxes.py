@@ -144,7 +144,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"4.0")
+        self.assertEqual(info["version"],"5.0")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
@@ -431,6 +431,31 @@ class SmartMailTriage(unittest.TestCase):
         self.assertEqual(result[2]["code"],"farm")
     def test_explicit_cancellation_not_erased_by_positive_request(self):
         result,_=self.classify("Falta de medicamento","Solicitud del cliente:\nRevisar disponibilidad.\nNo se solicita modificar el pedido. Solicitud cancelada.")
+        self.assertEqual(result[2:5],(None,None,None))
+
+
+    def test_department_first_without_any_catalog(self):
+        self.rows=[]
+        for subject,body,area in (
+            ("Seguimiento","Gestionar la liberación del NUR retenido.","Redes Farmacia"),
+            ("Seguimiento","Actualizar los datos del médico independiente.","Redes Personas Físicas"),
+            ("Seguimiento","Validar el estado de cuenta del prestador institucional.","Redes Personas Morales"),
+            ("Seguimiento","El sistema no responde.","Sistemas")):
+            with self.subTest(area=area):
+                result,_=self.classify(subject,body)
+                self.assertEqual(result[2:5],(None,area,None))
+    def test_department_first_without_catalog_rejects_conflicts(self):
+        self.rows=[]
+        result,_=self.classify("Cambio de EAN","El hospital rechaza carta de autorización.")
+        self.assertEqual(result[2:5],(None,None,None))
+    def test_department_first_excludes_specific_unrequested_authorization(self):
+        self.rows=[]
+        result,_=self.classify("Seguimiento","No se solicita una nueva autorización ni sustituir el medicamento.\nSolicitud del cliente:\nGestionar la liberación del NUR retenido.")
+        self.assertEqual(result[2:5],(None,"Redes Farmacia",None))
+    def test_department_first_inactive_area_not_assigned(self):
+        self.rows=[]
+        self.active.pop("redes farmacia")
+        result,_=self.classify("Cambio de EAN","Reporte CAT")
         self.assertEqual(result[2:5],(None,None,None))
 
 if __name__=="__main__":

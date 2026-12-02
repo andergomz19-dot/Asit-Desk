@@ -174,12 +174,12 @@ def main():
             if code:
                 assert classification["area"]=="Redes Farmacia"
                 assert desk.sla_catalog.snapshot(db,ticket["id"])["kind"]==code
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v4.0:%")
+                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v5.0:%")
             else:
                 assert record["state"]=="Nueva"
                 if area_only:
                     assert desk.sla_catalog.snapshot(db,ticket["id"])["area"]==area_only
-                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v4.0:%Clasificación automática pendiente de revisión:%")
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v5.0:%Clasificación automática pendiente de revisión:%")
                 else:
                     assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
         check_class("v2-typo","Liveracion de NUR BANCOMEX","Favor de apoyar.", "official-sla-4","bancomext",operator)
@@ -201,7 +201,7 @@ def main():
         db.run("UPDATE users SET active=0 WHERE id=?",operator)
         check_class("v2-disabled","Desbloquear NUR BANCOMEX","Apoyo.", "official-sla-4","bancomext")
         db.run("UPDATE classification_catalog SET archived=1 WHERE code='official-sla-4'")
-        check_class("v2-archived","Liberacion de NUR BANCOMEX","Apoyo.", None,"bancomext")
+        check_class("v2-archived","Liberacion de NUR BANCOMEX","Apoyo.", None,"bancomext",area_only="Redes Farmacia")
         db.run("UPDATE classification_catalog SET archived=0 WHERE code='official-sla-4'")
         from test_department_mailboxes import CAT_STOCKOUT_REPORT
         check_class("v31-cat-stockout","Reporte de incidencia por llamada",CAT_STOCKOUT_REPORT,"official-sla-8","pemex")
