@@ -316,7 +316,7 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path=="/api/admin/incidencias/eliminar-seleccion" else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))
@@ -514,6 +514,14 @@ def portal(db, env, append_header):
         if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
+    if path=="/api/admin/incidencias/eliminar-seleccion":
+        if not admin:
+            raise Notice("Solo los administradores pueden eliminar incidencias.",403)
+        if method!="POST":
+            raise Notice("Método no disponible.",405)
+        folios=issue_lifecycle.delete_many(db,uid,form,now,PG,Notice)
+        env["desk.action"]="Eliminación masiva de "+str(len(folios))+" incidencias"
+        return 200,[("Content-Type","application/json")],json.dumps({"deleted":len(folios),"folios":folios}).encode()
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
     permissions=iam_catalogs.effective(db,uid,user["role"])

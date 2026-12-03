@@ -72,7 +72,7 @@
     for (const [name,members] of groups) {
       if (group) {
         const header = tbody.insertRow(); header.className='group-title';
-        const cell = header.insertCell(); cell.colSpan=7; cell.textContent=name+' ('+members.length+')';
+        const cell = header.insertCell(); cell.colSpan=7+Number(!!$('#select-visible-incidents')); cell.textContent=name+' ('+members.length+')';
       }
       tbody.append(...members);
     }
@@ -83,6 +83,7 @@
     filterButton.querySelector('#filter-count').hidden=!count;
     filterButton.querySelector('#filter-count').textContent=String(count);
     filterButton.setAttribute('aria-label',count?'Filtros ('+count+' activos)':'Filtros');
+    syncSelection();
     root.dispatchEvent(new Event('triage:filtered'));
   }
   filterButton.onclick=()=>{
@@ -304,6 +305,75 @@
       close(); feedback.textContent=err.message||'No se pudo confirmar el guardado. Actualiza la bandeja.';
     } finally {row.removeAttribute('aria-busy'); $('#choices').inert=false;}
   };
+  const selectAll=$('#select-visible-incidents');
+  const selectionTools=$('#incident-selection-tools');
+  const deleteDialog=$('#incident-delete-dialog');
+  let deletionSnapshot=[], deleting=false, deletionUncertain=false;
+  function checkedRows(){return rows.filter(r=>!r.hidden&&r.querySelector('.incident-row-check')?.checked);}
+  function syncSelection(){
+    if(!selectAll)return;
+    const visible=rows.filter(r=>!r.hidden);
+    for(const row of rows){
+      const check=row.querySelector('.incident-row-check');
+      if(row.hidden)check.checked=false;
+      row.classList.toggle('incident-selected',check.checked);
+    }
+    const n=checkedRows().length;
+    selectAll.checked=visible.length>0&&n===visible.length;
+    selectAll.indeterminate=n>0&&n<visible.length;
+    selectAll.disabled=!visible.length||deletionUncertain;
+    selectionTools.hidden=!n;
+    $('#incident-selected-count').textContent=n+' seleccionadas';
+    $('#delete-incident-selection').disabled=n>2000||deletionUncertain;
+    $('#delete-incident-selection').title=n>2000?'Filtra hasta 2000 incidencias por operación':'Eliminar solo las incidencias marcadas';
+  }
+  if(selectAll){
+    selectAll.addEventListener('change',()=>{
+      for(const row of rows)row.querySelector('.incident-row-check').checked=!row.hidden&&selectAll.checked;
+      syncSelection();
+    });
+    tbody.addEventListener('change',event=>{if(event.target.matches('.incident-row-check'))syncSelection();});
+    $('#clear-incident-selection').onclick=()=>{for(const row of rows)row.querySelector('.incident-row-check').checked=false;syncSelection();};
+    const reason=$('#incident-delete-reason'), confirm=$('#incident-delete-confirm'), submit=$('#confirm-incident-delete'), error=$('#incident-delete-error');
+    function validateDeletion(){
+      submit.disabled=deleting||deletionUncertain||!deletionSnapshot.length||!reason.value.trim()||confirm.value!=='ELIMINAR '+deletionSnapshot.length;
+    }
+    $('#delete-incident-selection').onclick=()=>{
+      if(deleting||deletionUncertain)return;
+      deletionSnapshot=checkedRows().map(r=>({id:Number(r.dataset.id),version:Number(r.dataset.version),folio:r.dataset.ticket,state:r.dataset.estatus}));
+      if(!deletionSnapshot.length||deletionSnapshot.length>2000)return;
+      const counts=new Map();
+      for(const e of deletionSnapshot)counts.set(e.state,(counts.get(e.state)||0)+1);
+      $('#incident-delete-summary').textContent=deletionSnapshot.length+' incidencias: '+[...counts].map(([state,n])=>n+' '+state).join(' · ')+(deletionSnapshot.some(e=>!terminal(e.state))?' — Incluye incidencias activas.':'');
+      $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li',e.folio+' · '+e.state)));
+      $('#incident-delete-confirm-label').textContent='Escribe ELIMINAR '+deletionSnapshot.length+' para confirmar';
+      reason.value='';confirm.value='';error.textContent='';validateDeletion();deleteDialog.showModal();reason.focus();
+    };
+    reason.addEventListener('input',validateDeletion);confirm.addEventListener('input',validateDeletion);
+    const cancel=()=>{if(!deleting)deleteDialog.close();};
+    $('#cancel-incident-delete').onclick=cancel;$('#cancel-incident-delete-bottom').onclick=cancel;
+    deleteDialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});
+    $('#incident-delete-form').addEventListener('submit',async event=>{
+      event.preventDefault();validateDeletion();if(submit.disabled)return;
+      deleting=true;validateDeletion();error.textContent='Eliminando…';
+      try{
+        const response=await fetch('/api/admin/incidencias/eliminar-seleccion',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},body:JSON.stringify({selection:deletionSnapshot,reason:reason.value.trim(),confirmation:confirm.value})});
+        const result=await response.json();
+        if(!response.ok){
+          if(response.status>=500)throw new Error('No se pudo verificar el resultado.');
+          error.textContent=result.error||'No se realizó la eliminación.';return;
+        }
+        if(result.deleted!==deletionSnapshot.length)throw new Error('Resultado inesperado.');
+        const ids=new Set(deletionSnapshot.map(e=>e.id));
+        for(let i=rows.length-1;i>=0;i--)if(ids.has(Number(rows[i].dataset.id))){rows[i].remove();rows.splice(i,1);}
+        deleteDialog.close();deletionSnapshot=[];apply();
+        feedback.textContent=result.deleted+' incidencias eliminadas correctamente.';
+      }catch(err){
+        deletionUncertain=true;
+        error.textContent='No se pudo verificar el resultado. Recarga la bandeja antes de volver a intentar.';
+      }finally{deleting=false;validateDeletion();syncSelection();}
+    });
+  }
   setInterval(()=>{if(!document.hidden) refresh();},30000);
   apply();
 })();

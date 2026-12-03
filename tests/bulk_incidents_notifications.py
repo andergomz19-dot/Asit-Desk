@@ -109,6 +109,42 @@ def main():
         notifications.deliver_email(db,"test-token",graph,"https://graph.microsoft.com/v1.0/me",now+3)
         assert graph.call_count==before
         assert db.one("SELECT COUNT(*) AS n FROM notification_email_delivery WHERE status='enviada' AND uid=?",good)["n"]==before
+        import json
+        def delete_call(selection,confirmation=None,cookie="admin",csrf="csrf",expected=200):
+            payload=dict(selection=selection,reason="Depuración QA",confirmation=confirmation or "ELIMINAR "+str(len(selection)))
+            raw=json.dumps(payload).encode()
+            env=dict(PATH_INFO="/api/admin/incidencias/eliminar-seleccion",QUERY_STRING="",REQUEST_METHOD="POST",
+                CONTENT_LENGTH=str(len(raw)),CONTENT_TYPE="application/json",HTTP_COOKIE="desk="+cookie,HTTP_X_CSRFTOKEN=csrf)
+            env["wsgi.input"]=io.BytesIO(raw)
+            codes=[]
+            response=b"".join(desk.application(env,lambda s,h:codes.append(int(s.split()[0]))))
+            assert codes==[expected],(codes,response[:300])
+            return json.loads(response)
+        def entry(iid):
+            r=db.one("SELECT i.id,i.updated,i.state,f.folio FROM issues i JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
+            return dict(id=r["id"],version=r["updated"],state=r["state"],folio=r["folio"])
+        final=ticket(dept["name"],"official-sla-8",good,"Cerrada")
+        untouched=ticket(dept["name"],"official-sla-8")
+        db.conn.commit()
+        selection=[entry(already),entry(final)]
+        config_tables=("users","projects","members","iam_departments","iam_roles","classification_catalog")
+        counts={t:db.one("SELECT COUNT(*) AS n FROM "+t)["n"] for t in config_tables}
+        delete_call(selection,cookie="agent",expected=403)
+        delete_call(selection,csrf="incorrecto",expected=403)
+        delete_call(selection,confirmation="ELIMINAR 1",expected=400)
+        delete_call([selection[0],selection[0]],expected=400)
+        delete_call([selection[0],dict(selection[1],version=selection[1]["version"]+1)],expected=409)
+        assert db.one("SELECT id FROM issues WHERE id=?",already)
+        assert db.one("SELECT id FROM issues WHERE id=?",final)
+        result=delete_call(selection)
+        assert result["deleted"]==2
+        for iid in (already,final):
+            assert db.one("SELECT id FROM issues WHERE id=?",iid) is None
+            assert db.one("SELECT actor FROM deleted_issues WHERE issue=?",iid)["actor"]==uid
+        assert db.one("SELECT state FROM issues WHERE id=?",untouched)["state"]=="Nueva"
+        assert db.one("SELECT id FROM issues WHERE id=?",first)
+        assert counts=={t:db.one("SELECT COUNT(*) AS n FROM "+t)["n"] for t in config_tables}
+        print("PASS eliminación masiva: rol, CSRF, confirmación, versión, auditoría y configuración intacta.")
         db.conn.close()
         print("PASS gestión masiva: permisos, CSRF, asignación autorizada, cierre documentado; correo registrado, deduplicación y privacidad.")
 if __name__=="__main__":
