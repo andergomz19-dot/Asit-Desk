@@ -65,7 +65,11 @@ def registered_address(db,user):
 def queue_assignment(db,iid,previous,event_id,now):
     """Persist an actual assignment in the same transaction, without a session check."""
     row=db.one("SELECT assignee FROM issues WHERE id=?",iid)
-    if not row or row["assignee"] is None or row["assignee"]==previous:
+    if not row or row["assignee"]==previous:
+        return
+    # A queued notice to an earlier responsible person becomes obsolete.
+    db.run("UPDATE notification_email_delivery SET status='omitida',retry_at=0 WHERE kind='assignment' AND ref=? AND status IN ('pendiente','espera')",iid)
+    if row["assignee"] is None:
         return
     db.run("""INSERT INTO notification_email_delivery(uid,kind,event_id,stamp,ref,status,retry_at)
         VALUES(?,'assignment',?,?,?,'pendiente',0) ON CONFLICT DO NOTHING""",row["assignee"],event_id,now,iid)

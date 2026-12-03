@@ -101,14 +101,19 @@ def main():
         db.conn.commit()
         graph=Mock()
         notifications.deliver_email(db,"test-token",graph,"https://graph.microsoft.com/v1.0/me",now+2)
-        assert graph.call_count==before
+        # The assignment was resolved before dispatch: its dedicated notice
+        # is intentionally omitted; existing request/chat notices still send.
+        obsolete=db.one("SELECT status FROM notification_email_delivery WHERE uid=? AND kind='assignment' AND ref=?",good,first)
+        assert obsolete and obsolete["status"]=="omitida"
+        expected=before-1
+        assert expected>=1 and graph.call_count==expected
         for call_args in graph.call_args_list:
             payload=call_args.args[2]["message"]
             assert payload["toRecipients"]==[{"emailAddress":{"address":"qa-agent@example.test"}}]
             assert "Contenido privado" not in payload["body"]["content"]
         notifications.deliver_email(db,"test-token",graph,"https://graph.microsoft.com/v1.0/me",now+3)
-        assert graph.call_count==before
-        assert db.one("SELECT COUNT(*) AS n FROM notification_email_delivery WHERE status='enviada' AND uid=?",good)["n"]==before
+        assert graph.call_count==expected
+        assert db.one("SELECT COUNT(*) AS n FROM notification_email_delivery WHERE status='enviada' AND uid=?",good)["n"]==expected
         import json
         def delete_call(selection,confirmation=None,cookie="admin",csrf="csrf",expected=200):
             payload=dict(selection=selection,reason="Depuración QA",confirmation=confirmation or "ELIMINAR "+str(len(selection)))
