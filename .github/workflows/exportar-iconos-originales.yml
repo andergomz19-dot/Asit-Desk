@@ -1,0 +1,69 @@
+name: Exportar iconos originales ASIT
+on:
+  push:
+    branches: [diagnostics/exportar-iconos-originales]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Separar celdas originales sin retoque
+        run: |
+          python - <<'PY'
+          import re, shutil
+          from pathlib import Path
+          from PIL import Image
+          out=Path('export-iconos')
+          (out/'individuales').mkdir(parents=True,exist_ok=True)
+          (out/'atlas-originales').mkdir(exist_ok=True)
+          css=Path('static/asit-art.css').read_text()
+          selected={'users':'usuarios-y-equipos','list-checks':'personalizar-menu','files':'plantillas','bienestar':'banco-bienestar','incidencias':'incidencias','calendar-days':'programador','bi':'reportes-bi','configuracion':'configuracion','chart-column':'reportes-configuracion','calendar':'calendario-alternativo','urgente':'urgente-alternativo','reportes':'reportes-alternativo'}
+          pat=r'\.asit-art-([\w-]+),[^\n]*?--art-image:url\(\x27/static/([^\x27]+)\x27\);--art-grid:(\d+)% (\d+)%;--art-position:([\d.]+)% ([\d.]+)%;'
+          found=set()
+          lines=['ASIT DESK - recursos originales del repositorio','Los PNG son celdas completas extraídas del atlas, sin retoque, escalado ni recorte del contenido.','La variante realmente usada se resuelve en asit-art.css. Los archivos alternativos se incluyen para comparar.','']
+          for key,atlas,gx,gy,x,y in re.findall(pat,css):
+              if key not in selected: continue
+              src=Path('static')/atlas
+              img=Image.open(src).convert('RGBA')
+              nx,ny=int(gx)//100,int(gy)//100
+              assert img.width%nx==0 and img.height%ny==0,(atlas,img.size,nx,ny)
+              cw,ch=img.width//nx,img.height//ny
+              col,row=round(float(x)*(nx-1)/100),round(float(y)*(ny-1)/100)
+              cell=img.crop((col*cw,row*ch,(col+1)*cw,(row+1)*ch))
+              name=selected[key]+'.png'
+              assert cell.getbbox(),name
+              cell.save(out/'individuales'/name)
+              shutil.copy2(src,out/'atlas-originales'/atlas)
+              lines.append(f'{name}: {atlas}, columna {col+1}, fila {row+1}, {cw} x {ch} px')
+              found.add(key)
+          assert found==set(selected),(found,set(selected)-found)
+          for atlas,keys in [('asit-hex-modulos-v2.webp',{'incidencias':2,'bi':4,'configuracion':6}),('asit-hex-clientes-v2.webp',{'bienestar':2})]:
+              src=Path('static')/atlas
+              img=Image.open(src).convert('RGBA')
+              assert img.width%7==0
+              cw=img.width//7
+              shutil.copy2(src,out/'atlas-originales'/atlas)
+              for key,col in keys.items():
+                  name=selected[key]+'-hex.png'
+                  cell=img.crop((col*cw,0,(col+1)*cw,img.height))
+                  assert cell.getbbox(),name
+                  cell.save(out/'individuales'/name)
+                  lines.append(f'{name}: variante hex original, {cw} x {img.height} px')
+          shutil.copy2('static/asit-art.css',out/'atlas-originales/asit-art.css')
+          shutil.copy2('static/iconos_hex_asit_v2.css',out/'atlas-originales/iconos_hex_asit_v2.css')
+          (out/'LEEME.txt').write_text('\n'.join(lines),encoding='utf-8')
+          print('\n'.join(lines))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ASIT-DESK-iconos-originales
+          path: export-iconos/
+          retention-days: 30
+          if-no-files-found: error
