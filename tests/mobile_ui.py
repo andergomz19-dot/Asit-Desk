@@ -180,7 +180,7 @@ with sync_playwright() as playwright:
                 expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
                 expect(page.locator("button[data-theme] .asit-art-sun-moon")).to_be_visible()
                 expect(entry.locator(".asit-hex-incidencias")).to_be_visible()
-                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-art-1.webp')")
+                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-iconos-individuales/incidencias.webp')")
                 entry.focus()
                 expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
                 expect(page.locator(".menu-tooltip")).to_be_visible()
@@ -230,6 +230,30 @@ with sync_playwright() as playwright:
                 if page.locator("html").get_attribute("data-theme") != theme:
                     page.locator("button[data-theme]").tap()
                 expect(page.locator("html")).to_have_attribute("data-theme", theme)
+                # Independientes: decodificación, proporción y asignación en ambos temas.
+                checks = {"configuracion":"configuracion","incidencias":"incidencias","calendar-days":"programador","bi":"reportes","users":"usuarios","list-checks":"personalizar-menu","files":"plantillas"}
+                results = page.evaluate("""async checks => {
+                    const results = {};
+                    for (const [key,name] of Object.entries(checks)) {
+                        const e = document.createElement('span');
+                        e.className = 'asit-art asit-art-' + key;
+                        document.body.append(e);
+                        try {
+                            const s = getComputedStyle(e);
+                            const url = '/static/asit-iconos-individuales/' + name + '.webp';
+                            const img = new Image();
+                            img.src = url;
+                            await img.decode();
+                            results[key] = s.backgroundImage.includes(url) && s.backgroundSize === '100% 100%' && s.backgroundPosition === '50% 50%' && img.naturalWidth === 512 && img.naturalHeight === 512;
+                        } finally { e.remove(); }
+                    }
+                    return results;
+                }""", checks)
+                assert all(results.values()), (engine,theme,results)
+                if view == "proyectos":
+                    for label,name in [("Usuarios y equipos","usuarios"),("Personalizar menú lateral","personalizar-menu"),("Plantillas","plantillas"),("Reportes","reportes")]:
+                        icon=settings.get_by_role("link",name=label,exact=True).locator(".asit-art")
+                        assert icon.evaluate("(e,n)=>getComputedStyle(e).backgroundImage.includes('/'+n+'.webp')",name),label
                 # Las capturas deben ser deterministas incluso con efectos luminosos.
                 print(f"Screenshot {engine}: {view} / {theme}", flush=True)
                 page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True, scale="css",
