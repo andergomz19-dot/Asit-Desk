@@ -1,41 +1,41 @@
 /* Iconos individuales proporcionados por el usuario. Cargar después de asit-art.css. */
 .asit-art-configuracion, [data-asit-action="configuracion"] {
-  --art-image:url("/static/asit-iconos-individuales/configuracion.webp");
+  --art-image:url("/static/asit-icono-v3-configuracion.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-incidencias, [data-asit-action="incidencias"],
 .asit-art-incidentes, [data-asit-action="incidentes"] {
-  --art-image:url("/static/asit-iconos-individuales/incidencias.webp");
+  --art-image:url("/static/asit-icono-v3-incidencias.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-list-checks, [data-asit-action="list-checks"] {
-  --art-image:url("/static/asit-iconos-individuales/personalizar-menu.webp");
+  --art-image:url("/static/asit-icono-v3-personalizar-menu.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-files, [data-asit-action="files"],
 .asit-art-plantilla, [data-asit-action="plantilla"] {
-  --art-image:url("/static/asit-iconos-individuales/plantillas.webp");
+  --art-image:url("/static/asit-icono-v3-plantillas.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-calendar-days, [data-asit-action="calendar-days"] {
-  --art-image:url("/static/asit-iconos-individuales/programador.webp");
+  --art-image:url("/static/asit-icono-v3-programador.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-bi, [data-asit-action="bi"],
 .asit-art-reportes, [data-asit-action="reportes"],
 .asit-art-chart-column, [data-asit-action="chart-column"] {
-  --art-image:url("/static/asit-iconos-individuales/reportes.webp");
+  --art-image:url("/static/asit-icono-v3-reportes.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }
 .asit-art-users, [data-asit-action="users"],
 .asit-art-equipos, [data-asit-action="equipos"] {
-  --art-image:url("/static/asit-iconos-individuales/usuarios.webp");
+  --art-image:url("/static/asit-icono-v3-usuarios.webp");
   --art-grid:100% 100%;
   --art-position:center;
 }

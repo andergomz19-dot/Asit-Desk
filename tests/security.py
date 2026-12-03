@@ -35,6 +35,17 @@ def main():
             match=re.search(rb'name="csrf" value="([^"]+)"',raw)
             if match:csrf=match[1].decode()
             return raw,headers
+        # Real WSGI static delivery, unauthenticated, no mocked browser route.
+        css,headers=req("/static/iconos-individuales.css")
+        assert headers["Content-Type"].startswith("text/css")
+        names={"configuracion","incidencias","personalizar-menu","plantillas","programador","reportes","usuarios"}
+        urls=set(re.findall(rb'url\("(/static/asit-icono-v3-[a-z-]+\.webp)"\)',css))
+        assert urls=={("/static/asit-icono-v3-"+name+".webp").encode() for name in names},urls
+        for url in sorted(urls):
+            raw,headers=req(url.decode())
+            assert headers["Content-Type"]=="image/webp" and raw[:4]==b"RIFF" and raw[8:12]==b"WEBP",url
+            assert raw==(desk.ROOT/url.decode().lstrip("/")).read_bytes(),url
+        print("7 iconos individuales servidos por WSGI: OK")
         req("/api/admin/usuarios",status=401)
         _,headers=req("/login")
         assert "HttpOnly" in headers["Set-Cookie"] and "Secure" in headers["Set-Cookie"] and "SameSite=Lax" in headers["Set-Cookie"]

@@ -1,5 +1,6 @@
 """Render the production templates with fixtures and exercise mobile layouts."""
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -127,7 +128,7 @@ def serve(route):
             messages=[dict(id=i, sender=2, body="Mensaje de prueba", stamp=i) for i in range(50)],
             attachments={}, assignable=[dict(id=9, folio="PEXINS-00009", title="Prueba")], emoji_packs={}, **context)
         route.fulfill(body=html, content_type="text/html")
-    elif path.startswith("/static/") and Path(path[1:]).is_file():
+    elif path.startswith("/static/") and re.fullmatch(r"[a-z0-9_.-]+",path.removeprefix("/static/")) and Path(path[1:]).is_file():
         route.fulfill(path=path[1:])
     else:
         route.fulfill(status=404, body="")
@@ -180,7 +181,7 @@ with sync_playwright() as playwright:
                 expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
                 expect(page.locator("button[data-theme] .asit-art-sun-moon")).to_be_visible()
                 expect(entry.locator(".asit-hex-incidencias")).to_be_visible()
-                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-iconos-individuales/incidencias.webp')")
+                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-icono-v3-incidencias.webp')")
                 entry.focus()
                 expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
                 expect(page.locator(".menu-tooltip")).to_be_visible()
@@ -240,7 +241,7 @@ with sync_playwright() as playwright:
                         document.body.append(e);
                         try {
                             const s = getComputedStyle(e);
-                            const url = '/static/asit-iconos-individuales/' + name + '.webp';
+                            const url = '/static/asit-icono-v3-' + name + '.webp';
                             const img = new Image();
                             img.src = url;
                             await img.decode();
