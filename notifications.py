@@ -1,3 +1,4 @@
+import os
 import time
 import re
 from urllib.error import HTTPError
@@ -97,7 +98,8 @@ def deliver_email(db,token,graph,graph_root,now):
             db.conn.commit()
             continue
         # Avoid disclosing case or chat details to a potentially outdated address.
-        text="Tienes una nueva notificación en ASIT DESK. Inicia sesión para consultar el aviso en https://portal.asitdesk.com.mx/notificaciones.\n\nEste mensaje es automático; consulta el portal para responder."
+        origin=os.getenv("ASIT_PUBLIC_ORIGIN","https://asit-desk-production.up.railway.app").strip().rstrip("/") or "https://asit-desk-production.up.railway.app"
+        text=f"Tienes una nueva notificación en ASIT DESK. Inicia sesión para consultar el aviso en:\n{origin}/notificaciones\n\nEste mensaje es automático; consulta el portal para responder."
         payload={"message":{"subject":"ASIT DESK · Nueva notificación","body":{"contentType":"Text","content":text},
                             "toRecipients":[{"emailAddress":{"address":address}}]},"saveToSentItems":True}
         status("por confirmar")
