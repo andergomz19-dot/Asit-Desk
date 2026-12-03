@@ -1,0 +1,47 @@
+name: Verificación HTTPS iconos publicados
+on:
+  push:
+    branches: [diagnostics/iconos-http-v3]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar entrega de imágenes originales en los dos dominios
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.error, hashlib, time
+          from pathlib import Path
+          bases=["https://asit-desk-production.up.railway.app","https://portal.asitdesk.com.mx"]
+          files=sorted(Path("static").glob("asit-icono-v3-*.webp"))
+          assert len(files)==7
+          def fetch(base,path):
+              req=urllib.request.Request(base+"/"+path, headers={"Cache-Control":"no-cache","User-Agent":"ASIT-Release-Check/1.0"})
+              with urllib.request.urlopen(req,timeout=8) as r:
+                  return r.status,r.headers.get_content_type(),r.read(2000000)
+          for i in range(26):
+              try:
+                  if fetch(bases[0],"static/iconos-individuales.css?v=20261203-2")[2].find(b"asit-icono-v3-")>=0: break
+              except Exception: pass
+              time.sleep(8)
+          failed=False
+          for base in bases:
+              good=0
+              try:
+                  code,mime,data=fetch(base,"static/iconos-individuales.css?v=20261203-2")
+                  print(base,"CSS",code,mime,"rutas nuevas",b"asit-icono-v3-" in data,flush=True)
+              except Exception as e: print(base,"CSS",type(e).__name__,str(e)[:200],flush=True)
+              for f in files:
+                  try:
+                      code,mime,data=fetch(base,str(f))
+                      same=hashlib.sha256(data).digest()==hashlib.sha256(f.read_bytes()).digest()
+                      print(base,f.name,code,mime,"identico",same,flush=True)
+                      if code==200 and mime=="image/webp" and same: good+=1
+                  except Exception as e: print(base,f.name,type(e).__name__,str(e)[:200],flush=True)
+              print(base,"RESULTADO",good,"/7",flush=True)
+              if good!=7: failed=True
+          raise SystemExit(int(failed))
+          PY
