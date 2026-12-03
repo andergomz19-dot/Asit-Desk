@@ -53,3 +53,38 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
     if not db.run("DELETE FROM issues WHERE id=? AND updated=?",iid,item["updated"]).rowcount:
         raise notice("La incidencia cambió. Intenta nuevamente.",409)
     return folio
+
+
+def delete_many(db,actor,form,now,pg,notice):
+    """Atomic selection deletion. The outer request owns commit/rollback."""
+    if not db.one("SELECT id FROM users WHERE id=? AND role='Administrador' AND active=1",actor):
+        raise notice("Solo los administradores pueden eliminar incidencias.",403)
+    selection=form.get("selection")
+    reason=form.get("reason")
+    if not isinstance(selection,list) or not 1<=len(selection)<=2000:
+        raise notice("Selecciona entre 1 y 2000 incidencias.")
+    if not isinstance(reason,str) or not 1<=len(reason.strip())<=500:
+        raise notice("Indica un motivo de eliminación de hasta 500 caracteres.")
+    if form.get("confirmation")!="ELIMINAR "+str(len(selection)):
+        raise notice("Confirma la cantidad exacta de incidencias.")
+    seen=set()
+    for entry in selection:
+        if (not isinstance(entry,dict) or set(entry)!={"id","version","folio","state"}
+            or type(entry["id"]) is not int or not 1<=entry["id"]<=999999999
+            or type(entry["version"]) is not int or entry["version"]<0
+            or not isinstance(entry["folio"],str) or not 1<=len(entry["folio"])<=20
+            or not isinstance(entry["state"],str) or len(entry["state"])>40):
+            raise notice("Selección inválida. Actualiza la bandeja.")
+        if entry["id"] in seen:
+            raise notice("La selección contiene incidencias duplicadas.")
+        seen.add(entry["id"])
+    if pg and not db.one("SELECT pg_try_advisory_xact_lock(71833421) AS acquired")["acquired"]:
+        raise notice("El servicio de correo está sincronizando. Intenta nuevamente.",409)
+    ordered=sorted(selection,key=lambda entry:entry["id"])
+    for entry in ordered:
+        item=db.one("SELECT id,updated,state FROM issues WHERE id=?"+(" FOR UPDATE" if pg else ""),entry["id"])
+        f=db.one("SELECT folio FROM issue_folios WHERE issue=?",entry["id"])
+        folio=f["folio"] if f else f"{entry['id']:05d}"
+        if not item or item["updated"]!=entry["version"] or item["state"]!=entry["state"] or folio!=entry["folio"]:
+            raise notice("Una incidencia cambió o ya no existe. Actualiza la bandeja; no se eliminó ninguna.",409)
+    return [delete(db,e["id"],actor,e["version"],e["folio"],reason.strip(),now,pg,notice) for e in ordered]

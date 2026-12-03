@@ -86,3 +86,21 @@
 #triage-controls .filter-option input{flex:none;appearance:auto;display:inline-block;width:1rem;height:1rem;min-height:0;margin:0;padding:0;accent-color:#2563eb}
 #triage-controls .filter-option span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:700px){#triage-controls .filter-option{padding:.5rem .2rem}.filter-options{max-height:8rem}#triage-controls .filter-option input{width:1.1rem;height:1.1rem}}
+
+/* Selección explícita, solo en la bandeja administrativa. */
+#triage table:has(.col-select) col.col-select{width:3.5%}
+#triage table:has(.col-select) col.col-ticket{width:10.5%}
+#triage table:has(.col-select) col.col-subject{width:20%}
+#triage table:has(.col-select) col.col-area{width:20%}
+#triage .incident-select-cell{text-align:center;vertical-align:middle;padding:.3rem .15rem}
+#triage .incident-select-cell input{appearance:auto;display:inline-block;width:1.15rem;height:1.15rem;min-height:0;padding:0;margin:0;accent-color:#2563eb;cursor:pointer}
+#triage tr.incident-selected td{background:var(--info-bg)}
+#triage .incident-selection-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.35rem .5rem;margin-bottom:.4rem;border:1px solid var(--edge);border-radius:.4rem;background:var(--head)}
+#triage .incident-selection-tools button{padding:.3rem .6rem;font-size:.78rem}
+#triage .issue-delete-danger{color:var(--danger-fg);background:var(--danger-bg);border:1px solid var(--danger-edge)}
+#triage #incident-delete-dialog{inset:0;margin:auto;width:min(36rem,calc(100vw - 24px));max-height:85dvh}
+#triage #incident-delete-dialog::backdrop{background:#0f172a99}
+#incident-delete-form{display:flex;flex-direction:column;max-height:85dvh;min-height:0}
+#triage .incident-delete-body{padding:.75rem;overflow:auto;min-height:0;display:grid;gap:.5rem}
+#incident-delete-list{max-height:8rem;overflow:auto;padding-inline-start:1.5rem;margin:.2rem 0}
+#incident-delete-error{color:var(--danger-fg);margin:0}
