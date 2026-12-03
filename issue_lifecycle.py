@@ -33,6 +33,7 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
     db.run("INSERT INTO deleted_issues(issue,folio,actor,reason,stamp) VALUES(?,?,?,?,?)",iid,folio,actor,reason,now)
     # Remove dependent links before their parent rows. Keep internal staff
     # messages and the external mailbox intact; their ticket link is detached.
+    db.run("DELETE FROM notification_email_delivery WHERE ref=? AND kind<>'direct'",iid)
     for sql in (
         "DELETE FROM event_files WHERE event IN (SELECT id FROM events WHERE issue=?)",
         "DELETE FROM event_files WHERE file IN (SELECT id FROM issue_files WHERE issue=?)",

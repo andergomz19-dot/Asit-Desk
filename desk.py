@@ -746,8 +746,9 @@ def portal(db, env, append_header):
                 message=db.one("INSERT INTO staff_messages(sender,recipient,body,stamp) VALUES(?,?,?,?) RETURNING id",
                                uid,recipient,"Incidencia asignada: "+issue["folio"]+" · "+issue["title"],now)["id"]
                 db.run("INSERT INTO staff_chat_assignments VALUES(?,?)",message,iid)
-                db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",
-                       iid,uid,"Responsable: "+contact["name"]+("\nEstado: Nueva → En atención" if issue["state"]=="Nueva" else ""),now)
+                assignment_event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                       iid,uid,"Responsable: "+contact["name"]+("\nEstado: Nueva → En atención" if issue["state"]=="Nueva" else ""),now)["id"]
+                notifications.queue_assignment(db,iid,issue["assignee"],assignment_event,now)
                 maildesk.queue_update(db,iid,issue["state"],"En atención" if issue["state"]=="Nueva" else issue["state"],
                     ["Responsable: "+contact["name"]] if issue["assignee"]!=recipient else [])
                 env["desk.action"]="Asignación desde chat"
@@ -985,6 +986,8 @@ def portal(db, env, append_header):
                          row["id"],uid,"Área: Sin área → "+area+"\nResponsable: Sin asignar → "+(assigned_name or "Sin asignar")+
                          ("\nClasificación: "+kind_name if kind_name else "")+("\nEstado: Nueva → En atención" if assignee is not None else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",event["id"])
+        if assignee is not None:
+            notifications.queue_assignment(db,row["id"],None,event["id"] if area else registration,now)
         save_files(db, row["id"], files,registration)
         maildesk.queue_update(db,row["id"],None,initial_state,
             [x for x in (("Área: "+area) if area else "",("Responsable: "+assigned_name) if assigned_name else "",("Clasificación: "+kind_name) if kind_name else "") if x],created=True)
@@ -1093,7 +1096,8 @@ def portal(db, env, append_header):
                 raise Notice("Selecciona un integrante del proyecto.")
             if not db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' AND CAST(? AS INTEGER) IS NOT NULL THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?",assignee,assignee,max(now,item["updated"]+1),iid,int(form["version"]) if re.fullmatch(r"[0-9]{1,18}",form.get("version","")) else -1).rowcount:
                 raise Notice("La incidencia cambió. Actualiza la bandeja.",409)
-            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar")+("\nEstado: Nueva → En atención" if assignee is not None and item["state"]=="Nueva" else ""),now)
+            assignment_event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Responsable: "+names.get(assignee,"Sin asignar")+("\nEstado: Nueva → En atención" if assignee is not None and item["state"]=="Nueva" else ""),now)["id"]
+            notifications.queue_assignment(db,iid,item["assignee"],assignment_event,now)
             maildesk.queue_update(db,iid,item["state"],"En atención" if assignee is not None and item["state"]=="Nueva" else item["state"],
                 ["Responsable: "+names.get(assignee,"Sin asignar")] if assignee!=item["assignee"] else [])
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
@@ -1213,6 +1217,8 @@ def portal(db, env, append_header):
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if mode=="internal":
                 db.run("INSERT INTO internal_events VALUES(?)",event)
+            if manage:
+                notifications.queue_assignment(db,iid,item["assignee"],event,now)
             workflow.link_event_files(db,event,file_ids)
             workflow.clear_draft(db,iid,uid)
             destination="/incidencias?resultado="+("resuelta" if state=="Resuelta" else "cerrada")+"&folio="+str(iid) if closing else path

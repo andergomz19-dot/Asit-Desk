@@ -75,8 +75,29 @@ def main():
         assert {u["id"] for u in global_directory["users"]["Sistemas"] if u["project"]==str(pid)}=={str(wrong)}
         _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Canalización fuera del departamento"),cookie="supervisor",status=303)
         assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
+        db.run("UPDATE users SET email=? WHERE id=?","offline@example.test",wrong)
+        db.conn.commit()
+        assert not db.one("SELECT token FROM sessions WHERE uid=?",wrong)
         _,h=call(data=dict(data,area="Sistemas",kind="",assignee=wrong,title="Asignación administrativa"),cookie="admin",status=303)
-        assert db.one("SELECT assignee FROM issues WHERE id=?",int(h["Location"].split("/")[-1]))["assignee"]==wrong
+        offline_id=int(h["Location"].split("/")[-1])
+        assert db.one("SELECT assignee,state FROM issues WHERE id=?",offline_id)["assignee"]==wrong
+        assert db.one("SELECT state FROM issues WHERE id=?",offline_id)["state"]=="En atención"
+        notice=db.one("SELECT * FROM notification_email_delivery WHERE kind='assignment' AND ref=? AND uid=?",offline_id,wrong)
+        assert notice and notice["status"]=="pendiente"
+        sent=[]
+        def graph(url,token,payload):
+            assert url.endswith("/sendMail")
+            sent.append(payload["message"])
+        desk.notifications.deliver_email(db,"mock",graph,"https://graph.microsoft.test/me",int(time.time()))
+        assigned=[msg for msg in sent if msg["subject"]=="ASIT DESK · Nueva incidencia asignada" and msg["body"]["content"].endswith("Mensaje automático; atiende la solicitud desde el portal.") and ("/incidencias/"+str(offline_id)+"\n") in msg["body"]["content"]]
+        assert len(assigned)==1 and assigned[0]["toRecipients"]==[{"emailAddress":{"address":"offline@example.test"}}],sent
+        assert db.one("SELECT status FROM notification_email_delivery WHERE kind='assignment' AND ref=? AND uid=?",offline_id,wrong)["status"]=="enviada"
+        desk.notifications.deliver_email(db,"mock",graph,"https://graph.microsoft.test/me",int(time.time()))
+        assert len([msg for msg in sent if ("/incidencias/"+str(offline_id)+"\n") in msg["body"]["content"]])==1
+        v=db.one("SELECT updated FROM issues WHERE id=?",offline_id)["updated"]
+        call("/incidencias/"+str(offline_id),data=dict(action="assign",assignee=wrong,version=v),status=303)
+        assert db.one("SELECT COUNT(*) AS n FROM notification_email_delivery WHERE kind='assignment' AND ref=? AND uid=?",offline_id,wrong)["n"]==1
+        print("Asignación sin sesión y correo Graph simulado: OK")
         route="/incidencias/"+str(iid)
         version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
         for candidate in (1,same_admin,wrong):

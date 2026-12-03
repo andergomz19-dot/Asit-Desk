@@ -62,6 +62,14 @@ def registered_address(db,user):
         return None
     return address
 
+def queue_assignment(db,iid,previous,event_id,now):
+    """Persist an actual assignment in the same transaction, without a session check."""
+    row=db.one("SELECT assignee FROM issues WHERE id=?",iid)
+    if not row or row["assignee"] is None or row["assignee"]==previous:
+        return
+    db.run("""INSERT INTO notification_email_delivery(uid,kind,event_id,stamp,ref,status,retry_at)
+        VALUES(?,'assignment',?,?,?,'pendiente',0) ON CONFLICT DO NOTHING""",row["assignee"],event_id,now,iid)
+
 def collect_email(db,now):
     """Use the same notification feed, independently of browser sessions/read state."""
     import iam_catalogs
@@ -75,6 +83,12 @@ def collect_email(db,now):
         if not flags.get("notifications") or not registered_address(db,user):
             continue
         for item in feed(db,uid,user["role"]=="Administrador",flags.get("manage",False),flags.get("slack",False),now,since=since):
+            # An assignment event has its own durable, more useful notice.
+            if item["kind"]=="issue" and db.one("SELECT 1 FROM notification_email_delivery WHERE uid=? AND kind='assignment' AND event_id=? AND ref=?",uid,item["id"],item["ref"]):
+                continue
+            if item["kind"]=="direct" and db.one("""SELECT 1 FROM staff_chat_assignments a JOIN notification_email_delivery x ON x.ref=a.issue
+                WHERE a.message=? AND x.uid=? AND x.kind='assignment' AND x.stamp=?""",item["id"],uid,item["stamp"]):
+                continue
             db.run("""INSERT INTO notification_email_delivery(uid,kind,event_id,stamp,ref,status,retry_at)
                 VALUES(?,?,?,?,?,'pendiente',0) ON CONFLICT DO NOTHING""",uid,item["kind"],item["id"],item["stamp"],item["ref"])
     db.run("UPDATE notification_email_scan SET scanned=? WHERE id=1",now)
@@ -96,10 +110,21 @@ def deliver_email(db,token,graph,graph_root,now):
             status("omitida")
             db.conn.commit()
             continue
+        if item["kind"]=="assignment":
+            current=db.one("SELECT assignee,state FROM issues WHERE id=?",item["ref"])
+            if not current or current["assignee"]!=user["id"] or current["state"] in ("Resuelta","Cerrada") or not flags.get("receive_assignment"):
+                status("omitida")
+                db.conn.commit()
+                continue
         # Avoid disclosing case or chat details to a potentially outdated address.
         text="Tienes una nueva notificación en ASIT DESK. Inicia sesión para consultar el aviso en https://portal.asitdesk.com.mx/notificaciones.\n\nEste mensaje es automático; consulta el portal para responder."
         payload={"message":{"subject":"ASIT DESK · Nueva notificación","body":{"contentType":"Text","content":text},
                             "toRecipients":[{"emailAddress":{"address":address}}]},"saveToSentItems":True}
+        if item["kind"]=="assignment":
+            import os
+            origin=os.getenv("ASIT_PUBLIC_ORIGIN","https://asit-desk-production.up.railway.app").rstrip("/")
+            payload["message"]["subject"]="ASIT DESK · Nueva incidencia asignada"
+            payload["message"]["body"]["content"]="Se te asignó una incidencia en ASIT DESK. No necesitas estar conectado para recibir este aviso.\n\nConsulta el folio, la prioridad y los detalles al iniciar sesión: "+origin+"/incidencias/"+str(item["ref"])+"\n\nMensaje automático; atiende la solicitud desde el portal."
         status("por confirmar")
         db.conn.commit()
         try:
