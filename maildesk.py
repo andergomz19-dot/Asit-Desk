@@ -270,6 +270,8 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             sla_catalog.update(db,dict(id=iid,project=project,priority=priority,area="",kind="",state="Nueva"),area,classification["code"],state,uid,now,ValueError)
             e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Clasificación automática v"+diagnostic["version"]+": "+area+" · "+classification["name"]+" | Evidencia: "+diagnostic["method"]+" en "+diagnostic["origin"]+(" | Motor: IA semántica; sin puntuación calibrada | " if diagnostic.get("ai_used") else " | Puntuación de regla: "+str(diagnostic["score"])+"/100 | ")+("Responsable autorizado asignado." if assignee is not None else "Sin asignar: "+str(diagnostic["eligible"])+" candidatos autorizados; revisión si corresponde.")+(" | "+diagnostic["reason"] if diagnostic.get("project_pending") else ""),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
+            from notifications import queue_assignment
+            queue_assignment(db,iid,None,e["id"],now)
         else:
             if area:
                 db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"",area)

@@ -167,6 +167,8 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
                      iid,uid,"\n".join(changes+([closure_body] if closure_body else [])),now)
         if not closure_body:
             db.run("INSERT INTO internal_events VALUES(?)",event["id"])
+        from notifications import queue_assignment
+        queue_assignment(db,iid,issue["assignee"],event["id"],now)
     return response(dict(version=version,area=area,responsable=str(assignee or ""),estatus=state,prioridad=priority,kind=kind,sla=sla_catalog.view_clock(clock,area,state,now),
                          **({"closure":dict(closure_catalog.existing(db,iid),classification=clock.get("classification_close",""))} if closure_catalog.needs(issue["state"],state) else {})))
 

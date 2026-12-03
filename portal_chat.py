@@ -65,8 +65,10 @@ def dispatch(db, now, issue=None, agent=None):
     if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
                         match["uid"],max(now,match["updated"]+1),match["id"],match["updated"]).rowcount:
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
-        db.run("""INSERT INTO events(issue,author,body,stamp)
-            SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=?""",now,match["id"])
+        event=db.one("""INSERT INTO events(issue,author,body,stamp)
+            SELECT id,reporter,'Chat público asignado a soporte.',? FROM issues WHERE id=? RETURNING id""",now,match["id"])["id"]
+        from notifications import queue_assignment
+        queue_assignment(db,match["id"],None,event,now)
         from maildesk import queue_update
         queue_update(db,match["id"],match["state"],"En atención" if match["state"]=="Nueva" else match["state"],["Solicitud asignada al equipo de soporte."])
         return True
