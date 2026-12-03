@@ -254,7 +254,7 @@ with sync_playwright() as playwright:
                 if view == "proyectos":
                     for label,name in [("Usuarios y equipos","usuarios"),("Personalizar menú lateral","personalizar-menu"),("Plantillas","plantillas"),("Reportes","reportes")]:
                         icon=settings.get_by_role("link",name=label,exact=True).locator(".asit-art")
-                        assert icon.evaluate("(e,n)=>getComputedStyle(e).backgroundImage.includes('/'+n+'.webp')",name),label
+                        assert icon.evaluate("(e,n)=>getComputedStyle(e).backgroundImage.includes('/static/asit-icono-v3-'+n+'.webp')",name),label
                 # Las capturas deben ser deterministas incluso con efectos luminosos.
                 print(f"Screenshot {engine}: {view} / {theme}", flush=True)
                 page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True, scale="css",
