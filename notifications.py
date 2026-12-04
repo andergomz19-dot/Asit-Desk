@@ -28,7 +28,7 @@ def feed(db, uid, admin, manage, direct, now, since=None):
         FROM staff_messages d JOIN users u ON u.id=d.sender
         LEFT JOIN user_permissions p ON p.uid=u.id AND p.permission='slack'
         WHERE d.recipient=? AND ?=1
-        AND (u.role='Administrador' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Supervisor','Agente') THEN 1 ELSE 0 END)=1)
+        AND (u.role='Superusuario' OR COALESCE(p.enabled,(SELECT rp.allowed FROM iam_role_permissions rp WHERE rp.role=u.role AND rp.module='operacion' AND rp.action='slack'),CASE WHEN u.role IN ('Administrador','Supervisor','Agente') THEN 1 ELSE 0 END)=1)
         UNION ALL
         SELECT e.id,e.stamp,'issue',i.id,COALESCE(f.folio,i.title)
         FROM events e JOIN issues i ON i.id=e.issue LEFT JOIN issue_folios f ON f.issue=i.id
@@ -97,7 +97,7 @@ def collect_email(db,now):
         flags=iam_catalogs.effective(db,uid,user["role"])
         if not flags.get("notifications") or not registered_address(db,user):
             continue
-        for item in feed(db,uid,user["role"]=="Administrador",flags.get("manage",False),flags.get("slack",False),now,since=since):
+        for item in feed(db,uid,__import__("superuser").is_root(db,user["id"]),flags.get("manage",False),flags.get("slack",False),now,since=since):
             db.run("""INSERT INTO notification_email_delivery(uid,kind,event_id,stamp,ref,status,retry_at)
                 VALUES(?,?,?,?,?,'pendiente',0) ON CONFLICT DO NOTHING""",uid,item["kind"],item["id"],item["stamp"],item["ref"])
     db.run("UPDATE notification_email_scan SET scanned=? WHERE id=1",now)
@@ -115,7 +115,7 @@ def deliver_email(db,token,graph,graph_root,now):
         user=db.one("SELECT id,role,email FROM users WHERE id=? AND active=1 AND password<>'disabled'",item["uid"])
         flags=iam_catalogs.effective(db,user["id"],user["role"]) if user else {}
         address=registered_address(db,user) if user else None
-        if not address or not flags.get("notifications") or (item["kind"]=="direct" and not flags.get("slack")) or (item["kind"]!="direct" and not routing_policy.can_view_issue(db,user["id"],user["role"]=="Administrador",item["ref"])):
+        if not address or not flags.get("notifications") or (item["kind"]=="direct" and not flags.get("slack")) or (item["kind"]!="direct" and not routing_policy.can_view_issue(db,user["id"],__import__("superuser").is_root(db,user["id"]),item["ref"])):
             status("omitida")
             db.conn.commit()
             continue

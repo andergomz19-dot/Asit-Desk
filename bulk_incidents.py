@@ -19,7 +19,7 @@ def selected(form,notice):
 
 def resolve_incomplete(db,row,body,solution,uid,now,permissions,notice):
     """Administrative resolution with incomplete documentation; do not fabricate a resolver."""
-    if routing_policy.actor_role(db,uid)!="Administrador":
+    if not permissions.get("admin_bulk",False):
         raise notice("Gestión masiva exclusiva de administradores.",403)
     access_policy.transition(permissions,row["state"],"Resuelta",notice)
     access_policy.require(permissions,"respond",notice)
@@ -63,7 +63,7 @@ def resolve_incomplete(db,row,body,solution,uid,now,permissions,notice):
     return ", ".join(missing)
 
 def execute(db,form,issue_query,uid,admin,permissions,states,priorities,now,notice):
-    if not admin or routing_policy.actor_role(db,uid)!="Administrador":
+    if not permissions.get("admin_bulk",False):
         raise notice("Gestión masiva exclusiva de administradores.",403)
     access_policy.require(permissions,"manage",notice)
     action=form.get("operation")

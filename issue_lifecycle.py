@@ -62,7 +62,8 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
 
 def delete_many(db,actor,form,now,pg,notice):
     """Atomic selection deletion. The outer request owns commit/rollback."""
-    if not db.one("SELECT id FROM users WHERE id=? AND role='Administrador' AND active=1",actor):
+    owner=db.one("SELECT role FROM users WHERE id=? AND active=1",actor)
+    if not owner or not __import__("iam_catalogs").effective(db,actor,owner["role"]).get("admin_delete",False):
         raise notice("Solo los administradores pueden eliminar incidencias.",403)
     selection=form.get("selection")
     reason=form.get("reason")

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Matriz global de roles{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/permissions_matrix.css"><script defer src="/static/permissions_matrix.js"></script>{% endblock %}
+{% block content %}<section class="permissions-page">
+<header><p class="eyebrow">Configuración / Control de acceso</p><h1>Matriz de todos los roles</h1><p>Compara y modifica los permisos de todos los roles operativos desde una sola pantalla. {{root_role|default('Administrador')}} conserva acceso global protegido. Los permisos de Administrador son editables después de activar Superusuario.</p></header>
+<div class="permission-mode"><a href="/roles?kind=all" aria-current="page">Matriz de todos los roles</a><a href="/roles?kind=role">Por rol</a><a href="/roles?kind=user">Por usuario</a><a href="/roles?kind=department">Por departamento</a><a href="/usuarios">Administrar cuentas y roles</a></div>
+{% if saved %}<p class="permission-success" role="status">Matriz guardada correctamente.</p>{% endif %}
+<form method="post" id="permission-matrix">{{token()}}<input type="hidden" name="kind" value="all"><input type="hidden" name="target" value=""><input type="hidden" name="revision" value="{{matrix.revision}}">
+<div class="card permission-toolbar"><label>Buscar función<input type="search" id="permission-search" placeholder="Ej. cerrar, reportes, chat"></label></div>
+{% for group,fields in matrix.groups.items() %}<section class="card permission-group"><h2>{{group}}</h2><div class="permission-table global-role-table"><table><thead><tr><th>Función</th>{% for role in matrix.roles %}<th>{{role.name}}{% if role.protected %}<small>Protegido</small>{% elif not role.active %}<small>Inactivo</small>{% endif %}</th>{% endfor %}</tr></thead><tbody>
+{% for key,label in fields.items() %}<tr data-permission-row data-label="{{label}}"><td><strong>{{label}}</strong></td>{% for role in matrix.roles %}<td>{% if role.protected %}<span class="permission-badge allowed">Permitido</span>{% else %}<select name="perm_{{role.index}}_{{key}}" aria-label="{{role.name}}: {{label}}"><option value="1" {{'selected' if role.raw[key]}}>Permitir</option><option value="0" {{'selected' if not role.raw[key]}}>Denegar</option></select>{% if role.raw[key] and not role.effective[key] %}<small>Bloqueado por dependencia</small>{% endif %}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div></section>{% endfor %}
+<footer class="card permission-footer"><p>Las excepciones individuales y restricciones departamentales siguen aplicando. Solo se cerrarán las sesiones de los roles modificados.</p><button class="primary" type="submit">Guardar matriz de todos los roles</button></footer>
+</form></section>{% endblock %}

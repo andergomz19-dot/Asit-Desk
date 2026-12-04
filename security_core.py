@@ -139,7 +139,7 @@ def session_problem(db, session, user, now):
     meta=db.one("SELECT * FROM security_sessions WHERE token=?",session["token"])
     if not meta or (mfa_required(db,user) and not meta["mfa"]):
         return "reautenticacion_requerida"
-    idle=IDLE_ADMIN if user["role"]=="Administrador" else IDLE_STAFF
+    idle=IDLE_ADMIN if user["role"] in ("Administrador","Superusuario") else IDLE_STAFF
     if now-meta["created"]>=SESSION_MAX or now-meta["seen"]>=idle:
         return "sesion_vencida"
     return None

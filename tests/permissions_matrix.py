@@ -67,6 +67,41 @@ def main():
         call("/roles",cookie="admin",data=matrix("role","Administrador",{"manage":"0"}),status=403)
         call("/roles",cookie="admin",data=matrix("user",1,{"manage":"0"}),status=403)
         assert iam_catalogs.effective(db,agent,"Agente")["manage"]
+        assert b"Matriz de todos los roles" in call("/roles?kind=all",cookie="admin")
+        call("/roles?kind=all",status=403)
+        view=permission_editor.all_roles(db)
+        global_form=dict(kind="all",target="",revision=view["revision"])
+        for role in view["roles"]:
+            if not role["protected"]:
+                for k,v in role["raw"].items():global_form["perm_"+str(role["index"])+"_"+k]="1" if v else "0"
+        idx=next(r["index"] for r in view["roles"] if r["name"]=="Agente")
+        admin_idx=next(r["index"] for r in view["roles"] if r["protected"])
+        call("/roles",cookie="admin",data=dict(global_form,**{"perm_"+str(admin_idx)+"_manage":"0"}),status=400)
+        global_form["perm_"+str(idx)+"_manage"]="0"
+        call("/roles",cookie="admin",data=global_form,status=303)
+        assert not iam_catalogs.effective(db,agent,"Agente")["manage"]
+        call("/roles",cookie="admin",data=global_form,status=409)
+        global_form["revision"]=permission_editor.all_roles(db)["revision"]
+        global_form["perm_"+str(idx)+"_manage"]="1"
+        call("/roles",cookie="admin",data=global_form,status=303)
+        for cookie,uid in (("agent",agent),("second",second)):session(cookie,uid)
+        role_test=user("TEST000199ABC","Cambio de rol")
+        db.run("INSERT INTO members VALUES(?,?)",pid,role_test)
+        db.run("INSERT INTO user_permissions VALUES(?,?,?)",role_test,"manage",0)
+        session("role_test",role_test);db.conn.commit()
+        def change_form(uid,role):
+            current=permission_editor.state(db,"user",str(uid),desk.Notice)
+            return dict(kind="user",target=str(uid),revision=current["revision"],action="change_role",new_role=role,overrides="reset")
+        call("/roles",data=change_form(role_test,"Supervisor"),status=403)
+        call("/roles",cookie="admin",data=change_form(role_test,"Administrador"),status=403)
+        call("/roles",cookie="admin",data=change_form(1,"Agente"),status=409)
+        call("/roles",cookie="admin",data=change_form(role_test,"Supervisor"),status=303)
+        assert db.one("SELECT role FROM users WHERE id=?",role_test)["role"]=="Supervisor"
+        assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",role_test,pid)
+        assert not db.one("SELECT uid FROM user_permissions WHERE uid=?",role_test)
+        assert not db.one("SELECT uid FROM sessions WHERE uid=?",role_test)
+        call("/roles",cookie="admin",data=change_form(role_test,"Agente"),status=303)
+        db.conn.commit()
         # Unrouted incidents are hidden from agents until supervision routes them.
         pending=desk.issue_lifecycle.create(db,pid,"Pendiente de supervisor","Datos de prueba","Media","Nueva",agent,None,now)
         desk.assign_folio(db,pending,"pemex")
@@ -329,6 +364,44 @@ def main():
         assert db.one("SELECT id FROM security_events WHERE kind='permisos_usuario'")
         assert db.one("SELECT id FROM security_events WHERE kind='permisos_rol'")
         print("Permission matrix: "+str(len(access_policy.PERMISSIONS))+" functions; role/user inheritance, dependency rules, access control, stale edits, CSRF, admin protection and audit verified.",flush=True)
+        # Activation uses an existing exact account, never a new credential.
+        import superuser
+        original_password=db.one("SELECT password FROM users WHERE id=?",role_test)["password"]
+        with patch.dict(os.environ,{"ASIT_SUPERUSER_RFC":"TEST000199ABC"}):
+            superuser.install(db,pg)
+            superuser.install(db,pg)
+        db.conn.commit()
+        assert superuser.owner_id(db)==role_test and superuser.is_root(db,role_test)
+        assert db.one("SELECT password FROM users WHERE id=?",role_test)["password"]==original_password
+        assert db.one("SELECT role FROM users WHERE id=1")["role"]=="Administrador"
+        assert not superuser.is_root(db,1)
+        assert all(iam_catalogs.effective(db,role_test,"Superusuario").values())
+        assert all(iam_catalogs.effective(db,1,"Administrador").values())
+        assert not db.one("SELECT token FROM sessions WHERE uid=1")
+        session("root",role_test);session("admin",1);db.conn.commit()
+        call("/roles",cookie="admin",status=403)
+        call("/usuarios",cookie="admin",status=403)
+        call("/incidencias",cookie="admin")
+        assert b"Superusuario" in call("/roles?kind=all",cookie="root")
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"reports":"0"}),status=303)
+        assert not iam_catalogs.effective(db,1,"Administrador")["reports"]
+        assert iam_catalogs.effective(db,role_test,"Superusuario")["reports"]
+        call("/roles",cookie="root",data=matrix("user",1,{"reports":"1"}),status=303)
+        assert iam_catalogs.effective(db,1,"Administrador")["reports"]
+        call("/roles",cookie="root",data=change_form(role_test,"Agente"),status=409)
+        call("/roles",cookie="root",data=change_form(agent,"Superusuario"),status=409)
+        call("/roles",cookie="root",data=matrix("role","Superusuario",{"manage":"0"}),status=403)
+        # New module is visible in the matrix but never granted by default.
+        access_policy.register_module("module_future_demo","Módulo de prueba futuro",("/modulo-futuro",))
+        assert iam_catalogs.effective(db,role_test,"Superusuario")["module_future_demo"]
+        for account,role in ((1,"Administrador"),(agent,"Agente"),(supervisor,"Supervisor")):
+            assert not iam_catalogs.effective(db,account,role)["module_future_demo"]
+        session("admin",1);db.conn.commit()
+        call("/modulo-futuro",cookie="admin",status=403)
+        assert "Módulo de prueba futuro".encode() in call("/roles?kind=all",cookie="root")
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"module_future_demo":"1"}),status=303)
+        assert iam_catalogs.effective(db,1,"Administrador")["module_future_demo"]
+        print("Superusuario único, Administrador editable, preservación de acceso anterior y módulo nuevo denegado por defecto verificados.",flush=True)
         db.conn.close()
 
 if __name__=="__main__":main()

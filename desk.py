@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import issue_lifecycle
+import superuser
 import zoho_import
 import routing_policy
 import access_policy
@@ -170,6 +171,7 @@ def initialize():
         iam.install(db,PG,ident,ROLES,PRIORITIES)
         outlook.install(db)
         security.install(db,PG,ident)
+        superuser.install(db,PG)
         navigation.install(db)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
@@ -331,9 +333,9 @@ def portal(db, env, append_header):
                 raise Notice("Inicia sesión para continuar.",403)
         elif env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
             public_upload = path in ("/reportar","/seguimiento") and session is not None
-            manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
+            manual = path == "/manuales" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_academy"] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
-            zoho_upload = path == "/incidencias/importar-zoho" and user and user["role"] == ROLES[0] and not user["first_login"]
+            zoho_upload = path == "/incidencias/importar-zoho" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_import"] and not user["first_login"]
             if not manual and not profile_upload and not public_upload and not zoho_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
@@ -349,7 +351,7 @@ def portal(db, env, append_header):
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
     if user and not user["first_login"] and path in ("/clave","/reportar"):
-        ctx["admin"]=user["role"]==ROLES[0]
+        ctx["admin"]=superuser.is_root(db,user["id"])
         ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
         ctx["menu_items"],_=navigation.choices(db,user["id"],ctx["permissions"])
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
@@ -480,7 +482,8 @@ def portal(db, env, append_header):
         if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
-    uid, admin = user["id"], user["role"] == ROLES[0]
+    uid, admin = user["id"], superuser.is_root(db,user["id"])
+    permissions=iam_catalogs.effective(db,uid,user["role"])
     global_operations=routing_policy.global_operations(db,uid,admin)
     agent=user["role"]=="Agente"
     visibility,visibility_args=routing_policy.issue_scope(db,uid,admin)
@@ -518,16 +521,16 @@ def portal(db, env, append_header):
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
     if path=="/api/admin/incidencias/eliminar-seleccion":
-        if not admin:
+        if not permissions["admin_delete"]:
             raise Notice("Solo los administradores pueden eliminar incidencias.",403)
         if method!="POST":
             raise Notice("Método no disponible.",405)
         folios=issue_lifecycle.delete_many(db,uid,form,now,PG,Notice)
         env["desk.action"]="Eliminación masiva de "+str(len(folios))+" incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"deleted":len(folios),"folios":folios}).encode()
+    access_policy.check_module(permissions,path,Notice)
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
-    permissions=iam_catalogs.effective(db,uid,user["role"])
     access_policy.route(permissions,path,method,Notice)
     if path=="/roles":
         if not admin:
@@ -547,6 +550,7 @@ def portal(db, env, append_header):
     ctx["initial_classifier"]=routing_policy.initial_classifier(permissions)
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
+    ctx["root_role"]=superuser.root_role(db)
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
@@ -555,7 +559,7 @@ def portal(db, env, append_header):
             access_policy.require(permissions,access_policy.HOME[tab],Notice)
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
     if path=="/incidencias/importar-zoho":
-        if not admin:raise Notice("Solo administración puede importar incidencias.",403)
+        if not permissions["admin_import"]:raise Notice("No tienes permiso para importar incidencias.",403)
         if method=="GET":return page("importar_zoho.html",**ctx,planned=None,imported=None)
         if len(files)!=1 or not files[0][0].lower().endswith(".csv"):raise Notice("Adjunta un único archivo CSV.")
         data=files[0][1]
@@ -569,7 +573,7 @@ def portal(db, env, append_header):
             return page("importar_zoho.html",**ctx,planned=planned,imported=count,fingerprint=fingerprint)
         return page("importar_zoho.html",**ctx,planned=planned,imported=None,fingerprint=fingerprint)
     if path=="/roles":
-        return page("roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
+        return page("roles_global.html" if matrix["kind"]=="all" else "roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
     if path=="/ayuda":
         if method!="GET":raise Notice("Método no disponible.",405)
         return page("ayuda.html",**ctx,articles=help_center.visible(permissions),ai_enabled=permissions.get("help_ai",False) and help_center.configured())
@@ -596,7 +600,7 @@ def portal(db, env, append_header):
         ordered=ctx["menu_items"]+[item for item in menu_options if item["key"] not in selected]
         return page("menu_lateral.html",**ctx,menu_options=ordered,selected_menu=selected)
     if path=="/seguridad":
-        if not admin:
+        if not permissions["admin_security"]:
             raise Notice("Solo administración puede consultar la auditoría de seguridad.",403)
         if method=="POST":
             if form.get("action")!="replace_mfa" or not security.mfa_required(db,user):
@@ -799,9 +803,9 @@ def portal(db, env, append_header):
     projects = db.rows("SELECT p.*,u.name AS responsible,pc.client AS client_key FROM projects p LEFT JOIN project_clients pc ON pc.project=p.id JOIN users u ON u.id=p.owner"+scope+(" AND " if scope else " WHERE ")+"NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=p.id) ORDER BY p.name", *args)
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
-    staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if admin else []
+    staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if any(permissions[k] for k in ("admin_global","admin_catalogs","admin_projects","admin_academy")) else []
     if path == "/clasificaciones/cierre":
-        if not admin:
+        if not permissions["admin_catalogs"]:
             raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
         if method=="POST":
             if PG:
@@ -813,7 +817,7 @@ def portal(db, env, append_header):
         return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive,
                     departments=closure_catalog.department_options(db),canonical_clients=CLIENTS)
     if path == "/clasificaciones":
-        if not admin:
+        if not permissions["admin_catalogs"]:
             raise Notice("Solo administración puede gestionar clasificaciones.", 403)
         if method == "POST":
             if PG:
@@ -846,7 +850,7 @@ def portal(db, env, append_header):
                     units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS,
                     hierarchy=sla_catalog.catalog_view(db))
     if path in ("/outlook","/outlook/regreso"):
-        if not admin:
+        if not permissions["admin_mail"]:
             raise Notice("Solo administración puede conectar el buzón.",403)
         return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph,form=form)
     if path=="/plantillas":
@@ -863,8 +867,8 @@ def portal(db, env, append_header):
             raise Notice("Proyecto no disponible.",404)
         if method=="GET":
             return page("proyecto.html",project=project,**ctx)
-        if not admin:
-            raise Notice("Se requiere una cuenta de administrador.",403)
+        if not permissions["admin_projects"]:
+            raise Notice("No tienes permiso para administrar proyectos.",403)
         if form.get("action")=="delete":
             if form.get("confirm")!="yes":
                 raise Notice("Confirma la eliminación del proyecto.")
@@ -886,11 +890,11 @@ def portal(db, env, append_header):
             ("Content-Disposition",'attachment; filename="ASIT_DESK_BI.xlsx"')],bi.workbook(data)
     lesson=re.fullmatch(r"/api/academia/lecciones/([1-9][0-9]{0,8})/progreso",path)
     if lesson and method=="POST":
-        return iam.reply(academy.progress(db,uid,admin,int(lesson[1]),form,now,Notice,PG))
+        return iam.reply(academy.progress(db,uid,permissions["admin_academy"],int(lesson[1]),form,now,Notice,PG))
     if path=="/manuales":
         if method=="POST":
-            if not admin:
-                raise Notice("Solo el administrador puede cargar manuales.",403)
+            if not permissions["admin_academy"]:
+                raise Notice("No tienes permiso para cargar manuales.",403)
             paths=manual_catalog.paths_for(files,form,Notice)
             folder=form.get("folder")=="1"
             title=paths[0].split("/")[0] if folder else value(form,"title")
@@ -905,11 +909,11 @@ def portal(db, env, append_header):
                 mid=db.one("INSERT INTO manuals(title,filename,mime,content,preview) VALUES(?,?,?,?,?) RETURNING id",filename if folder else title,filename,mime,data,preview)["id"]
                 db.run("INSERT INTO manual_paths VALUES(?,?,?)",mid,gid,rel)
             return redirect(path)
-        return page("manuales.html",academy=academy.catalog(db,uid,admin),academy_areas=academy.areas(db),compliance=academy.compliance(db) if admin else [],staff=staff,**ctx)
+        return page("manuales.html",academy=academy.catalog(db,uid,permissions["admin_academy"]),academy_areas=academy.areas(db),compliance=academy.compliance(db) if permissions["admin_academy"] else [],staff=staff,**ctx)
     access=re.fullmatch(r"/manuales/acceso/(-?[1-9][0-9]*)",path)
     if access and method=="POST":
-        if not admin:
-            raise Notice("Solo administración puede cambiar los accesos.",403)
+        if not permissions["admin_academy"]:
+            raise Notice("No tienes permiso para cambiar accesos de manuales.",403)
         gid=int(access[1])
         if gid<0:
             mid=-gid
@@ -930,7 +934,7 @@ def portal(db, env, append_header):
         return redirect("/manuales")
     route=re.fullmatch(r"/manuales/([1-9][0-9]*)/(ver|descargar)",path)
     if route and method=="GET":
-        if not admin and not db.one("SELECT m.id"+manual_catalog.JOINS+"WHERE m.id=? AND "+manual_catalog.VISIBLE,int(route[1]),uid):
+        if not permissions["admin_academy"] and not db.one("SELECT m.id"+manual_catalog.JOINS+"WHERE m.id=? AND "+manual_catalog.VISIBLE,int(route[1]),uid):
             raise Notice("Manual no disponible.",404)
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
@@ -944,7 +948,7 @@ def portal(db, env, append_header):
         return page("usuarios.html",**ctx,iam=iam.public_state(db,uid,now))
     if path == "/proyectos":
         if method == "POST":
-            if not admin:
+            if not permissions["admin_projects"]:
                 raise Notice("Acceso restringido.",403)
             owner = number(form,"owner")
             if not any(x["id"]==owner for x in staff):
@@ -956,7 +960,7 @@ def portal(db, env, append_header):
             return redirect("/proyectos")
         hidden_project_ids={r["project"] for r in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
         return page("proyectos.html", **ctx, staff=staff,hidden_project_ids=hidden_project_ids)
-    if path == "/miembros" and method=="POST" and admin:
+    if path == "/miembros" and method=="POST" and permissions["admin_projects"]:
         project, member = number(form,"project"), number(form,"member")
         if project not in allowed or not any(x["id"]==member for x in staff):
             raise Notice("Proyecto o integrante inválido.")
@@ -1041,8 +1045,8 @@ def portal(db, env, append_header):
                     JOIN users r ON r.id=i.reporter"""
     if path=="/incidencias/gestion-masiva":
         import bulk_incidents
-        if not admin:
-            raise Notice("Gestión masiva exclusiva de administradores.",403)
+        if not permissions["admin_bulk"]:
+            raise Notice("No tienes permiso de gestión masiva.",403)
         access_policy.require(permissions,"manage",Notice)
         results=None
         if method=="POST":
@@ -1052,8 +1056,8 @@ def portal(db, env, append_header):
         return page("bulk_incidents.html",**ctx,issues=items,results=results,solutions=closure_catalog.directory(db,uid)["solutions"])
     deletion = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/eliminar",path)
     if deletion:
-        if not admin:
-            raise Notice("Solo los administradores pueden eliminar incidencias.",403)
+        if not permissions["admin_delete"]:
+            raise Notice("No tienes permiso para eliminar incidencias.",403)
         iid=int(deletion[1])
         if method=="GET":
             item=db.one(issue_query+" WHERE i.id=?",iid)
@@ -1071,7 +1075,7 @@ def portal(db, env, append_header):
         item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
         if not item or not routing_policy.can_view_issue(db,uid,admin,item["id"]):
             raise Notice("Incidencia no disponible.",404)
-        if form.get("campo")=="estatus" and not admin:
+        if form.get("campo")=="estatus" and not permissions["admin_status"]:
             raise Notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
         required={"area":"classify","kind":"classify","responsable":"assign","prioridad":"priority","estatus":"state"}.get(form.get("campo"))
         if required:access_policy.require(permissions,required,Notice)
@@ -1084,8 +1088,8 @@ def portal(db, env, append_header):
         if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Incidencia no disponible.",404)
         team = db.rows("""SELECT u.id,u.name FROM users u WHERE
-            (u.active=1 AND u.password<>'disabled' AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
-            OR u.id=? ORDER BY u.name""",item["project"],item["assignee"])
+            (u.active=1 AND u.password<>'disabled' AND (u.role=? OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
+            OR u.id=? ORDER BY u.name""",superuser.root_role(db),item["project"],item["assignee"])
         manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
         classification=db.one("SELECT kind,area FROM issue_class WHERE issue=?",iid) or {"kind":"","area":""}
@@ -1238,7 +1242,7 @@ def portal(db, env, append_header):
             return redirect(destination)
         history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
-        if admin:
+        if permissions["admin_catalogs"]:
             import ai_triage
             import smart_triage
             ctx["triage_diagnostic"]={"version":smart_triage.VERSION,"ai_enabled":ai_triage.enabled(),"is_mail":False}
@@ -1357,7 +1361,7 @@ def portal(db, env, append_header):
             if path=="/reportes/excel":
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
-            users=db.rows("SELECT id,name FROM users WHERE role<>\'Administrador\' AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
+            users=db.rows("SELECT id,name FROM users WHERE role NOT IN (\'Administrador\',\'Superusuario\') AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
             selected=query.get("usuario","") if permissions["audit"] else str(uid)
             if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):
                 raise Notice("Selecciona un usuario válido.")

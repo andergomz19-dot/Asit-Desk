@@ -9,11 +9,12 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import incident_triage
 import operations
 import iam_catalogs
+import superuser
 import security_core as security
 from argon2.exceptions import InvalidHashError, VerificationError
 
 COLORS=("#2563eb","#0d9488","#7c3aed","#ea580c","#be185d","#0369a1")
-ROLES={"Administrador":"Administrador","Supervisor":"Supervisor / Coordinador","Agente":"Agente / Técnico especialista","Usuario":"Usuario"}
+ROLES={"Superusuario":"Superusuario","Administrador":"Administrador","Supervisor":"Supervisor / Coordinador","Agente":"Agente / Técnico especialista","Usuario":"Usuario"}
 RFC=re.compile(r"[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}")
 
 def hash_password(value):
@@ -121,7 +122,7 @@ def public_state(db,uid,now):
         p=dict(r)
         p.update(department_tone=COLORS.index(r["department_color"]) if r["department_color"] in COLORS else 0,
             status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
-            projects=assigned.get(r["id"],[]),overrides={} if r["role"]=="Administrador" else overrides.get(r["id"],{}),
+            projects=assigned.get(r["id"],[]),overrides={} if superuser.is_root(db,r["id"]) else overrides.get(r["id"],{}),global_access=iam_catalogs.effective(db,r["id"],r["role"]).get("admin_global",False),protected=superuser.is_root(db,r["id"]),
             mfa_policy=security.mfa_policy(db,r["id"]),mfa_enabled=security.mfa_required(db,r),
             mfa_enrolled=bool(db.one("SELECT uid FROM security_mfa WHERE uid=?",r["id"])),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
@@ -147,6 +148,11 @@ def target(db,uid,pg,notice):
     return row
 
 def protect(db,row,actor,role,active,notice):
+    if role==superuser.ROLE or row["role"]==superuser.ROLE:
+        if row["id"]!=superuser.owner_id(db) or row["id"]!=actor or role!=superuser.ROLE or not active:
+            raise notice("La cuenta Superusuario es única, no transferible y no se puede suspender.",409)
+        return
+    if superuser.owner_id(db) is not None:return
     if row["id"]==actor and (not active or role!="Administrador"):
         raise notice("No puedes suspender o retirar tu propio acceso administrativo.",409)
     if row["role"]=="Administrador" and row["active"] and (not active or role!="Administrador"):
@@ -183,7 +189,7 @@ def profile(db,data,uid,notice):
     if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
         raise notice("Correo electrónico inválido.")
     role=data.get("rol")
-    if not isinstance(role,str) or role not in iam_catalogs.active_roles(db):
+    if not isinstance(role,str) or role not in iam_catalogs.active_roles(db) or role==superuser.ROLE:
         raise notice("Rol inválido.")
     dep=data.get("departamento_id")
     if role=="Administrador" and dep is None:
@@ -193,7 +199,7 @@ def profile(db,data,uid,notice):
     settings=data.get("permisos",{})
     if not isinstance(settings,dict) or any(k not in operations.PERMISSIONS or v not in ("inherit","0","1") for k,v in settings.items()):
         raise notice("Permisos individuales inválidos.")
-    return name,rfc,email,role,d,wanted_projects(db,data,notice),{} if role=="Administrador" else settings
+    return name,rfc,email,role,d,wanted_projects(db,data,notice),{} if role==superuser.root_role(db) else settings
 
 def assign(db,uid,wanted):
     current={r["project"] for r in db.rows("SELECT project FROM members WHERE uid=?",uid)} & project_ids(db)
@@ -258,7 +264,7 @@ def confirm_mfa_change(db,env,data,actor,now,pg):
     account=db.one("SELECT * FROM users WHERE id=?"+(" FOR UPDATE" if pg else ""),actor)
     password=data.get("mfa_admin_password","")
     code=data.get("mfa_admin_code","")
-    valid=account and account["active"] and account["role"]=="Administrador" and verify_password(account["password"],password)
+    valid=account and superuser.is_root(db,actor) and verify_password(account["password"],password)
     if valid and security.mfa_required(db,account):
         valid=isinstance(code,str) and bool(security.check_factor(db,actor,code.strip()[:40],now))
     if not valid:
@@ -268,7 +274,7 @@ def confirm_mfa_change(db,env,data,actor,now,pg):
 
 def api(db,env,path,method,data,user,now,pg,notice):
     actor=user["id"]
-    if user["role"]!="Administrador":
+    if not superuser.is_root(db,actor):
         raise notice("Solo administración puede gestionar usuarios.",403)
     if method=="GET" and path=="/api/admin/usuarios/layout-template":
         import bulk_users
@@ -278,7 +284,7 @@ def api(db,env,path,method,data,user,now,pg,notice):
     if pg:
         db.one("SELECT pg_advisory_xact_lock(71833423)")
         fresh=db.one("SELECT role,active FROM users WHERE id=?",actor)
-        if not fresh or not fresh["active"] or fresh["role"]!="Administrador":
+        if not fresh or not superuser.is_root(db,actor):
             raise notice("Acceso administrativo revocado.",403)
     if method=="POST" and path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit"):
         import bulk_users
@@ -325,6 +331,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
         raise notice("Ruta de administración no disponible.",404)
     uid=int(match[1]);action=match[2];row=target(db,uid,pg,notice)
     env["desk.action"]="Administración de usuario #"+str(uid)
+    if row["role"]==superuser.ROLE and ((method=="PUT" and not action) or method=="DELETE" or action in ("status","clientes")):
+        raise notice("La cuenta Superusuario y su RFC están protegidos.",409)
     if method=="PUT" and not action:
         name,rfc,email,role,dep,projects,settings=profile(db,data,uid,notice)
         status=data.get("estatus_cuenta",account(row))

@@ -361,7 +361,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             queue_update(db,iid,current,current,["Se recibió tu respuesta por correo."])
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
-        owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
+        owner = __import__("superuser").owner(db)
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)
         diagnostic={}
         client,project,classification,area,assignee=(classify_mail(db,subject,body,pid,diagnostic,forced_area=forced_area) if forced_area else classify_mail(db,subject,body,pid,diagnostic)) if not automatic else (project_client(subject),pid,None,None,None)
