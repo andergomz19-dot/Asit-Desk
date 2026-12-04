@@ -67,6 +67,41 @@ def main():
         call("/roles",cookie="admin",data=matrix("role","Administrador",{"manage":"0"}),status=403)
         call("/roles",cookie="admin",data=matrix("user",1,{"manage":"0"}),status=403)
         assert iam_catalogs.effective(db,agent,"Agente")["manage"]
+        assert b"Matriz de todos los roles" in call("/roles?kind=all",cookie="admin")
+        call("/roles?kind=all",status=403)
+        view=permission_editor.all_roles(db)
+        global_form=dict(kind="all",target="",revision=view["revision"])
+        for role in view["roles"]:
+            if not role["protected"]:
+                for k,v in role["raw"].items():global_form["perm_"+str(role["index"])+"_"+k]="1" if v else "0"
+        idx=next(r["index"] for r in view["roles"] if r["name"]=="Agente")
+        admin_idx=next(r["index"] for r in view["roles"] if r["protected"])
+        call("/roles",cookie="admin",data=dict(global_form,**{"perm_"+str(admin_idx)+"_manage":"0"}),status=400)
+        global_form["perm_"+str(idx)+"_manage"]="0"
+        call("/roles",cookie="admin",data=global_form,status=303)
+        assert not iam_catalogs.effective(db,agent,"Agente")["manage"]
+        call("/roles",cookie="admin",data=global_form,status=409)
+        global_form["revision"]=permission_editor.all_roles(db)["revision"]
+        global_form["perm_"+str(idx)+"_manage"]="1"
+        call("/roles",cookie="admin",data=global_form,status=303)
+        for cookie,uid in (("agent",agent),("second",second)):session(cookie,uid)
+        role_test=user("TEST000199ABC","Cambio de rol")
+        db.run("INSERT INTO members VALUES(?,?)",pid,role_test)
+        db.run("INSERT INTO user_permissions VALUES(?,?,?)",role_test,"manage",0)
+        session("role_test",role_test);db.conn.commit()
+        def change_form(uid,role):
+            current=permission_editor.state(db,"user",str(uid),desk.Notice)
+            return dict(kind="user",target=str(uid),revision=current["revision"],action="change_role",new_role=role,overrides="reset")
+        call("/roles",data=change_form(role_test,"Supervisor"),status=403)
+        call("/roles",cookie="admin",data=change_form(role_test,"Administrador"),status=403)
+        call("/roles",cookie="admin",data=change_form(1,"Agente"),status=409)
+        call("/roles",cookie="admin",data=change_form(role_test,"Supervisor"),status=303)
+        assert db.one("SELECT role FROM users WHERE id=?",role_test)["role"]=="Supervisor"
+        assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",role_test,pid)
+        assert not db.one("SELECT uid FROM user_permissions WHERE uid=?",role_test)
+        assert not db.one("SELECT uid FROM sessions WHERE uid=?",role_test)
+        call("/roles",cookie="admin",data=change_form(role_test,"Agente"),status=303)
+        db.conn.commit()
         # Unrouted incidents are hidden from agents until supervision routes them.
         pending=desk.issue_lifecycle.create(db,pid,"Pendiente de supervisor","Datos de prueba","Media","Nueva",agent,None,now)
         desk.assign_folio(db,pending,"pemex")

@@ -569,7 +569,7 @@ def portal(db, env, append_header):
             return page("importar_zoho.html",**ctx,planned=planned,imported=count,fingerprint=fingerprint)
         return page("importar_zoho.html",**ctx,planned=planned,imported=None,fingerprint=fingerprint)
     if path=="/roles":
-        return page("roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
+        return page("roles_global.html" if matrix["kind"]=="all" else "roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
     if path=="/ayuda":
         if method!="GET":raise Notice("Método no disponible.",405)
         return page("ayuda.html",**ctx,articles=help_center.visible(permissions),ai_enabled=permissions.get("help_ai",False) and help_center.configured())
