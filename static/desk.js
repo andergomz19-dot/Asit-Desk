@@ -191,6 +191,15 @@ async function newIssueSound(value) {
   else claim();
 }
 
+// The installed PWA can show the unread count on its taskbar or dock icon.
+async function updateAppBadge(count) {
+  try {
+    if (count > 0 && typeof navigator.setAppBadge === 'function') await navigator.setAppBadge(count);
+    else if (count === 0 && typeof navigator.clearAppBadge === 'function') await navigator.clearAppBadge();
+  } catch { /* Unsupported OS/browser or blocked permission: keep in-app bell. */ }
+}
+if (!bellCount) updateAppBadge(0);
+
 let lastNotice;
 let refreshingNotices = false;
 async function refreshNotices() {
@@ -198,10 +207,12 @@ async function refreshNotices() {
   refreshingNotices = true;
   try {
     const response = await fetch('/notificaciones/contador');
+    if (response.redirected || response.status === 401 || response.status === 403) { await updateAppBadge(0); return; }
     if (!response.ok) return;
     const {count, latest, direct, new_issue} = await response.json();
     await newIssueSound(new_issue);
-    if (!Number.isInteger(count)) return;
+    if (!Number.isInteger(count) || count < 0) return;
+    await updateAppBadge(count);
     bellCount.hidden = count === 0;
     noticeMenu.classList.toggle('has-unread', count > 0);
     document.querySelector('.chat-bubble')?.classList.toggle('has-unread', direct > 0);

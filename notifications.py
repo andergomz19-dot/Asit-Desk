@@ -53,6 +53,19 @@ def feed(db, uid, admin, manage, direct, now, since=None):
         int(manage),uid,"Solicitante%",uid,"Solicitante%",*scope_args,now,uid,now,*scope_args,*tail_args)
 
 
+def browser_feed(db,uid,admin,manage,direct,now):
+    """New-ticket alerts for authorized managers, including unassigned tickets."""
+    alerts=list(feed(db,uid,admin,manage,direct,now))
+    if manage:
+        import routing_policy
+        predicate,args=routing_policy.issue_scope(db,uid,admin)
+        new=db.rows("""SELECT n.issue AS id,n.stamp,'new_issue' AS kind,n.issue AS ref,COALESCE(f.folio,i.title) AS label
+            FROM issue_new_notices n JOIN issues i ON i.id=n.issue
+            LEFT JOIN issue_folios f ON f.issue=i.id WHERE """+predicate+" ORDER BY n.stamp DESC,n.issue DESC LIMIT 51",*args)
+        alerts.extend(new)
+    return sorted(alerts,key=lambda item:(item["stamp"],item["id"],item["kind"]),reverse=True)[:51]
+
+
 def latest_new_issue(db,uid,admin,manage):
     """Only count tickets visible under the existing access policy."""
     if not manage:return 0

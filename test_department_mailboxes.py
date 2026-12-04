@@ -77,7 +77,11 @@ class Mailboxes(unittest.TestCase):
         self.assertTrue(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-Inbox-Rules-Loop","INCIDENCIAS.BI@AMHI.MX")])))
         self.assertFalse(maildesk.bi_forwarded(msg("cliente@example.test","RV: Consulta",body="incidencias.bi@amhi.mx")))
         self.assertFalse(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-Inbox-Rules-Loop","fake-incidencias.bi@amhi.mx")])))
-        self.assertFalse(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","Consulta")))
+        self.assertTrue(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","Consulta")))
+        self.assertTrue(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-ForwardingLoop","incidencias.bi@amhi.mx;53bb1ab7-edea-4e35-8c3f-e395807764bf")])))
+        self.assertFalse(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-ForwardingLoop","ForwardingHandled;53bb1ab7-edea-4e35-8c3f-e395807764bf")])))
+        self.assertTrue(maildesk.bi_forwarded(dict(msg("cliente@example.test"),toRecipients=[{"emailAddress":{"address":"incidencias.bi@amhi.mx"}}])))
+        self.assertTrue(maildesk.bi_forwarded(dict(msg("cliente@example.test"),sender={"emailAddress":{"address":"incidencias.bi@amhi.mx"}})))
         self.assertFalse(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","RV: Consulta"),"otro@example.test"))
 
     def test_general_mailbox_cannot_be_reassigned(self):

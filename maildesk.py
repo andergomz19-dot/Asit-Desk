@@ -277,8 +277,21 @@ def bi_forwarded(message, mailbox=MAILBOX):
     # the complete mailbox value, not a substring or an arbitrary X header.
     if any(v.strip("<> \t")==BI_FORWARDER for v in headers.get("x-ms-exchange-inbox-rules-loop",[])):
         return True
-    # Explicit forwarding with BI as the actual message sender.
-    return address==BI_FORWARDER and bool(re.match(r"^\s*(?:fw|fwd|rv|reenv[ií]o)\s*:",message.get("subject") or "",re.I))
+    # Mailbox forwarding (ForwardingAddress / ForwardingSmtpAddress) uses
+    # original SMTP address followed by tenant GUID, not the inbox-rule header.
+    for value in headers.get("x-ms-exchange-forwardingloop",[]):
+        if value.split(";",1)[0].strip("<> \t")==BI_FORWARDER:
+            return True
+    # Forwarding can preserve the original To/Cc fields. BI is an explicit
+    # destination even when the message also reaches the general mailbox.
+    for field in ("toRecipients","ccRecipients"):
+        if any((entry.get("emailAddress") or {}).get("address","").strip().casefold()==BI_FORWARDER
+               for entry in message.get(field,[])):
+            return True
+    # BI is a dedicated intake address: a message sent from it is routed
+    # directly regardless of language or presence of a forwarding prefix.
+    sender=(message.get("sender") or {}).get("emailAddress",{}).get("address","").strip().casefold()
+    return address==BI_FORWARDER or sender==BI_FORWARDER
 
 
 def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_area=None):
@@ -296,14 +309,14 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         return
     if from_bi and re.match(r"^\s*(?:(?:fw|fwd|rv|reenv[ií]o|re)\s*:\s*)*ASIT DESK\b",subject,re.I):
         return
-    auto_submitted=headers.get("auto-submitted","no")
+    auto_submitted=headers.get("auto-submitted","no").split(";",1)[0].strip()
     automatic = (auto_submitted!="no" and not (from_bi and auto_submitted=="auto-forwarded") or
                  headers.get("return-path","").strip()=="<>" or "list-id" in headers or
                  headers.get("precedence") in ("list","bulk","junk") or
                  address.split("@")[0] in ("mailer-daemon","postmaster"))
     if from_bi and automatic:
         return
-    if from_bi:
+    if from_bi or mailbox.casefold()==BI_FORWARDER:
         forced_area=BI_AREA
     if not db.run("INSERT INTO mail_seen VALUES(?) ON CONFLICT DO NOTHING", message_key(mailbox,message["id"])).rowcount:
         return
@@ -329,6 +342,8 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     chat_id=None
     if thread:
         iid = thread["issue"]
+        if from_bi or mailbox.casefold()==BI_FORWARDER:
+            prefer_bi_duplicate(db,iid,uid,now)
         db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                iid,"Solicitante · correo",body,now)["id"]
@@ -523,7 +538,7 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
             if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", message_key(mailbox,row["id"])):
                 continue
             try:
-                message = graph(graph_root+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,internetMessageId,from,subject,body,internetMessageHeaders,hasAttachments",token)
+                message = graph(graph_root+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,internetMessageId,from,sender,toRecipients,ccRecipients,subject,body,internetMessageHeaders,hasAttachments",token)
             except HTTPError as exc:
                 if exc.code == 404:
                     continue

@@ -288,6 +288,7 @@ def main():
             body=dict(content="El sistema no responde"),internetMessageHeaders=[dict(name="X-MS-Exchange-Inbox-Rules-Loop",value="incidencias.bi@amhi.mx")],
             **{"from":{"emailAddress":{"address":"cliente@example.test","name":"Cliente Prueba"}}})
         forwarded["internetMessageId"]="<bi-message@example.test>"
+        forwarded["internetMessageHeaders"]=[dict(name="X-MS-Exchange-ForwardingLoop",value="incidencias.bi@amhi.mx;53bb1ab7-edea-4e35-8c3f-e395807764bf")]
         desk.maildesk.receive(db,forwarded)
         desk.maildesk.receive(db,forwarded)
         desk.maildesk.receive(db,dict(forwarded,id="bi-direct-copy",conversationId="other-mailbox-thread"),mailbox="incidencias.bi@amhi.mx",forced_area="Redes Lista de Precios")
@@ -305,7 +306,9 @@ def main():
         assert db.one("SELECT COUNT(*) AS n FROM issues WHERE title=?","Dual copy")["n"]==2
         assert desk.notifications.latest_new_issue(db,1,True,True)>=original_id
         assert desk.notifications.latest_new_issue(db,requester,False,False)==0
-        wrapper=dict(id="bi-wrapper",conversationId="bi-wrapper-thread",subject="RV: Consulta sin palabras de precios",body=dict(content="Consulta"),**{"from":{"emailAddress":{"address":"incidencias.bi@amhi.mx"}}})
+        assert any(a["kind"]=="new_issue" and a["ref"]==original_id for a in desk.notifications.browser_feed(db,1,True,True,True,int(time.time())))
+        assert not any(a["kind"]=="new_issue" for a in desk.notifications.browser_feed(db,requester,False,False,False,int(time.time())))
+        wrapper=dict(id="bi-wrapper",conversationId="bi-wrapper-thread",subject="Consulta reenviada sin prefijo",body=dict(content="Consulta"),**{"from":{"emailAddress":{"address":"incidencias.bi@amhi.mx"}}})
         desk.maildesk.receive(db,wrapper)
         wrapper_id=db.one("SELECT id FROM issues WHERE title=?",wrapper["subject"])["id"]
         assert db.one("SELECT area FROM issue_class WHERE issue=?",wrapper_id)["area"]=="Redes Lista de Precios"
