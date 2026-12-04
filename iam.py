@@ -199,7 +199,7 @@ def profile(db,data,uid,notice):
     settings=data.get("permisos",{})
     if not isinstance(settings,dict) or any(k not in operations.PERMISSIONS or v not in ("inherit","0","1") for k,v in settings.items()):
         raise notice("Permisos individuales inválidos.")
-    return name,rfc,email,role,d,wanted_projects(db,data,notice),{} if role=="Administrador" else settings
+    return name,rfc,email,role,d,wanted_projects(db,data,notice),{} if role==superuser.root_role(db) else settings
 
 def assign(db,uid,wanted):
     current={r["project"] for r in db.rows("SELECT project FROM members WHERE uid=?",uid)} & project_ids(db)

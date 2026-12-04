@@ -57,7 +57,8 @@ def actor_role(db,uid):
     return row["role"] if row else ""
 
 def global_operations(db,uid,admin=False):
-    return bool(admin or actor_role(db,uid)=="Supervisor")
+    role=actor_role(db,uid)
+    return bool(admin or role=="Supervisor" or (role and iam_catalogs.effective(db,uid,role).get("admin_global",False)))
 
 def issue_scope(db,uid,admin=False):
     """SQL predicate for alias i. Agents cannot bypass department via grants."""

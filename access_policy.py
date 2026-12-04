@@ -56,6 +56,20 @@ GROUPS = {
 PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
 # Frozen existing permissions; never expand when adding a module.
 LEGACY_DEFAULT_KEYS=frozenset(["tickets","create","manage","assign","receive_assignment","cross_area","initial_classify","classify","priority","state","resolve","close","reopen","respond","attach","download","draft","ticket_chat","templates","dashboard","scheduler","availability","tasks","reminders","announcements","projects","slack","notifications","reports","export","audit","academy","academy_download","academy_progress","help","help_ai","profile","callmed","tareas"])
+ADMIN_OPERATIONS={
+    'admin_global':'Consultar y gestionar incidencias de todas las áreas y clientes',
+    'admin_catalogs':'Administrar clasificaciones y catálogos de cierre',
+    'admin_mail':'Administrar buzones e integración de correo',
+    'admin_projects':'Administrar proyectos y miembros',
+    'admin_academy':'Administrar manuales y capacitación',
+    'admin_security':'Consultar auditoría de seguridad',
+    'admin_bulk':'Gestionar incidencias masivamente',
+    'admin_delete':'Eliminar incidencias',
+    'admin_status':'Modificar estatus desde la bandeja',
+    'admin_import':'Importar incidencias de Zoho',
+}
+GROUPS['Administración operativa']=ADMIN_OPERATIONS
+PERMISSIONS.update(ADMIN_OPERATIONS)
 MODULE_ROUTES={}
 
 def register_module(key,label,routes):
@@ -90,6 +104,7 @@ def defaults(role):
     result={key:key in LEGACY_DEFAULT_KEYS for key in PERMISSIONS if key not in LEGACY}
     result.update(create=role in builtins,manage=role in builtins[:3],reports=role in builtins,
                   audit=role=="Administrador",slack=role in builtins[:3])
+    result.update({k:role=="Administrador" for k in ADMIN_OPERATIONS})
     result["initial_classify"]=role in ("Administrador","Supervisor")
     return result
 

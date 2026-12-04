@@ -98,8 +98,8 @@ def save(db,form,actor,now,pg,env,notice):
         db.run("DELETE FROM iam_department_delegations WHERE source=?",dep)
         for key,target in targets.items():
             if form[key]=="1":db.run("INSERT INTO iam_department_delegations(source,target) VALUES(?,?)",dep,target)
-        db.run("""DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role NOT IN ('Administrador','Superusuario')
-            AND (department_id=? OR (department_id IS NULL AND LOWER(TRIM(department))=LOWER(?))))""",dep,data["selected"]["name"])
+        db.run("""DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role<>?
+            AND (department_id=? OR (department_id IS NULL AND LOWER(TRIM(department))=LOWER(?))))""",superuser.root_role(db),dep,data["selected"]["name"])
         env["desk.action"]="Permisos y colaboración de departamento: "+data["selected"]["name"]
         security.audit(db,env,now,"permisos_departamento","correcto",actor)
     return data["selected"]["id"]
@@ -155,7 +155,7 @@ def change_role(db,form,data,actor,now,pg,env,notice):
         if valid and security.mfa_required(db,account):
             valid=bool(security.check_factor(db,actor,code.strip()[:40],now))
         if not valid:raise notice("Confirma tu contraseña y código de verificación si está habilitado.",403)
-    if form["overrides"]=="reset" or role=="Administrador" or row["role"]=="Administrador":
+    if form["overrides"]=="reset" or (superuser.owner_id(db) is None and (role=="Administrador" or row["role"]=="Administrador")):
         db.run("DELETE FROM user_permissions WHERE uid=?",uid)
     db.run("UPDATE users SET role=? WHERE id=?",role,uid)
     db.run("DELETE FROM sessions WHERE uid=?",uid)

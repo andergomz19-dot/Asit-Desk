@@ -67,7 +67,7 @@ def response(data):
 
 def update(db, issue, form, directory, states, priorities, uid, now, notice):
     field, value = form.get("campo"), form.get("valor")
-    if field=="estatus" and (not directory.get("admin",False) or routing_policy.actor_role(db,uid)!="Administrador"):
+    if field=="estatus" and not iam_catalogs.effective(db,uid,routing_policy.actor_role(db,uid)).get("admin_status",False):
         raise notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
     if field not in ("area","responsable","prioridad","kind","estatus") or not isinstance(value,str):
         raise notice("Campo u opción inválida.")
@@ -131,7 +131,7 @@ def update(db, issue, form, directory, states, priorities, uid, now, notice):
     if field=="estatus":
         if value not in states:
             raise notice("Estado inválido.")
-        flags=iam_catalogs.effective(db,uid,"Administrador")
+        flags=iam_catalogs.effective(db,uid,routing_policy.actor_role(db,uid))
         access_policy.transition(flags,state,value,notice)
         if state==value:
             raise notice("Selecciona un estado diferente.")

@@ -97,7 +97,7 @@ def update(db,issue,area,kind,state,actor,now,notice,close_code="",allow_incompl
     closure=next((r for r in rows if r["code"]==close_code),None)
     if allow_incomplete:
         owner=db.one("SELECT role FROM users WHERE id=? AND active=1",actor)
-        if not owner or owner["role"]!="Administrador" or state!="Resuelta" or old_state in TERMINAL:
+        if not owner or not __import__("iam_catalogs").effective(db,actor,owner["role"]).get("admin_bulk",False) or state!="Resuelta" or old_state in TERMINAL:
             raise notice("Excepción reservada a resolución masiva administrativa.",403)
     if terminal and state!=old_state and not closure and not allow_incomplete:
         raise notice("Selecciona una clasificación de cierre activa del área actual.")

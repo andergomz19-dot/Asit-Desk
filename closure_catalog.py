@@ -89,7 +89,7 @@ def prepare_resolution(db,issue,form,body,uid,notice):
         raise notice("Redacta la respuesta antes de resolver o cerrar la incidencia.")
     import routing_policy
     actor=db.one("SELECT role FROM users WHERE id=?",uid)
-    if not actor or not routing_policy.can_manage_area(db,uid,actor["role"]=="Administrador",issue["area"]):
+    if not actor or not routing_policy.can_manage_area(db,uid,__import__("superuser").is_root(db,uid),issue["area"]):
         raise notice("Solo el área responsable puede resolver o cerrar esta incidencia.",403)
     data=directory(db,uid,issue)
     result=dict(form)
