@@ -559,7 +559,23 @@ with sync_playwright() as playwright:
         desktop.locator(".project-card-item").first.click()
         expect(desktop.locator(".project-detail-info")).to_contain_text("Ana Prueba")
         expect(desktop.locator(".project-detail-info")).to_contain_text("Soporte")
+        # Mock the platform's badging API; validate set and clear, not OS rendering.
+        desktop.add_init_script("""() => {
+            Object.defineProperty(navigator,'setAppBadge',{configurable:true,value:async n=>{window.__appBadge=n;}});
+            Object.defineProperty(navigator,'clearAppBadge',{configurable:true,value:async ()=>{window.__appBadge=0;}});
+        }""")
+        badge_count=[3]
+        def badge_feed(route):
+            route.fulfill(json=dict(count=badge_count[0],latest="new_issue:9:1795450000" if badge_count[0] else "",direct=0,new_issue=9))
+        desktop.route("**/notificaciones/contador",badge_feed)
         desktop.goto("https://desk.test/incidencias")
+        desktop.wait_for_function("window.__appBadge===3")
+        expect(desktop.locator("[data-notice-count]")).to_have_text("3")
+        badge_count[0]=0
+        desktop.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        desktop.wait_for_function("window.__appBadge===0")
+        expect(desktop.locator("[data-notice-count]")).to_be_hidden()
+        desktop.unroute("**/notificaciones/contador",badge_feed)
         rail=desktop.locator(".module-menu")
         desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
         desktop.wait_for_function("window.scrollY > 500")
