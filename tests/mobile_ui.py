@@ -10,7 +10,7 @@ templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_
 templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
-    permissions=dict(reports=True, slack=True, manage=True,state=True), portal_widgets=True, admin=True,
+    permissions=dict(reports=True, slack=True, manage=True,state=True,admin_global=True,admin_catalogs=True,admin_mail=True,admin_projects=True,admin_academy=True,admin_security=True,admin_bulk=True,admin_delete=True,admin_status=True,admin_import=True), portal_widgets=True, admin=True,
     all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
                      state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba", impact="Descripción de prueba\n<etiqueta> Texto literal.",
                      updated=1795450000, kind="Reportes", area="SISTEMAS",
@@ -86,13 +86,13 @@ def serve(route):
             matrix.update(departments=[dict(id=1,name="Sistemas",active=True),dict(id=2,name="Redes Farmacia",active=True)],targets=[dict(id=2,name="Redes Farmacia")],delegated=[],overrides={"resolve":False},restrictions={})
         route.fulfill(body=templates.get_template("roles.html").render(path=path,matrix=matrix,saved=False,csrf="test",**context),content_type="text/html")
     elif path in ("/usuarios","/api/admin/catalogos"):
-        data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",status="activo",presence="online",initials="AP",projects=[],overrides={})],
+        data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",global_access=True,protected=True,status="activo",presence="online",initials="AP",projects=[],overrides={})],
                   departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
                   roles={"Administrador":"Administrador","Usuario":"Usuario"},permissions={"manage":"Gestionar incidencias"},
                   actor=1,kpis=dict(active=1,online=1,temporary=0,inactive=0,departments=1,clients=1))
         if path.startswith("/api/"):
             data["users"][0]["active"]=1
-            route.fulfill(json=dict(directory=data,departments=[dict(id=1,name="Sistemas",description="",leader_name=None,color="#2563eb",members=1,tickets=0,active=1)],priorities=[dict(name="Media",weight=2,color="#ca8a04",active=1,is_default=1,sla_value=None,sla_unit=None)],roles=[dict(name="Administrador",members=1,description="",permissions={"manage":True},active=1)],permissions=data["permissions"]))
+            route.fulfill(json=dict(directory=data,departments=[dict(id=1,name="Sistemas",description="",leader_name=None,color="#2563eb",members=1,tickets=0,active=1)],priorities=[dict(name="Media",weight=2,color="#ca8a04",active=1,is_default=1,sla_value=None,sla_unit=None)],roles=[dict(name="Administrador",members=1,description="",permissions={"manage":True},active=1,protected=True)],permissions=data["permissions"]))
         else:
             route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
