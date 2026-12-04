@@ -124,6 +124,73 @@ if ('Notification' in window && enableNotices) {
   });
 }
 
+// Sound is unlocked only by a real user gesture (browser autoplay policy).
+const soundButton = document.querySelector('[data-issue-sound]');
+const soundKey = 'asit-issue-sound:' + bellCount?.dataset.noticeCount;
+const soundCursor = soundKey + ':cursor';
+let audioContext, lastIssue;
+let soundEnabled = true;
+try { soundEnabled = localStorage.getItem(soundKey) !== 'off'; } catch {}
+function soundLabel() {
+  if (!soundButton) return;
+  const active = soundEnabled && audioContext?.state === 'running';
+  soundButton.setAttribute('aria-pressed', String(!!active));
+  soundButton.textContent = active ? 'Silenciar sonido de incidencias' : 'Activar sonido de incidencias';
+}
+async function unlockSound() {
+  if (!soundButton || !soundEnabled) return;
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) { soundButton.disabled = true; soundButton.textContent = 'Sonido no disponible'; return; }
+    audioContext ||= new Audio();
+    if (audioContext.state !== 'running') await audioContext.resume();
+    soundLabel();
+  } catch {}
+}
+function playIssueSound() {
+  if (!soundEnabled || audioContext?.state !== 'running') return;
+  const start = audioContext.currentTime;
+  for (const [index,frequency] of [660,880].entries()) {
+    const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
+    const t = start + index * .18;
+    oscillator.type = 'sine'; oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(.001,t);
+    gain.gain.exponentialRampToValueAtTime(.12,t+.025);
+    gain.gain.exponentialRampToValueAtTime(.001,t+.15);
+    oscillator.connect(gain); gain.connect(audioContext.destination);
+    oscillator.start(t); oscillator.stop(t+.16);
+  }
+}
+soundButton?.addEventListener('click', async () => {
+  if (soundEnabled && audioContext?.state === 'running') soundEnabled = false;
+  else soundEnabled = true;
+  try { localStorage.setItem(soundKey,soundEnabled?'on':'off'); } catch {}
+  if (soundEnabled) { await unlockSound(); playIssueSound(); }
+  soundLabel();
+});
+document.addEventListener('pointerdown', event => { if (!event.target.closest('[data-issue-sound]')) unlockSound(); }, {passive:true});
+document.addEventListener('keydown', event => { if (!event.target.closest?.('[data-issue-sound]')) unlockSound(); });
+window.addEventListener('storage', event => {
+  if (event.key === soundKey) { soundEnabled = event.newValue !== 'off'; soundLabel(); }
+});
+soundLabel();
+async function newIssueSound(value) {
+  if (!soundButton || !Number.isSafeInteger(value) || value < 0) return;
+  const previous=lastIssue;
+  lastIssue=Math.max(lastIssue??0,value);
+  if (previous===undefined || value<=previous) return;
+  if (!soundEnabled || audioContext?.state!=='running') return;
+  const claim=()=>{
+    try {
+      if (Number(localStorage.getItem(soundCursor)||0)>=value) return;
+      localStorage.setItem(soundCursor,String(value));
+    } catch {}
+    playIssueSound();
+  };
+  if (navigator.locks) await navigator.locks.request(soundCursor,claim);
+  else claim();
+}
+
 let lastNotice;
 let refreshingNotices = false;
 async function refreshNotices() {
@@ -132,7 +199,8 @@ async function refreshNotices() {
   try {
     const response = await fetch('/notificaciones/contador');
     if (!response.ok) return;
-    const {count, latest, direct} = await response.json();
+    const {count, latest, direct, new_issue} = await response.json();
+    await newIssueSound(new_issue);
     if (!Number.isInteger(count)) return;
     bellCount.hidden = count === 0;
     noticeMenu.classList.toggle('has-unread', count > 0);

@@ -287,12 +287,24 @@ def main():
         forwarded=dict(id="bi-forward",conversationId="bi-thread",subject="Consulta sin palabras de precios",
             body=dict(content="El sistema no responde"),internetMessageHeaders=[dict(name="X-MS-Exchange-Inbox-Rules-Loop",value="incidencias.bi@amhi.mx")],
             **{"from":{"emailAddress":{"address":"cliente@example.test","name":"Cliente Prueba"}}})
+        forwarded["internetMessageId"]="<bi-message@example.test>"
         desk.maildesk.receive(db,forwarded)
         desk.maildesk.receive(db,forwarded)
+        desk.maildesk.receive(db,dict(forwarded,id="bi-direct-copy",conversationId="other-mailbox-thread"),mailbox="incidencias.bi@amhi.mx",forced_area="Redes Lista de Precios")
         bi_issue=db.one("SELECT i.id,c.area FROM issues i JOIN issue_class c ON c.issue=i.id WHERE i.title=?",forwarded["subject"])
         assert bi_issue["area"]=="Redes Lista de Precios"
         assert db.one("SELECT COUNT(*) AS n FROM issues WHERE title=?",forwarded["subject"])["n"]==1
         assert db.one("SELECT address FROM mail_threads WHERE issue=?",bi_issue["id"])["address"]=="cliente@example.test"
+        original=dict(forwarded,id="dual-general",conversationId="dual-general-thread",subject="Dual copy",internetMessageId="<dual-copy@example.test>",internetMessageHeaders=[],body=dict(content="Consulta"))
+        desk.maildesk.receive(db,original)
+        original_id=db.one("SELECT id FROM issues WHERE title=?","Dual copy")["id"]
+        desk.maildesk.receive(db,dict(original,id="dual-bi",conversationId="dual-bi-thread"),mailbox="incidencias.bi@amhi.mx",forced_area="Redes Lista de Precios")
+        assert db.one("SELECT COUNT(*) AS n FROM issues WHERE title=?","Dual copy")["n"]==1
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",original_id)["area"]=="Redes Lista de Precios"
+        desk.maildesk.receive(db,dict(original,id="dual-distinct",conversationId="dual-distinct-thread",internetMessageId="<different@example.test>"))
+        assert db.one("SELECT COUNT(*) AS n FROM issues WHERE title=?","Dual copy")["n"]==2
+        assert desk.notifications.latest_new_issue(db,1,True,True)>=original_id
+        assert desk.notifications.latest_new_issue(db,requester,False,False)==0
         wrapper=dict(id="bi-wrapper",conversationId="bi-wrapper-thread",subject="RV: Consulta sin palabras de precios",body=dict(content="Consulta"),**{"from":{"emailAddress":{"address":"incidencias.bi@amhi.mx"}}})
         desk.maildesk.receive(db,wrapper)
         wrapper_id=db.one("SELECT id FROM issues WHERE title=?",wrapper["subject"])["id"]

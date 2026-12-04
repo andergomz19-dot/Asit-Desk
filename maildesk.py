@@ -34,6 +34,7 @@ def install(db, ident):
     for table in [
         "mail_threads(issue INTEGER PRIMARY KEY REFERENCES issues, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE)",
         "mail_seen(message TEXT PRIMARY KEY)",
+        "mail_global_seen(identity TEXT PRIMARY KEY, issue INTEGER REFERENCES issues(id) ON DELETE SET NULL, mailbox TEXT NOT NULL)",
         "mail_requester_names(issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, name TEXT NOT NULL)",
         "mail_attachment_scans(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id))",
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
@@ -233,6 +234,37 @@ def classify_mail(db,subject,body,intake,diagnostic=None,forced_area=None,allow_
     note("clasificada",method=winner["method"],origin=winner["origin"],score=winner["score"],eligible=len(people),version=smart_triage.VERSION,ai_used=ai_used)
     return client,project,row,area,assignee
 
+def global_message_identity(message,address):
+    # Graph's immutable ID is mailbox-specific. Internet Message-ID is the
+    # cross-mailbox identity; bind it to the original sender to avoid merging
+    # unrelated mail using the same identifier. Never deduplicate by subject.
+    value=message.get("internetMessageId") or next((h["value"] for h in message.get("internetMessageHeaders",[]) if h["name"].casefold()=="message-id"),"")
+    if not isinstance(value,str):return None
+    value=value.strip()
+    if not re.fullmatch(r"<[^<>\s]{1,500}@[^<>\s]{1,250}>",value):return None
+    return hashlib.sha256((address.casefold()+"\n"+value).encode()).hexdigest()
+
+
+def prefer_bi_duplicate(db,iid,uid,now):
+    # Preserve the folio, existing conversation and work already in progress.
+    # Only untouched new tickets are automatically rerouted.
+    from routing_policy import active_departments
+    target=active_departments(db).get(sla_catalog.normalized_area(BI_AREA))
+    issue=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
+        FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?""",iid)
+    if not target or not issue or issue["area"]==target:return
+    if issue["state"]=="Nueva" and issue["assignee"] is None:
+        db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
+            ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,"",target)
+        sla_catalog.update(db,dict(issue),target,"",issue["state"],uid,now,ValueError)
+        db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+        detail="Copia recibida por BI; canalización prioritaria a "+target
+    else:
+        detail="Copia recibida por BI; conservar atención en curso y revisar canalización a "+target
+    event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,detail,now)
+    db.run("INSERT INTO internal_events VALUES(?)",event["id"])
+
+
 def bi_forwarded(message, mailbox=MAILBOX):
     """Detect a BI forward in the general mailbox, never text in the body."""
     if mailbox.casefold()!=MAILBOX.casefold():
@@ -282,6 +314,14 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     db.run("INSERT INTO users(rfc,name,department,role,password,first_login) VALUES(?,?,?,'Usuario',?,1) ON CONFLICT(rfc) DO NOTHING",
            actor, "Correo de soporte", "Mesa de ayuda", "disabled")
     uid = db.one("SELECT id FROM users WHERE rfc=?", actor)["id"]
+    identity=global_message_identity(message,address)
+    if identity:
+        claimed=db.run("INSERT INTO mail_global_seen(identity,issue,mailbox) VALUES(?,NULL,?) ON CONFLICT DO NOTHING",identity,mailbox)
+        if not claimed.rowcount:
+            existing=db.one("SELECT issue FROM mail_global_seen WHERE identity=?",identity)
+            if existing and existing["issue"] is not None and (from_bi or mailbox.casefold()==BI_FORWARDER):
+                prefer_bi_duplicate(db,existing["issue"],uid,now)
+            return
     conversation = mailbox + ":" + (message.get("conversationId") or message["id"])
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
@@ -358,6 +398,8 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if not automatic and not is_service_address(db,address):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
+    if identity:
+        db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
     store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id)
 
@@ -481,7 +523,7 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
             if "@removed" in row or db.one("SELECT message FROM mail_seen WHERE message=?", message_key(mailbox,row["id"])):
                 continue
             try:
-                message = graph(graph_root+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,from,subject,body,internetMessageHeaders,hasAttachments",token)
+                message = graph(graph_root+"/messages/"+quote(row["id"],safe="")+"?$select=id,conversationId,internetMessageId,from,subject,body,internetMessageHeaders,hasAttachments",token)
             except HTTPError as exc:
                 if exc.code == 404:
                     continue
