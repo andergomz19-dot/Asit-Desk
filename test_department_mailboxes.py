@@ -455,6 +455,38 @@ class SmartMailTriage(unittest.TestCase):
         self.assertEqual(result[2:5],(None,None,None))
 
 
+    def test_exact_keyword_subject_or_body(self):
+        self.rows[0]["description"]="Palabras clave: desabasto; existencias"
+        for subject,body in (("DESABASTO","Solicitud"),("Seguimiento","Se reporta desabasto")):
+            with self.subTest(subject=subject,body=body):
+                result,info=self.classify(subject,body,allow_ai=False)
+                self.assertEqual(result[2]["code"],"farm")
+                self.assertEqual(result[3],"Redes Farmacia")
+                self.assertIn("palabra clave",info["method"])
+    def test_exact_identifier_and_department_name(self):
+        result,_=self.classify("EAN","",allow_ai=False)
+        self.assertEqual(result[2]["code"],"ean")
+        self.assertEqual(result[3],"Redes Farmacia")
+        self.rows=[]
+        result,_=self.classify("USO DE LA PLATAFORMA REDES PERSONAS MORALES","",allow_ai=False)
+        self.assertEqual(result[3],"Redes Personas Morales")
+        self.active["redes lista de precios"]="Redes Lista de Precios"
+        result,_=self.classify("Seguimiento","Área solicitada: Lista de precios",allow_ai=False)
+        self.assertEqual(result[3],"Redes Lista de Precios")
+    def test_single_keyword_conflict_generic_metadata_and_cancellation(self):
+        self.rows[0]["description"]="Palabras clave: desabasto; error"
+        self.rows[2]["description"]="Palabras clave: desabasto"
+        for subject,body in (("Desabasto",""),("Error",""),("Consulta","Nombre del solicitante: desabasto"),("Desabasto","Solicitud cancelada")):
+            with self.subTest(subject=subject,body=body):
+                result,_=self.classify(subject,body,allow_ai=False)
+                self.assertEqual(result[2:5],(None,None,None))
+    def test_single_catalog_label_and_no_partial_word(self):
+        self.rows.append(dict(code="trans",name="Transcripciones",areas=["Redes Farmacia"],people=[],archived=0,project=None,description=""))
+        result,_=self.classify("Seguimiento","Transcripciones",allow_ai=False)
+        self.assertEqual(result[2]["code"],"trans")
+        result,_=self.classify("NEAN","",allow_ai=False)
+        self.assertEqual(result[2:5],(None,None,None))
+
     def test_department_first_without_any_catalog(self):
         self.rows=[]
         for subject,body,area in (

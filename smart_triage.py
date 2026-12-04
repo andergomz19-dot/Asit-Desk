@@ -115,6 +115,13 @@ def priority_hint(subject,body,area):
 
 STOP = frozenset("de del la las el los un una unos unas a al en por para y o con se que su sus".split())
 GENERIC = frozenset(("otros","otras","otro","otra","general","solicitud","incidencia","soporte","ayuda","consulta"))
+# Single-token matches are exact, never fuzzy. Common metadata/operation words
+# are too ambiguous even if they appear in a catalog description.
+AMBIGUOUS_KEYWORDS = GENERIC | STOP | frozenset("no sin nunca error falla problema problemas cliente usuario usuarios datos nombre correo telefono solicitud solicitudes reporte reportes sistema plataforma proveedor proveedores medicamento medicamentos precio precios medico medicos hospital clinica agregado actualizacion cambio validacion revisar apoyo urgente prueba".split())
+EXACT_IDENTIFIERS = frozenset(("ean","nur","abc"))
+def specific_keyword(word):
+    return word not in AMBIGUOUS_KEYWORDS and not word.isdigit() and (len(word)>=4 or word in EXACT_IDENTIFIERS)
+
 # Short identifiers must be exact. Never confuse NUR/EAN/ABC or numeric identifiers.
 def tokens(text):
     normalized=unicodedata.normalize("NFKD",text.casefold()).encode("ascii","ignore").decode()
@@ -169,9 +176,9 @@ def aliases(row):
     result=[tokens(s) for s in SYNONYMS.get(canonical,())]
     # Existing admin description field supports explicit, auditable aliases.
     for line in (row.get("description") or "").splitlines():
-        if re.match(r"^\s*(sin[oó]nimos|alias)\s*:",line,re.I):
+        if re.match(r"^\s*(sin[oó]nimos|alias|palabras? clave)\s*:",line,re.I):
             result.extend(tokens(s) for s in re.split(r"[;|,]",line.split(":",1)[1])[:20])
-    return tuple(p for p in dict.fromkeys(result) if 2<=len(p)<=12 and len([w for w in p if w not in STOP and w not in GENERIC])>=2)
+    return tuple(p for p in dict.fromkeys(result) if (len(p)==1 and specific_keyword(p[0])) or (2<=len(p)<=12 and len([w for w in p if w not in STOP and w not in GENERIC])>=2))
 
 def evidence(row,words):
     name=tokens(row["name"])
@@ -180,12 +187,14 @@ def evidence(row,words):
             return (0,"sin falta de medicamento reportada")
         if stockout(words):
             return (96,"hecho contextual de desabasto")
-    # A generic or single-token category cannot auto-route on its own.
+    # A specific single-token catalog label is a valid exact keyword.
+    if len(name)==1 and specific_keyword(name[0]) and phrase_match(words,name):
+        return (96,"palabra clave exacta")
     if len([w for w in name if w not in STOP and w not in GENERIC])>=2:
         if phrase_match(words,name):return (100,"exacta")
         if phrase_match(words,name,True):return (92,"ortográfica")
     for phrase in aliases(row):
-        if phrase_match(words,phrase):return (96,"sinónimo")
+        if phrase_match(words,phrase):return (96,"palabra clave exacta" if len(phrase)==1 else "sinónimo")
         if phrase_match(words,phrase,True):return (90,"sinónimo ortográfico")
         core_alias=tuple(w for w in phrase if w not in STOP and w not in GENERIC)
         if len(core_alias)==2 and any(len(w)<=4 for w in core_alias):
@@ -207,6 +216,12 @@ def clients_in(text):
     words=tokens(text)
     return {key for key,variants in ALIASES.items() if any(phrase_match(words,tokens(v)) for v in variants)}
 
+def identifier_evidence(row,words):
+    """A precise identifier may narrow to a department, not invent a subtype."""
+    names=set(tokens(row["name"]))
+    matches=names & EXACT_IDENTIFIERS & set(words)
+    return bool(matches)
+
 def decide(subject,body,records,active_areas,project,intake):
     """Return candidate and evidence; abstain rather than guessing across categories."""
     head,content=routing_text(subject,body)
@@ -223,6 +238,15 @@ def decide(subject,body,records,active_areas,project,intake):
         # A subject that contains multiple requests is inherently ambiguous.
         for area in dict.fromkeys(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"]):
             if area:candidates.append(dict(row=row,area=area,score=score,method=method,origin=origin,head=h,body=b))
+    if not candidates:
+        # Identifier-only fallback is evaluated against all active catalog rows.
+        for row in records:
+            if row["archived"] or row["project"] not in (None,project):continue
+            h=96 if identifier_evidence(row,head) else 0
+            b=96 if identifier_evidence(row,content) else 0
+            if not max(h,b):continue
+            for area in dict.fromkeys(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"]):
+                if area:candidates.append(dict(row=row,area=area,score=96,method="identificador exacto",origin="asunto" if h else "contenido",head=h,body=b))
     if not candidates:return None,"sin coincidencia suficiente"
     # A client-specific copy of precisely the same catalog entry and area
     # supersedes a global copy; different areas remain ambiguous.
@@ -336,6 +360,24 @@ def area_evidence(subject,body,records,active_areas,project):
             continue
         if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
             signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
+    signals.discard(None)
+    if not signals:
+        for row in records:
+            if row["archived"] or row["project"] not in (None,project):continue
+            if identifier_evidence(row,head) or identifier_evidence(row,content):
+                signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
+        signals.discard(None)
+    if not signals:
+        # A configured department name or distinctive short form is a valid
+        # department-only signal even when there is no matching SLA category.
+        for area in set(active_areas.values()):
+            label=tokens(area)
+            if not label or label==("cat",) or label==("atencion","a","clientes","cat"):continue
+            variants=[label] if len(label)>1 or specific_keyword(label[0]) else []
+            if label[:1]==("redes",) and len(label)>2:
+                variants.append(label[1:])
+            if any(phrase_match(w,p) for w in (head,content) for p in variants):
+                signals.add(area)
     return signals-{None},""
 
 def decide_department(subject,body,records,active_areas,project,reason=""):
