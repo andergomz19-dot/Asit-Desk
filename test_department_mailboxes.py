@@ -54,6 +54,22 @@ class Mailboxes(unittest.TestCase):
         self.assertEqual(maildesk.display_requester_name("persona@example.test"), "")
         self.assertEqual(maildesk.display_requester_name(None), "")
 
+    def test_requester_names_for_portal_mail_and_legacy(self):
+        db=self.db
+        db.run("CREATE TABLE users(id INTEGER PRIMARY KEY,rfc TEXT,name TEXT,email TEXT)")
+        db.run("CREATE TABLE issues(id INTEGER PRIMARY KEY,reporter INTEGER REFERENCES users(id))")
+        db.run("CREATE TABLE mail_threads(issue INTEGER PRIMARY KEY,address TEXT)")
+        db.run("CREATE TABLE public_reports(issue INTEGER PRIMARY KEY,requester TEXT)")
+        db.run("CREATE TABLE mail_requester_names(issue INTEGER PRIMARY KEY,name TEXT)")
+        db.run("INSERT INTO users VALUES(1,'TEST','Ana López','ana@example.test'),(2,'ASIT:CORREO','Correo de soporte',''),(3,'ASIT:PUBLICO','Portal público','')")
+        db.run("INSERT INTO issues VALUES(1,1),(2,2),(3,2),(4,2),(5,3)")
+        db.run("INSERT INTO mail_threads VALUES(2,'sender@example.test'),(3,'ANA@example.test'),(4,'unknown@example.test')")
+        db.run("INSERT INTO mail_requester_names VALUES(2,'María Pérez')")
+        db.run("INSERT INTO public_reports VALUES(5,'Juan García')")
+        issues=db.rows("SELECT i.id,u.rfc AS reporter_rfc,u.name AS reported FROM issues i JOIN users u ON u.id=i.reporter")
+        self.assertEqual(maildesk.requester_names(db,issues),{
+            1:"Ana López",2:"María Pérez",3:"Ana López",4:"Nombre no disponible",5:"Juan García"})
+
     def test_general_mailbox_cannot_be_reassigned(self):
         with self.assertRaises(ValueError):
             self.register(outlook.MAILBOX)

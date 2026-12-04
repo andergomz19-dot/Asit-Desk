@@ -98,7 +98,7 @@ def serve(route):
     elif path == "/incidencias":
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
                   directory=dict(users={"Sistemas":[dict(id="2",name="Agente desconectado",project="7",presence="offline"),dict(id="3",name="Agente de otro proyecto",project="8",presence="online")]},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado",online="En línea"),admin=True),
-                  presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True)
+                  presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True,requester_names={9:"María Pérez"})
         if urlsplit(route.request.url).query=="multi=1":
             first=context["all_issues"][0]
             extra=[dict(first,id=10,folio="#PEXINS-00010",title="Soporte CAT",area="CAT",state="En atención",priority="Media"),
@@ -327,7 +327,8 @@ with sync_playwright() as playwright:
         assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
         expect(page.locator("#triage th")).to_have_count(9)
-        expect(page.locator("#triage th [data-sort=solicitante]")).to_have_text("Solicitante ↕")
+        expect(page.locator("#triage th [data-sort=solicitante]")).to_contain_text("Solicitante")
+        expect(row.locator(".triage-requester")).to_have_text("María Pérez")
         expect(page.locator("#select-visible-incidents")).to_be_visible()
         expect(row.locator(".incident-row-check")).to_have_count(1)
         expect(row.locator("button[data-cell=estatus]")).to_have_count(1)
