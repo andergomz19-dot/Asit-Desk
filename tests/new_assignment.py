@@ -317,7 +317,7 @@ def main():
         assert not db.one("SELECT id FROM issues WHERE title=?","RV: ASIT DESK · Solicitud 123")
         db.conn.commit()
         # Historical import keeps original IDs and requester, prevents repeats, and sends no alerts.
-        import csv,io,zoho_import
+        import csv,zoho_import
         sample=io.StringIO(newline="")
         fields=["Request ID","Duplicate IDs","Subject","Requester Name","Created Date","Description","Technician","Status","Last Updated Time","Priority","CLIENTE PERSONALIZADO","GRUPO"]
         writer=csv.DictWriter(sample,fieldnames=fields);writer.writeheader()
@@ -334,6 +334,7 @@ def main():
         assert not db.one("SELECT issue FROM issue_new_notices WHERE issue=?",zi)
         assert not db.one("SELECT issue FROM mail_out WHERE issue=?",zi)
         assert zoho_import.apply(db,plan,1,int(time.time()),desk.Notice)[0]==0
+        db.conn.commit()
         assert b"Referencia de origen" in call("/incidencias/"+str(zi))[0]
         assert b"Importar historial" in call("/incidencias/importar-zoho")[0]
         call("/incidencias/importar-zoho",cookie="requester",status=403)
