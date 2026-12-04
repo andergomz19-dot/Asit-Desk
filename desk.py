@@ -551,6 +551,7 @@ def portal(db, env, append_header):
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
     ctx["root_role"]=superuser.root_role(db)
+    ctx["can_authorize_secondary"]=superuser.owner_id(db)==uid and superuser.secondary_id(db) is None
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
