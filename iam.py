@@ -149,8 +149,8 @@ def target(db,uid,pg,notice):
 
 def protect(db,row,actor,role,active,notice):
     if role==superuser.ROLE or row["role"]==superuser.ROLE:
-        if row["id"]!=superuser.owner_id(db) or row["id"]!=actor or role!=superuser.ROLE or not active:
-            raise notice("La cuenta Superusuario es única, no transferible y no se puede suspender.",409)
+        if row["id"] not in superuser.protected_ids(db) or row["id"]!=actor or role!=superuser.ROLE or not active:
+            raise notice("Las cuentas Superusuario están protegidas, no son transferibles y no se pueden suspender.",409)
         return
     if superuser.owner_id(db) is not None:return
     if row["id"]==actor and (not active or role!="Administrador"):
@@ -331,7 +331,7 @@ def api(db,env,path,method,data,user,now,pg,notice):
         raise notice("Ruta de administración no disponible.",404)
     uid=int(match[1]);action=match[2];row=target(db,uid,pg,notice)
     env["desk.action"]="Administración de usuario #"+str(uid)
-    if row["role"]==superuser.ROLE and ((method=="PUT" and not action) or method=="DELETE" or action in ("status","clientes")):
+    if row["role"]==superuser.ROLE and ((method=="PUT" and not action) or method=="DELETE" or action in ("status","clientes") or (action=="password" and uid!=actor)):
         raise notice("La cuenta Superusuario y su RFC están protegidos.",409)
     if method=="PUT" and not action:
         name,rfc,email,role,dep,projects,settings=profile(db,data,uid,notice)
