@@ -1,3 +1,2 @@
-{% macro hex(name,group='modulos') -%}
-<span class="asit-hex asit-hex-{{group}} asit-hex-{{name}} asit-art asit-art-{{name}}" data-hex-variant="{{name}}" aria-hidden="true"></span>
-{%- endmacro %}
+{% from "ui-icon.html" import svg %}
+{% macro hex(name,group='modulos') -%}{{ svg(name, 20) }}{%- endmacro %}

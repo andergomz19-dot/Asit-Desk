@@ -1,6 +1,2 @@
-{% from "ui-icon.html" import art %}
-{% if not user %}<div class="guest-top"><a class="brand" href="/login"><img class="asit-motion" src="/static/asit-mark.webp" alt="ASIT Desk"></a><button class="toolbar-action" type="button" data-theme title="Cambiar tema claro / oscuro" aria-label="Cambiar tema claro / oscuro">{{art('sun-moon')}}</button></div>{% endif %}
-{% if user %}<header class="asit-topbar"><a href="/" class="brand"><img class="asit-motion" src="/static/asit-mark.webp" alt="ASIT Desk"></a>
-{% if portal_widgets and permissions.get("profile",true) %}<a href="/perfil" class="chat-person profile-link" title="Mi perfil · {{user.name}}" aria-label="Mi perfil">{{avatar(user,own_photo)}}</a>{% else %}<span class="profile-link" title="{{user.name}}">{{avatar(user,false)}}</span>{% endif %}
-{% if portal_widgets and permissions.get("help",true) and not user.first_login %}<a class="toolbar-action" href="/ayuda" title="Centro de ayuda IA" aria-label="Centro de ayuda IA" {% if path=="/ayuda" %}aria-current="page"{% endif %}>{{art('bot')}}</a>{% endif %}
-<form method="post" action="/salir">{{token()}}<button class="toolbar-action" type="submit" title="Cerrar sesión" aria-label="Cerrar sesión">{{art('log-out')}}</button></form></header>{% endif %}
+{% from "ui-icon.html" import svg %}
+{% if not user %}<div class="guest-top"><a class="brand sdesk-brand" href="/login"><span class="sdesk-brand-mark">{{svg('layers', 16)}}</span><span class="sdesk-brand-text">ASIT DESK</span></a></div>{% endif %}

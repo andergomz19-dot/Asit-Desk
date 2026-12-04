@@ -1,25 +1,47 @@
-{% macro item(url,label,icon) %}
-<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if path == url or (url != '/' and (path|default('')).startswith(url ~ '/')) %}aria-current="page"{% endif %}>{{icon3d(icon)}}</a>
-{% endmacro %}
-{% from "ui-icon.html" import art %}
-<nav class="module-menu" aria-label="Navegación principal">
+{% from "ui-icon.html" import svg %}
+<nav class="module-menu sdesk-rail" aria-label="Navegación principal">
+<a class="sdesk-rail-brand" href="/" title="ASIT DESK" aria-label="ASIT DESK">
+  <span class="sdesk-brand-mark">{{svg('layers', 17)}}</span>
+  <span class="sdesk-rail-brand-name">ASIT</span>
+</a>
 <div class="module-menu-main">
 {% if not user.first_login %}
-{% set fallback=[dict(key='inicio',label='Inicio',url='/',icon='inicio'),dict(key='solicitudes',label='Mis solicitudes',url='/incidencias',icon='incidencias'),dict(key='programador',label='Programador',url='/?tab=programador',icon='calendar-days'),dict(key='reportes',label='Reportes',url='/reportes',icon='bi'),dict(key='soluciones',label='Soluciones',url='/manuales',icon='academy')] %}
-{% for item in menu_items|default(fallback) if item.key!='reportes' or permissions.reports %}
+{% set fallback=[dict(key='inicio',label='Inicio',url='/',icon='inicio'),dict(key='solicitudes',label='Incidencias',url='/incidencias',icon='incidencias'),dict(key='programador',label='Agenda',url='/?tab=programador',icon='calendar-days'),dict(key='reportes',label='Reportes',url='/reportes',icon='bi')] %}
+{% set short_labels={'inicio':'Inicio','solicitudes':'Tickets','programador':'Agenda','reportes':'Reportes'} %}
+{% for item in menu_items|default(fallback) if item.key != 'soluciones' and (item.key != 'reportes' or permissions.reports) %}
 {% set active=(path=='/' and (home_tab|default('panel'))==('panel' if item.url=='/' else item.url.split('tab=')[-1])) if item.url.startswith('/?') or item.url=='/' else (path==item.url or (path|default('')).startswith(item.url ~ '/')) %}
-<a href="{{item.url}}" data-menu-key="{{item.key}}" title="{{item.label}}" aria-label="{{item.label}}" {% if active %}aria-current="page"{% endif %}>{% if item.icon in ['inicio','incidencias','bi','academy','tareas'] %}{{hex(item.icon)}}{% else %}{{art(item.icon)}}{% endif %}</a>
+<a href="{{item.url}}" data-menu-key="{{item.key}}" title="{{item.label}}" aria-label="{{item.label}}" {% if active %}aria-current="page"{% endif %}>{{svg(item.icon, 18)}}<span class="rail-label">{{short_labels.get(item.key, item.label)}}</span></a>
 {% endfor %}
 {% endif %}
 </div>
 <div class="module-menu-utilities" aria-label="Accesos rápidos">
 {% if portal_widgets %}
-<button type="button" class="toolbar-action" data-install-app hidden title="Instalar app" aria-label="Instalar app">{{art('download')}}</button>
-{% if permissions.get("notifications",true) %}<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{icon3d('notificaciones')}}<b data-notice-count="{{user.id}}" hidden></b></summary>
+<button type="button" class="toolbar-action" data-install-app hidden title="Instalar app" aria-label="Instalar app">{{svg('download', 17)}}</button>
+{% if permissions.get("notifications",true) %}<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{svg('notificaciones', 18)}}<b data-notice-count="{{user.id}}" hidden></b></summary>
 <div class="card notice-dropdown"><div data-notice-body aria-live="polite"><p>Cargando avisos…</p></div><button type="button" data-enable-notices hidden>Activar avisos del navegador</button>{% if permissions.get("manage",false) %}<button type="button" data-issue-sound aria-pressed="false">Activar sonido de incidencias</button>{% endif %}<p><a href="/notificaciones">Ver todas</a></p></div></details>{% endif %}
 {% endif %}
-  <a class="toolbar-action" href="{{'/clave' if user.first_login else ('/proyectos' if permissions.get('projects',true) else '/menu-lateral')}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','reportes','reportar','seguridad','menu-lateral','roles'] %}aria-current="page"{% endif %}>{{icon3d('configuracion')}}</a>
-<button class="toolbar-action" type="button" data-theme title="Cambiar tema claro / oscuro" aria-label="Cambiar tema claro / oscuro">{{art('sun-moon')}}</button>
-{% if permissions.get("callmed",true) %}<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{art('heart-pulse')}}</a>{% endif %}
+<a class="toolbar-action" href="{{'/clave' if user.first_login else ('/proyectos' if permissions.get('projects',true) else '/clave')}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','seguridad','roles'] %}aria-current="page"{% endif %}>{{svg('configuracion', 18)}}<span class="rail-label">Config.</span></a>
+{% if permissions.get("callmed",true) %}<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{svg('heart-pulse', 18)}}<span class="rail-label">Callmed</span></a>{% endif %}
+<button type="button" id="sdesk-profile-trigger" class="sdesk-profile-trigger" popovertarget="sdesk-profile-menu" title="{{user.name}}" aria-label="Cuenta de {{user.name}}">
+  <span class="sdesk-rail-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
+</button>
+<div id="sdesk-profile-menu" popover="auto" class="sdesk-profile-popover" aria-label="Menú de cuenta">
+  <div class="sdesk-profile-head">
+    <span class="sdesk-profile-head-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
+    <div class="sdesk-profile-meta">
+      <strong>{{user.name}}</strong>
+      <span>{% if admin %}Administrador · Vista global{% else %}{{user.role|default('Usuario')}}{% endif %}</span>
+    </div>
+  </div>
+  <hr class="sdesk-profile-sep">
+  <div class="sdesk-profile-actions">
+    {% if portal_widgets and permissions.get("help",true) and not user.first_login %}
+    <a class="sdesk-profile-item" href="/ayuda">{{svg('bot', 15)}}<span>Centro de ayuda IA</span></a>
+    {% endif %}
+    <a class="sdesk-profile-item" href="/clave">{{svg('key', 15)}}<span>Cambiar contraseña</span></a>
+  </div>
+  <hr class="sdesk-profile-sep">
+  <form method="post" action="/salir" class="sdesk-profile-form">{{token()}}<button type="submit" class="sdesk-profile-item sdesk-profile-logout">{{svg('log-out', 15)}}<span>Cerrar sesión</span></button></form>
+</div>
 </div>
 </nav>

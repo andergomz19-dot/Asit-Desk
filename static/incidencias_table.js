@@ -19,25 +19,43 @@
   const filterModal=$('#filters-modal'), filterButton=document.querySelector('#open-filters');
   const filterSets=[...root.querySelectorAll('[data-filter-group]')];
   function readFields(){
-    return {search:$('#search').value,group:$('#group').value,selected:filters.map(f=>f.checked)};
+    return {
+      search:$('#search')?$('#search').value:'',
+      group:$('#group')?$('#group').value:'',
+      selected:filters.map(f=>f.tagName==='SELECT'?f.value:f.checked)
+    };
   }
   let committed=readFields();
   function updateGroupCounts(){
     for(const set of filterSets){
-      const choices=[...set.querySelectorAll('[data-filter]')], count=choices.filter(f=>f.checked).length;
-      set.querySelector('.filter-group-count').textContent=count?String(count):'';
+      const choices=[...set.querySelectorAll('[data-filter]')];
+      const count=choices.filter(f=>f.tagName==='SELECT'?f.value!=='__all__':f.checked).length;
+      const badge=set.querySelector('.filter-group-count');
+      if(badge) badge.textContent=count?String(count):'';
     }
   }
   function restoreFields(){
-    $('#search').value=committed.search;$('#group').value=committed.group;
-    filters.forEach((f,i)=>f.checked=committed.selected[i]);updateGroupCounts();
+    if($('#search')) $('#search').value=committed.search;
+    if($('#group')) $('#group').value=committed.group;
+    filters.forEach((f,i)=>{
+      if(f.tagName==='SELECT') f.value=committed.selected[i];
+      else f.checked=committed.selected[i];
+    });
+    updateGroupCounts();
   }
   function clearFields(){
-    $('#search').value='';$('#group').value='';filters.forEach(f=>f.checked=false);updateGroupCounts();
+    if($('#search')) $('#search').value='';
+    if($('#group')) $('#group').value='';
+    filters.forEach(f=>{
+      if(f.tagName==='SELECT') f.value='__all__';
+      else f.checked=false;
+    });
+    updateGroupCounts();
   }
   for(const set of filterSets){
     for(const [selector,checked] of [['[data-check-all]',true],['[data-check-none]',false]]){
-      set.querySelector(selector).onclick=()=>{set.querySelectorAll('[data-filter]').forEach(f=>f.checked=checked);updateGroupCounts();};
+      const btn=set.querySelector(selector);
+      if(btn) btn.onclick=()=>{set.querySelectorAll('[data-filter]').forEach(f=>{if(f.tagName!=='SELECT')f.checked=checked;});updateGroupCounts();};
     }
     set.addEventListener('change',updateGroupCounts);
   }
@@ -45,11 +63,28 @@
   function apply() {
     const q = normalize(committed.search), group = committed.group;
     const active = new Map();
+    let includeClosed = false;
+    let activeCount = 0;
     filters.forEach((f,i)=>{
-      if(!committed.selected[i])return;
-      const key=f.dataset.filter;
-      if(!active.has(key))active.set(key,new Set());
-      active.get(key).add(f.value);
+      const val = committed.selected[i];
+      const key = f.dataset.filter;
+      if(f.tagName==='SELECT'){
+        if(val==='__all__') return;
+        activeCount++;
+        if(key==='estatus'){
+          includeClosed = true;
+          if(val==='__all_states__') return;
+          if(val==='__closed__'){ active.set('estatus', new Set(['Resuelta','Cerrada'])); return; }
+        }
+        if(!active.has(key)) active.set(key,new Set());
+        active.get(key).add(val);
+      } else {
+        if(!val) return;
+        activeCount++;
+        if(key==='estatus') includeClosed = true;
+        if(!active.has(key)) active.set(key,new Set());
+        active.get(key).add(f.value);
+      }
     });
     tbody.querySelectorAll('.group-title').forEach(el => el.remove());
     const ordered = [...rows];
@@ -58,7 +93,7 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = (active.has('estatus') || !['Resuelta','Cerrada'].includes(row.dataset.estatus)) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
+      const match = (includeClosed || !['Resuelta','Cerrada'].includes(row.dataset.estatus)) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
       const hit = match && (['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
       row.hidden = !hit;
       return hit;
@@ -78,7 +113,7 @@
     }
     $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
     $('#empty').hidden=!!visible.length;
-    const count=committed.selected.filter(Boolean).length+Number(!!q)+Number(!!group);
+    const count=activeCount+Number(!!q)+Number(!!group);
     $('#reset').hidden=!count;
     filterButton.querySelector('#filter-count').hidden=!count;
     filterButton.querySelector('#filter-count').textContent=String(count);
@@ -90,26 +125,39 @@
     restoreFields();
     root.dispatchEvent(new Event('triage:filtered'));
     filterModal.showModal();filterButton.setAttribute('aria-expanded','true');
-    $('#search').focus();
+    const firstCtrl = filterModal.querySelector('select, input:not([type=hidden])');
+    if (firstCtrl) firstCtrl.focus();
   };
   function dismissFilters(){restoreFields();filterModal.close();}
   $('#close-filters').onclick=dismissFilters;
   $('#cancel-filters').onclick=dismissFilters;
   filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
   filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
+  const quickSearch = $('#quick-search');
+  if (quickSearch) {
+    quickSearch.addEventListener('input', () => {
+      if ($('#search')) $('#search').value = quickSearch.value;
+      committed.search = quickSearch.value;
+      apply();
+    });
+  }
   $('#filters-form').addEventListener('submit',e=>{
-    e.preventDefault();committed=readFields();filterModal.close();apply();
+    e.preventDefault();committed=readFields();
+    if(quickSearch) quickSearch.value=committed.search;
+    filterModal.close();apply();
   });
-  $('#erase').onclick=()=>{$('#search').value='';$('#search').focus();};
+  const eraseBtn = $('#erase');
+  if (eraseBtn) eraseBtn.onclick=()=>{if($('#search'))$('#search').value='';if(quickSearch)quickSearch.value='';};
   $('#modal-reset').onclick=clearFields;
-  $('#reset').onclick=()=>{clearFields();committed=readFields();apply();};
+  $('#reset').onclick=()=>{clearFields();if(quickSearch)quickSearch.value='';committed=readFields();apply();};
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
     direction=sortKey===btn.dataset.sort?-direction:1;
     sortKey=btn.dataset.sort;
     root.querySelectorAll('[data-sort]').forEach(b=>{
       const on=b===btn;
       b.parentNode.setAttribute('aria-sort',on?(direction===1?'ascending':'descending'):'none');
-      b.querySelector('span').textContent=on?(direction===1?'↑':'↓'):'↕';
+      const arrow=b.querySelector('span:not(.sort-ico)');
+      if(!b.querySelector('.sort-ico') && arrow) arrow.textContent=on?(direction===1?'↑':'↓'):'↕';
     });
     apply();
   });

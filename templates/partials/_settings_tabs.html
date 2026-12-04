@@ -1,17 +1,15 @@
 {% from "ui-icon.html" import art %}
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','reportar','clave','plantillas','outlook','reportes','seguridad','menu-lateral','roles'] %}
+{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','clave','plantillas','outlook','reportes','seguridad','roles'] %}
 <nav class="home-tabs settings-tabs icon-submenu" aria-label="Secciones de Configuraciones">
 {% macro link(url,label,icon,sections) %}<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
 {% if permissions.get('projects',true) %}{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}{% endif %}
 {% if permissions.get('admin_catalogs',false) %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
-{{link('/reportar','Portal público','globe',['reportar'])}}
-{% if permissions.get('admin_users',admin|default(false)) %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}{% if admin %}{{link('/roles','Roles y tipos de usuario','shield-check',['roles'])}}{% endif %}
+{% if permissions.get('admin_users',admin|default(false)) %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}{% if admin %}{{link('/roles','Roles y tipos de usuario','user-check',['roles'])}}{% endif %}
 {% endif %}
 {{link('/clave','Cambio de contraseña','key-round',['clave'])}}
 {% if not user.first_login %}
-{{link('/menu-lateral','Personalizar menú lateral','list-checks',['menu-lateral'])}}
 {% if permissions.get('templates',true) %}{{link('/plantillas','Plantillas','files',['plantillas'])}}{% endif %}
 {% if permissions.get('admin_mail',false) %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{% endif %}{% if permissions.get('admin_security',false) %}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
 {% if permissions.reports %}{{link('/reportes','Reportes','chart-column',['reportes'])}}{% endif %}
