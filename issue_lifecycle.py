@@ -6,14 +6,19 @@ def install(db):
         issue INTEGER PRIMARY KEY, folio TEXT NOT NULL, actor INTEGER NOT NULL REFERENCES users(id),
         reason TEXT NOT NULL, stamp BIGINT NOT NULL)""")
 
+    db.run("""CREATE TABLE IF NOT EXISTS issue_new_notices(issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, stamp BIGINT NOT NULL)""")
+
 def create(db,project,title,impact,priority,state,reporter,assignee,now):
     # SQLite INTEGER PRIMARY KEY can reuse the maximum deleted ID. Reserve it
     # through the deletion log. PostgreSQL SERIAL already uses a sequence.
     columns="project,title,impact,priority,state,reporter,assignee,updated"
     args=(project,title,impact,priority,state,reporter,assignee,now)
     if isinstance(db.conn,sqlite3.Connection):
-        return db.one("INSERT INTO issues(id,"+columns+") SELECT COALESCE(MAX(id),0)+1,?,?,?,?,?,?,?,? FROM (SELECT id FROM issues UNION ALL SELECT issue AS id FROM deleted_issues) AS reserved RETURNING id",*args)["id"]
-    return db.one("INSERT INTO issues("+columns+") VALUES(?,?,?,?,?,?,?,?) RETURNING id",*args)["id"]
+        iid=db.one("INSERT INTO issues(id,"+columns+") SELECT COALESCE(MAX(id),0)+1,?,?,?,?,?,?,?,? FROM (SELECT id FROM issues UNION ALL SELECT issue AS id FROM deleted_issues) AS reserved RETURNING id",*args)["id"]
+    else:
+        iid=db.one("INSERT INTO issues("+columns+") VALUES(?,?,?,?,?,?,?,?) RETURNING id",*args)["id"]
+    db.run("INSERT INTO issue_new_notices(issue,stamp) VALUES(?,?)",iid,now)
+    return iid
 
 def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
     # Do not race the mailbox worker, which may be sending a queued reply.

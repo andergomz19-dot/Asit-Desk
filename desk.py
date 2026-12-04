@@ -658,7 +658,7 @@ def portal(db, env, append_header):
             db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid)
                 DO UPDATE SET stamp=excluded.stamp WHERE support_presence.stamp < excluded.stamp-25""",uid,now)
             portal_chat.dispatch(db,now,agent=uid)
-        alerts=notifications.feed(db,uid,admin,permissions["manage"],permissions["slack"],now)
+        alerts=notifications.browser_feed(db,uid,admin,permissions["manage"] and permissions["tickets"],permissions["slack"],now)
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
             return 200,[("Content-Type","application/json")],json.dumps({
