@@ -69,3 +69,25 @@
   .issue-follow-form .follow-actions>*{text-align:center;padding:.55rem .45rem;font-size:.84rem}
 }
 @media(max-width:340px){.issue-follow-form .follow-actions{grid-template-columns:minmax(0,1fr)}}
+
+/* Summary spans both columns when the request and response sit side by side. */
+.issue-detail-hero{grid-column:1/-1}
+.issue-detail-top,.issue-detail-status,.issue-detail-links,.issue-history-heading{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center}
+.issue-detail-links{padding-top:.7rem;border-top:1px solid var(--line)}
+.issue-detail-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem 1rem;margin:.9rem 0}
+.issue-detail-summary>div{min-width:0}
+.issue-detail-summary dt,.issue-history-heading p,.issue-cc-field small,.issue-cc-field label span{color:var(--muted);font-size:.85rem}
+.issue-detail-summary dd{margin:0;overflow-wrap:anywhere}
+.issue-request-body h3{font-size:.9rem;color:var(--muted);margin:.5rem 0}
+.issue-detail-extra summary{cursor:pointer;font-weight:650}
+.issue-history-heading{justify-content:space-between}
+.issue-history-heading :is(h2,p){margin:.15rem 0 .55rem}
+.issue-cc-field{display:grid;gap:.3rem;min-width:0}
+.issue-cc-field input{width:100%;min-width:0;box-sizing:border-box}
+.cc-suggestion-list{list-style:none;margin:0;padding:.25rem;border:1px solid var(--line);border-radius:.5rem;background:var(--paper);color:var(--ink);max-height:14rem;overflow:auto}
+.cc-suggestion-list[hidden],.cc-suggestion-status:empty{display:none}
+.cc-suggestion-option{display:block;box-sizing:border-box;width:100%;text-align:left;padding:.4rem .55rem;border-radius:.3rem;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.cc-suggestion-option:hover,.cc-suggestion-option[aria-selected=true]{background:#2563eb18;color:var(--ink);outline:1px solid #2563eb;outline-offset:-1px}
+.cc-suggestion-status{color:var(--muted);font-size:.8rem}
+@media(max-width:780px){.issue-detail-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:360px){.issue-detail-summary{grid-template-columns:minmax(0,1fr)}}

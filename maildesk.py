@@ -39,6 +39,7 @@ def install(db, ident):
         "mail_attachment_scans(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id))",
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
+        "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
 
@@ -84,7 +85,50 @@ def status_recipient(db,iid):
         return None
     return address
 
-def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False):
+def copy_address(db, value, recipient):
+    """A single plain SMTP address, distinct from the requester and support mailboxes."""
+    value=value.strip()
+    local,sep,domain=value.rpartition("@")
+    if not sep or len(value)>254 or not 1<=len(local)<=64 or not re.fullmatch(r"[A-Za-z0-9!#$%&'*+/=?^`{|}~_-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^`{|}~_-]+)*",local):
+        return None
+    if not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",domain):
+        return None
+    if value.casefold()==(recipient or "").casefold() or is_service_address(db,value) or local.casefold() in ("mailer-daemon","postmaster"):
+        return None
+    return local+"@"+domain.lower()
+
+
+def copy_suggestions(db, project, area, query, recipient, actor):
+    """Search only active project accounts in the incident's department."""
+    query=query.strip().casefold()
+    if not 2<=len(query)<=80 or not area:
+        return []
+    # Treat SQL LIKE wildcard characters literally; directory searches must be scoped.
+    pattern="%"+query.replace("!","!!").replace("%","!%").replace("_","!_")+"%"
+    rows=db.rows("""SELECT u.id,u.name,u.email,u.department,u.department_id,
+            d.name AS configured_department,d.active AS department_active,d.deleted AS department_deleted
+        FROM members m JOIN users u ON u.id=m.uid JOIN iam_roles r ON r.name=u.role AND r.active=1
+        LEFT JOIN iam_departments d ON d.id=u.department_id
+        WHERE m.project=? AND u.id<>? AND u.active=1 AND u.password<>'disabled'
+          AND (LOWER(u.name) LIKE ? ESCAPE '!' OR LOWER(TRIM(u.email)) LIKE ? ESCAPE '!')
+        ORDER BY u.name,u.id""",project,actor,pattern,pattern)
+    import routing_policy
+    active=routing_policy.active_departments(db)
+    wanted=routing_policy.normalized_area(area)
+    results,seen=[],set()
+    for row in rows:
+        if routing_policy.normalized_area(routing_policy.department_name(row,active) or "")!=wanted:
+            continue
+        email=copy_address(db,row["email"] or "",recipient)
+        if email and email.casefold() not in seen:
+            seen.add(email.casefold())
+            results.append({"name":row["name"],"email":email})
+            if len(results)==8:
+                break
+    return results
+
+
+def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email=""):
     """One transactional notification per effective operation, never for a draft."""
     changes=[str(x) for x in changes if x]
     if not (created or old!=new or changes or body or file_ids):
@@ -112,7 +156,20 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False):
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
     for fid in file_ids:
         db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
+    if cc_email:
+        # Never expose Graph's quoted thread, prior attachments or private tracking link
+        # to a new recipient. Deliver only this explicitly composed public response.
+        copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\n"
+        if body:
+            copy_body+="\n"+body+"\n"
+        if file_ids:
+            copy_body+="\nSe incluyen los archivos adjuntos de esta respuesta.\n"
+        copy_id=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,copy_body)["id"]
+        db.run("INSERT INTO mail_out_copies(outgoing,address) VALUES(?,?)",copy_id,cc_email)
+        for fid in file_ids:
+            db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",copy_id,fid)
     return outgoing
+
 
 def queue_status(db,iid,old,new,body="",file_ids=()):
     if old==new:
@@ -557,14 +614,15 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         recover_attachments(db,token)
     else:
         recover_attachments(db,token,mailbox,graph_root)
-    for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
+    for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio,c.address AS copy_address FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
             LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
+            LEFT JOIN mail_out_copies c ON c.outgoing=o.id
             WHERE ((m.issue IS NULL AND ?=1) OR substr(m.conversation,1,?)=?) AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
             ORDER BY o.id LIMIT 50""", int(mailbox==MAILBOX),len(prefix),prefix,int(time.time())):
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
-        reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["address"]}}]}
+        reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
         if mode=="shared":
             reply["from"]={"emailAddress":{"address":mailbox}}
         if files:
@@ -576,7 +634,10 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
             DO UPDATE SET status='por confirmar',retry_at=0""",item["id"])
         db.conn.commit()
         try:
-            if item["message"]:
+            if item["copy_address"]:
+                reply["subject"]="ASIT DESK · Copia de respuesta "+(item["folio"] or f"{item['issue']:05d}")
+                graph(graph_root+"/sendMail",token,{"message":reply,"saveToSentItems":True})
+            elif item["message"]:
                 graph(graph_root+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
             else:
                 reply["subject"]="ASIT DESK · Solicitud "+(item["folio"] or f"{item['issue']:05d}")+" · "+item["title"]
