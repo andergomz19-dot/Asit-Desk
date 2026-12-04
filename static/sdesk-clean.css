@@ -1520,3 +1520,49 @@ button.workspace-filter-button [data-workspace-filter-count]:not([hidden]) {
   background-image: none !important;
   flex-shrink: 0 !important;
 }
+
+/* 19. Paginación en pie de tabla estilo SDESK */
+.sdesk-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sdesk-pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sdesk-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--sd-border);
+  background: var(--sd-surface);
+  color: var(--sd-text);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background .12s, border-color .12s;
+}
+
+.sdesk-page-btn:hover:not(.is-disabled) {
+  background: var(--sd-surface-2);
+  border-color: var(--sd-border-strong);
+}
+
+.sdesk-page-btn.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.sdesk-page-info {
+  font-size: 12px;
+  color: var(--sd-muted);
+  padding: 0 4px;
+}

@@ -1356,7 +1356,112 @@ def portal(db, env, append_header):
         cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
                           and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
         return page("detalle.html", cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
-    if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
+    if path=="/incidencias" and method=="GET":
+        query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
+        query={k:v[-1] for k,v in query_values.items()}
+        per_page=50
+        raw_page=query.get("page","1")
+        page_num=int(raw_page) if raw_page.isdigit() and int(raw_page)>=1 else 1
+        clauses=[visibility]
+        where_args=list(visibility_args)
+        active_filters=0
+        sel_state=query.get("estado","__all__")
+        if sel_state in ("","__all__"):
+            clauses.append("i.state NOT IN ('Resuelta','Cerrada')")
+        elif sel_state=="__all_states__":
+            active_filters+=1
+        elif sel_state=="__closed__":
+            clauses.append("i.state IN ('Resuelta','Cerrada')")
+            active_filters+=1
+        else:
+            clauses.append("i.state=?")
+            where_args.append(sel_state)
+            active_filters+=1
+        if "area" in query and query["area"]!="__all__":
+            clauses.append("COALESCE(c.area,'')=?")
+            where_args.append(query["area"])
+            active_filters+=1
+        sel_user=query.get("usuario","__all__")
+        if sel_user and sel_user!="__all__":
+            if sel_user=="ninguno":
+                clauses.append("i.assignee IS NULL")
+            elif sel_user.isdigit():
+                clauses.append("i.assignee=?")
+                where_args.append(int(sel_user))
+            active_filters+=1
+        sel_proj=query.get("proyecto","__all__")
+        if sel_proj and sel_proj!="__all__" and sel_proj.isdigit():
+            clauses.append("i.project=?")
+            where_args.append(int(sel_proj))
+            active_filters+=1
+        if "clasificacion" in query and query["clasificacion"]!="__all__":
+            clauses.append("COALESCE(c.kind,'')=?")
+            where_args.append(query["clasificacion"])
+            active_filters+=1
+        sel_prio=query.get("prioridad","__all__")
+        if sel_prio and sel_prio!="__all__":
+            clauses.append("i.priority=?")
+            where_args.append(sel_prio)
+            active_filters+=1
+        q_text=(query.get("q","") or "").strip()
+        if q_text:
+            like=f"%{q_text.lower()}%"
+            clauses.append("""(LOWER(i.title) LIKE ? OR LOWER(COALESCE(f.folio,'')) LIKE ? OR CAST(i.id AS TEXT) LIKE ?
+                OR LOWER(COALESCE(u.name,'')) LIKE ? OR LOWER(COALESCE(c.area,'')) LIKE ?
+                OR EXISTS(SELECT 1 FROM mail_requester_names mrn WHERE mrn.issue=i.id AND LOWER(mrn.name) LIKE ?)
+                OR EXISTS(SELECT 1 FROM issue_folio_history h WHERE h.issue=i.id AND LOWER(h.folio) LIKE ?))""")
+            where_args.extend([like]*7)
+            active_filters+=1
+        filter_where=" WHERE "+" AND ".join(clauses)
+        count_from="""FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
+                      JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee JOIN users r ON r.id=i.reporter"""
+        total_filtered=(db.one("SELECT COUNT(*) AS n "+count_from+filter_where,*where_args) or {}).get("n",0)
+        total_pages=max(1,(total_filtered+per_page-1)//per_page)
+        page_num=min(page_num,total_pages)
+        offset=(page_num-1)*per_page
+        issues=db.rows(issue_query+filter_where+" ORDER BY i.updated DESC,i.id DESC LIMIT ? OFFSET ?",*where_args,per_page,offset)
+        page_ids=[i["id"] for i in issues]
+        schedule_kinds=classification_catalog.options(classification_catalog.records(db),allowed,(i["kind"] for i in issues))
+        requester_names=maildesk.requester_names(db,issues) if issues else {}
+        ctx["issue_success"]=""
+        result=query.get("resultado","")
+        if result in ("resuelta","cerrada") and query.get("folio","").isdigit():
+            target="Resuelta" if result=="resuelta" else "Cerrada"
+            resolved=db.one("SELECT i.id,f.folio,i.state FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=? AND i.state=?",int(query["folio"]),target)
+            if resolved:
+                ctx["issue_success"]="Incidencia "+(resolved["folio"] or str(resolved["id"]))+" "+result+" correctamente."
+        ctx["priorities"]=iam_catalogs.priorities(db,False)
+        directory=triage.directory(db,uid,admin,now)
+        editable_areas={sla_catalog.normalized_area(a) for a in directory["areas"]}
+        relevant_areas=editable_areas|{sla_catalog.normalized_area(i["area"]) for i in issues if i["area"]}
+        ctx["area_colors"]={}
+        for department in db.rows("SELECT name,color FROM iam_departments WHERE deleted=0 ORDER BY active DESC,id"):
+            key=sla_catalog.normalized_area(department["name"])
+            if key in relevant_areas and re.fullmatch(r"#[0-9a-fA-F]{6}",department["color"] or ""):
+                ctx["area_colors"].setdefault(key,department["color"])
+        ctx["route_editable"]={i["id"]:admin or not i["area"] or sla_catalog.normalized_area(i["area"]) in editable_areas for i in issues}
+        staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
+        staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
+        if permissions["manage"] and page_ids:
+            ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
+            placeholders=",".join("?" for _ in page_ids)
+            ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows(f"SELECT * FROM issue_closure WHERE issue IN ({placeholders})",*page_ids)}
+        else:
+            ctx.update(closure_data={},closure_records={})
+        created_map=triage.creation_times(db," WHERE i.id IN ("+",".join("?" for _ in page_ids)+")",page_ids) if page_ids else {}
+        base_params={k:v for k,v in query.items() if k not in ("page","resultado","folio") and v!="__all__"}
+        def _page_url(p):
+            params=dict(base_params,page=str(p))
+            return "/incidencias?"+urlencode(params)
+        pagination=dict(page=page_num,per_page=per_page,total=total_filtered,total_pages=total_pages,
+                        start=(offset+1 if total_filtered else 0),end=min(offset+len(issues),total_filtered),
+                        prev_url=_page_url(page_num-1) if page_num>1 else "",
+                        next_url=_page_url(page_num+1) if page_num<total_pages else "",
+                        active_filters=active_filters+int(bool(query.get("group"))))
+        return page("incidencias.html",**ctx,issues=issues,visible_ids=set(page_ids),query=query,manage=permissions["manage"],
+                    directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,requester_names=requester_names,
+                    created=created_map,presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now) if issues else {},pagination=pagination)
+    if path in ("/","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
         issues = db.rows(issue_query+issue_scope+" ORDER BY i.updated DESC,i.id DESC", *visibility_args)

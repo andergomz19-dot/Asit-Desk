@@ -111,13 +111,16 @@
       }
       tbody.append(...members);
     }
-    $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
-    $('#empty').hidden=!!visible.length;
-    const count=activeCount+Number(!!q)+Number(!!group);
-    $('#reset').hidden=!count;
-    filterButton.querySelector('#filter-count').hidden=!count;
-    filterButton.querySelector('#filter-count').textContent=String(count);
-    filterButton.setAttribute('aria-label',count?'Filtros ('+count+' activos)':'Filtros');
+    const isServerPaginated = root.dataset.serverPaginated === '1';
+    if (!isServerPaginated) {
+      $('#count').textContent='Mostrando '+visible.length+' de '+rows.length+' incidencias';
+      $('#empty').hidden=!!visible.length;
+      const count=activeCount+Number(!!q)+Number(!!group);
+      $('#reset').hidden=!count;
+      filterButton.querySelector('#filter-count').hidden=!count;
+      filterButton.querySelector('#filter-count').textContent=String(count);
+      filterButton.setAttribute('aria-label',count?'Filtros ('+count+' activos)':'Filtros');
+    }
     syncSelection();
     root.dispatchEvent(new Event('triage:filtered'));
   }
@@ -133,23 +136,60 @@
   $('#cancel-filters').onclick=dismissFilters;
   filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
   filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
+  const serverPaginated = root.dataset.serverPaginated === '1';
+  function navigateWithFilters() {
+    const params = new URLSearchParams();
+    const qVal = (quickSearch ? quickSearch.value : ($('#search')?.value || '')).trim();
+    if (qVal) params.set('q', qVal);
+    filters.forEach(f => {
+      if (f.tagName === 'SELECT' && f.name && f.value !== '__all__') {
+        params.set(f.name, f.value);
+      }
+    });
+    const grp = $('#group')?.value || '';
+    if (grp) params.set('group', grp);
+    const qs = params.toString();
+    window.location.href = qs ? ('/incidencias?' + qs) : '/incidencias';
+  }
   const quickSearch = $('#quick-search');
+  let searchTimer = null;
   if (quickSearch) {
     quickSearch.addEventListener('input', () => {
       if ($('#search')) $('#search').value = quickSearch.value;
       committed.search = quickSearch.value;
-      apply();
+      if (serverPaginated) {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(navigateWithFilters, 450);
+      } else {
+        apply();
+      }
+    });
+    quickSearch.addEventListener('keydown', e => {
+      if (serverPaginated && e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(searchTimer);
+        navigateWithFilters();
+      }
     });
   }
   $('#filters-form').addEventListener('submit',e=>{
-    e.preventDefault();committed=readFields();
+    e.preventDefault();
+    if (serverPaginated) {
+      filterModal.close();
+      navigateWithFilters();
+      return;
+    }
+    committed=readFields();
     if(quickSearch) quickSearch.value=committed.search;
     filterModal.close();apply();
   });
   const eraseBtn = $('#erase');
   if (eraseBtn) eraseBtn.onclick=()=>{if($('#search'))$('#search').value='';if(quickSearch)quickSearch.value='';};
   $('#modal-reset').onclick=clearFields;
-  $('#reset').onclick=()=>{clearFields();if(quickSearch)quickSearch.value='';committed=readFields();apply();};
+  $('#reset').onclick=()=>{
+    if (serverPaginated) { window.location.href = '/incidencias'; return; }
+    clearFields();if(quickSearch)quickSearch.value='';committed=readFields();apply();
+  };
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
     direction=sortKey===btn.dataset.sort?-direction:1;
     sortKey=btn.dataset.sort;
