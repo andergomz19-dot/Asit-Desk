@@ -34,9 +34,13 @@
 .issue-follow-form textarea{min-height:130px;max-width:100%;resize:vertical}
 .issue-follow-form label{min-width:0}
 .issue-compose-tools{display:grid;gap:.5rem}
-.issue-template-menu summary{display:flex;align-items:center;gap:.45rem;cursor:pointer}
-.issue-template-menu:not([open]) .issue-tool-label{display:none}
-.issue-template-menu .asit-art,.issue-attach-label .asit-art{display:inline-block;width:24px;height:24px;flex:none}
+.issue-template-menu .issue-quick-trigger{display:flex;align-items:center;gap:.55rem;width:fit-content;max-width:100%;padding:.35rem .65rem;border:1px solid var(--line);border-radius:10px;background:var(--bg-elevated,var(--paper));color:var(--ink);font-weight:650;list-style:none;cursor:pointer}
+.issue-quick-trigger::-webkit-details-marker{display:none}
+.issue-quick-trigger .issue-quick-icon{width:32px;height:32px;flex:none;color:var(--blue)}
+.issue-quick-trigger::after{content:"";width:.42rem;height:.42rem;flex:none;margin:0 .22rem .2rem .12rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.issue-template-menu[open] .issue-quick-trigger::after{transform:rotate(225deg);margin-bottom:-.18rem}
+.issue-quick-trigger:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.issue-attach-label .asit-art{display:inline-block;width:24px;height:24px;flex:none}
 .issue-attach-label{display:flex!important;align-items:center;gap:.4rem;flex-wrap:wrap}
 .issue-attach-label input{flex:1;min-width:0;max-width:100%}
 .issue-state-row{width:min(100%,340px)}
