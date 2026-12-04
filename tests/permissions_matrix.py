@@ -436,6 +436,20 @@ def main():
         # Explicit second owner promotion; preserve both protected accounts.
         second_owner_password=db.one("SELECT password FROM users WHERE id=?",supervisor)["password"]
         second_name=db.one("SELECT name FROM users WHERE id=?",supervisor)["name"]
+        # A missing or ambiguous name cannot promote anyone.
+        for requested,ambiguous in (("Cuenta inexistente",False),(second_name,True)):
+            db.run("SAVEPOINT secondary_lookup")
+            if ambiguous:db.run("UPDATE users SET name=? WHERE id=?",second_name,agent)
+            try:
+                with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":requested}):
+                    superuser.install(db,pg)
+            except RuntimeError:
+                db.run("ROLLBACK TO SAVEPOINT secondary_lookup")
+            else:
+                raise AssertionError("Invalid secondary account lookup succeeded")
+            finally:
+                db.run("RELEASE SAVEPOINT secondary_lookup")
+            assert superuser.protected_ids(db)=={role_test}
         session("second_owner_old",supervisor)
         with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":second_name}):
             superuser.install(db,pg)
