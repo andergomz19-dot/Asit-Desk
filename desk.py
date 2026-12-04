@@ -662,7 +662,7 @@ def portal(db, env, append_header):
         unread=sum(a["stamp"]>seen for a in alerts)
         if path.endswith("/contador"):
             return 200,[("Content-Type","application/json")],json.dumps({
-                "count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}:{alerts[0]['stamp']}" if unread else ""
+                "new_issue":notifications.latest_new_issue(db,uid,admin,permissions["manage"] and permissions["tickets"] and permissions["notifications"]),"count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}:{alerts[0]['stamp']}" if unread else ""
             }).encode()
         return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)

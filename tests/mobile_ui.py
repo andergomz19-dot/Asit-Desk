@@ -571,6 +571,7 @@ with sync_playwright() as playwright:
         expect(util.locator(".notice-bell")).to_be_in_viewport()
         util.locator(".notice-bell").click()
         expect(util.locator(".notice-dropdown")).to_be_visible()
+        expect(util.locator("[data-issue-sound]")).to_be_visible()
         assert util.locator(".notice-dropdown").evaluate("e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.top>=0}")
         desktop.keyboard.press("Escape")
         expect(util.locator(".notice-dropdown")).to_be_hidden()

@@ -53,6 +53,15 @@ def feed(db, uid, admin, manage, direct, now, since=None):
         int(manage),uid,"Solicitante%",uid,"Solicitante%",*scope_args,now,uid,now,*scope_args,*tail_args)
 
 
+def latest_new_issue(db,uid,admin,manage):
+    """Only count tickets visible under the existing access policy."""
+    if not manage:return 0
+    import routing_policy
+    predicate,args=routing_policy.issue_scope(db,uid,admin)
+    row=db.one("SELECT COALESCE(MAX(i.id),0) AS latest FROM issues i WHERE "+predicate,*args)
+    return int(row["latest"])
+
+
 def registered_address(db,user):
     from outlook import valid_address
     from maildesk import is_service_address

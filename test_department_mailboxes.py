@@ -70,6 +70,16 @@ class Mailboxes(unittest.TestCase):
         self.assertEqual(maildesk.requester_names(db,issues),{
             1:"Ana López",2:"María Pérez",3:"Ana López",4:"Nombre no disponible",5:"Juan García"})
 
+    def test_bi_forward_detection(self):
+        def msg(address,subject="Consulta",headers=(),body=""):
+            return dict(subject=subject,body=dict(content=body),internetMessageHeaders=[dict(name=k,value=v) for k,v in headers],**{"from":{"emailAddress":{"address":address}}})
+        self.assertTrue(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","RV: Consulta")))
+        self.assertTrue(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-Inbox-Rules-Loop","INCIDENCIAS.BI@AMHI.MX")])))
+        self.assertFalse(maildesk.bi_forwarded(msg("cliente@example.test","RV: Consulta",body="incidencias.bi@amhi.mx")))
+        self.assertFalse(maildesk.bi_forwarded(msg("cliente@example.test",headers=[("X-MS-Exchange-Inbox-Rules-Loop","fake-incidencias.bi@amhi.mx")])))
+        self.assertFalse(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","Consulta")))
+        self.assertFalse(maildesk.bi_forwarded(msg("incidencias.bi@amhi.mx","RV: Consulta"),"otro@example.test"))
+
     def test_general_mailbox_cannot_be_reassigned(self):
         with self.assertRaises(ValueError):
             self.register(outlook.MAILBOX)
