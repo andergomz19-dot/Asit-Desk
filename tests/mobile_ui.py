@@ -636,7 +636,7 @@ with sync_playwright() as playwright:
         expect(desktop.locator("[data-notice-count]")).to_be_hidden()
         desktop.unroute("**/notificaciones/contador",badge_feed)
         # A public page of the same origin must not call clearAppBadge.
-        guest=desktop.context.new_page()
+        guest=browser.new_page(service_workers="block")
         guest.route("**/badge-public-fixture",lambda r:r.fulfill(
             body='<body><script src="/static/desk.js"></script></body>',content_type="text/html"))
         guest.route("**/static/desk.js",serve)
