@@ -2,7 +2,7 @@
 {% block title %}Matriz global de roles{% endblock %}
 {% block view_assets %}<link rel="stylesheet" href="/static/permissions_matrix.css"><script defer src="/static/permissions_matrix.js"></script>{% endblock %}
 {% block content %}<section class="permissions-page">
-<header><p class="eyebrow">Configuración / Control de acceso</p><h1>Matriz de todos los roles</h1><p>Compara y modifica los permisos de todos los roles operativos desde una sola pantalla. Administrador conserva acceso global protegido.</p></header>
+<header><p class="eyebrow">Configuración / Control de acceso</p><h1>Matriz de todos los roles</h1><p>Compara y modifica los permisos de todos los roles operativos desde una sola pantalla. {{root_role|default('Administrador')}} conserva acceso global protegido. Los permisos de Administrador son editables después de activar Superusuario.</p></header>
 <div class="permission-mode"><a href="/roles?kind=all" aria-current="page">Matriz de todos los roles</a><a href="/roles?kind=role">Por rol</a><a href="/roles?kind=user">Por usuario</a><a href="/roles?kind=department">Por departamento</a><a href="/usuarios">Administrar cuentas y roles</a></div>
 {% if saved %}<p class="permission-success" role="status">Matriz guardada correctamente.</p>{% endif %}
 <form method="post" id="permission-matrix">{{token()}}<input type="hidden" name="kind" value="all"><input type="hidden" name="target" value=""><input type="hidden" name="revision" value="{{matrix.revision}}">

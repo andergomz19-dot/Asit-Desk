@@ -5,7 +5,7 @@ const $=s=>root.querySelector(s),panel=$('#iam-catalog-panel');if(!panel)return;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
 const tabs={usuarios:'Directorio de usuarios',departamentos:'Departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Usuario ↔ Clientes'};
-const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. El Administrador tiene todos los permisos; las excepciones individuales solo aplican a otros roles. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
+const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. La cuenta de control total está protegida; los demás roles admiten permisos editables. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
 const csrf=$('#iam-csrf').value, dialog=$('#catalog-dialog'),form=$('#catalog-form'),host=$('#catalog-content'),status=$('#catalog-status');
 let data=null,tab='usuarios',role='',project='',changes=new Map(),busy=false,serial=0;
 function say(s,error=false){status.textContent=s;status.classList.toggle('error',error);}
@@ -41,9 +41,9 @@ function render(){
  detail.append(el('h3',current.name),el('p',current.description||'Permisos operativos del perfil.'));
  const [wrap,b]=table(['Permiso operativo','Acceso']);
  for(const [k,label] of Object.entries(data.permissions))row(b,[label,current.permissions[k]?'Permitido':'Denegado']);
- row(b,['Administración de seguridad y catálogos',current.name==='Administrador'?'Permitido por rol protegido':'Reservado al administrador']);
+ row(b,['Administración de seguridad y catálogos',current.protected?'Permitido por rol protegido':'Reservado al administrador']);
  detail.append(wrap);
- if(current.name!=='Administrador')detail.append(actions(btn('Editar matriz de permisos',()=>edit(current)),btn('Eliminar rol',()=>remove('/roles',{nombre:current.name}))));
+ if(!current.protected)detail.append(actions(btn('Editar matriz de permisos',()=>edit(current)),btn('Eliminar rol',()=>remove('/roles',{nombre:current.name}))));
  layout.append(list,detail);host.append(layout);
  }else if(tab==='clientes')matrix();
 }
@@ -55,7 +55,7 @@ function matrix(){
  function updateCount(){count.textContent=changes.size+' cambios pendientes';submit.disabled=!project||!changes.size||busy;}
  function fill(){b.replaceChildren();const term=query.value.toLocaleLowerCase('es');for(const u of data.directory.users){
  if(![u.name,u.rfc,u.department,u.role].join(' ').toLocaleLowerCase('es').includes(term))continue;
- const original=u.projects.includes(Number(project)),global=u.role==='Administrador',box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active;box.setAttribute('aria-label','Acceso de '+u.name);
+ const original=u.projects.includes(Number(project)),global=u.global_access,box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active;box.setAttribute('aria-label','Acceso de '+u.name);
  box.onchange=()=>{if(box.checked===original)changes.delete(u.id);else changes.set(u.id,{uid:u.id,asignado:box.checked,anterior:original});updateCount();};
  const label=el('label');label.append(box,el('span',global?'Acceso global por rol':u.active?'Asignado':'Cuenta suspendida'));
  row(b,[u.name,u.department_name||u.department||(global?'Todas las áreas':'Sin departamento'),u.role,u.active?'Activa':'Suspendida',label]);

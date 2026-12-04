@@ -5,7 +5,7 @@
 {% macro link(url,label,icon,sections) %}<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
 {% if permissions.get('projects',true) %}{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}{% endif %}
-{% if admin %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
+{% if permissions.get('admin_catalogs',false) %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
 {{link('/reportar','Portal público','globe',['reportar'])}}
 {% if admin %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{{link('/roles','Roles y tipos de usuario','shield-check',['roles'])}}{% endif %}
 {% endif %}
@@ -13,7 +13,7 @@
 {% if not user.first_login %}
 {{link('/menu-lateral','Personalizar menú lateral','list-checks',['menu-lateral'])}}
 {% if permissions.get('templates',true) %}{{link('/plantillas','Plantillas','files',['plantillas'])}}{% endif %}
-{% if admin %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
+{% if permissions.get('admin_mail',false) %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{% endif %}{% if permissions.get('admin_security',false) %}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
 {% if permissions.reports %}{{link('/reportes','Reportes','chart-column',['reportes'])}}{% endif %}
 {% endif %}
 </nav>
