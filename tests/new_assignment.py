@@ -282,6 +282,25 @@ def main():
         detail_html=call("/incidencias/"+str(created_id),cookie="requester")[0]
         assert b"Solicitante" in detail_html and b"solicitante@example.test" in detail_html
         assert db.one("SELECT body FROM mail_out WHERE issue=?",created_id)["body"].startswith("ASIT DESK · Registro")
+        # BI forwards route to the active prices area even with unrelated words.
+        desk.sla_catalog.department(db,"Redes Lista de Precios")
+        forwarded=dict(id="bi-forward",conversationId="bi-thread",subject="Consulta sin palabras de precios",
+            body=dict(content="El sistema no responde"),internetMessageHeaders=[dict(name="X-MS-Exchange-Inbox-Rules-Loop",value="incidencias.bi@amhi.mx")],
+            **{"from":{"emailAddress":{"address":"cliente@example.test","name":"Cliente Prueba"}}})
+        desk.maildesk.receive(db,forwarded)
+        desk.maildesk.receive(db,forwarded)
+        bi_issue=db.one("SELECT i.id,c.area FROM issues i JOIN issue_class c ON c.issue=i.id WHERE i.title=?",forwarded["subject"])
+        assert bi_issue["area"]=="Redes Lista de Precios"
+        assert db.one("SELECT COUNT(*) AS n FROM issues WHERE title=?",forwarded["subject"])["n"]==1
+        assert db.one("SELECT address FROM mail_threads WHERE issue=?",bi_issue["id"])["address"]=="cliente@example.test"
+        wrapper=dict(id="bi-wrapper",conversationId="bi-wrapper-thread",subject="RV: Consulta sin palabras de precios",body=dict(content="Consulta"),**{"from":{"emailAddress":{"address":"incidencias.bi@amhi.mx"}}})
+        desk.maildesk.receive(db,wrapper)
+        wrapper_id=db.one("SELECT id FROM issues WHERE title=?",wrapper["subject"])["id"]
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",wrapper_id)["area"]=="Redes Lista de Precios"
+        assert not db.one("SELECT id FROM mail_out WHERE issue=?",wrapper_id)
+        desk.maildesk.receive(db,dict(wrapper,id="bi-loop",subject="RV: ASIT DESK · Solicitud 123"))
+        assert not db.one("SELECT id FROM issues WHERE title=?","RV: ASIT DESK · Solicitud 123")
+        db.conn.commit()
         # Incoming files must remain downloadable and not duplicate on repeated delivery.
         incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",
                            body=dict(content="Archivo de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}})
