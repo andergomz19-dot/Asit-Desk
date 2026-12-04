@@ -1269,7 +1269,10 @@ def portal(db, env, append_header):
         detail_people={a:[u for u in detail_directory["users"].get(a,[]) if u["project"]==str(item["project"])] for a in allowed_areas}
         team=[u for u in team if u["id"] in eligible_ids]
         ctx["detail_people"]=detail_people
-        return page("detalle.html", attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        requester_name=maildesk.requester_names(db,[item])[iid]
+        reporter_contact=db.one("SELECT email FROM users WHERE id=?",item["reporter"])
+        requester_email=(mail["address"] if mail else (reporter_contact["email"] or "" if reporter_contact else "")).strip()
+        return page("detalle.html", requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
