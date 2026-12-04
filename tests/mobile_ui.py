@@ -626,11 +626,25 @@ with sync_playwright() as playwright:
         desktop.goto("https://desk.test/incidencias")
         desktop.wait_for_function("window.__appBadge===3")
         expect(desktop.locator("[data-notice-count]")).to_have_text("3")
+        badge_count[0]=5
+        desktop.evaluate("window.dispatchEvent(new Event('focus'))")
+        desktop.wait_for_function("window.__appBadge===5")
+        expect(desktop.locator("[data-notice-count]")).to_have_text("5")
         badge_count[0]=0
-        desktop.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        desktop.evaluate("window.dispatchEvent(new Event('online'))")
         desktop.wait_for_function("window.__appBadge===0")
         expect(desktop.locator("[data-notice-count]")).to_be_hidden()
         desktop.unroute("**/notificaciones/contador",badge_feed)
+        # A public page of the same origin must not call clearAppBadge.
+        guest=browser.new_page(service_workers="block")
+        guest.route("**/badge-public-fixture",lambda r:r.fulfill(
+            body='<body><script src="/static/desk.js"></script></body>',content_type="text/html"))
+        guest.route("**/static/desk.js",serve)
+        guest.add_init_script("navigator.clearAppBadge=async()=>{window.__guestCleared=true;}")
+        guest.goto("https://desk.test/badge-public-fixture")
+        guest.wait_for_function("typeof refreshNotices==='function'")
+        assert guest.evaluate("window.__guestCleared") is None
+        guest.close()
         rail=desktop.locator(".module-menu")
         desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
         desktop.wait_for_function("window.scrollY > 500")

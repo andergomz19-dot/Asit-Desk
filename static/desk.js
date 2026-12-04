@@ -191,53 +191,86 @@ async function newIssueSound(value) {
   else claim();
 }
 
-// The installed PWA can show the unread count on its taskbar or dock icon.
+// Keep the badge independent of the bell, sound, and OS notification permission.
+const noticeAccount=document.body.dataset.noticeAccount || bellCount?.dataset.noticeCount;
+const logoutBadgeKey='asit-badge-signout';
+let endingNoticeSession=false;
 async function updateAppBadge(count) {
   try {
-    if (count > 0 && typeof navigator.setAppBadge === 'function') await navigator.setAppBadge(count);
-    else if (count === 0 && typeof navigator.clearAppBadge === 'function') await navigator.clearAppBadge();
-  } catch { /* Unsupported OS/browser or blocked permission: keep in-app bell. */ }
+    if (count === 0 && typeof navigator.clearAppBadge === 'function') await navigator.clearAppBadge();
+    else if (typeof navigator.setAppBadge === 'function') await navigator.setAppBadge(count);
+  } catch { /* The OS can suppress the badge; the in-app bell remains available. */ }
 }
-if (!bellCount) updateAppBadge(0);
+document.addEventListener('submit', event => {
+  if (!event.target.matches('form[action="/salir"]')) return;
+  endingNoticeSession=true;
+  try { sessionStorage.setItem(logoutBadgeKey,'1'); } catch {}
+  void updateAppBadge(0);
+});
+let badgeSignout=false;
+try {
+  badgeSignout=sessionStorage.getItem(logoutBadgeKey)==='1';
+  if (badgeSignout) sessionStorage.removeItem(logoutBadgeKey);
+} catch {}
+// Guest or public tabs must not erase the installed app's badge for the same origin.
+if (!noticeAccount && (badgeSignout || (location.pathname==='/login' && matchMedia('(display-mode: standalone)').matches))) {
+  void updateAppBadge(0);
+}
+
+function showUnreadCount(count,direct) {
+  void updateAppBadge(count);
+  document.querySelector('.chat-bubble')?.classList.toggle('has-unread', direct > 0);
+  if (!bellCount) return;
+  bellCount.hidden = count === 0;
+  noticeMenu?.classList.toggle('has-unread', count > 0);
+  bellCount.textContent = count > 50 ? '50+' : String(count);
+  bellCount.closest('summary')?.setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
+}
+async function showDesktopNotice(latest) {
+  const registration = await worker;
+  const marker = 'asit-notice:' + noticeAccount;
+  if (!registration || endingNoticeSession || localStorage.getItem(marker) === latest) return;
+  localStorage.setItem(marker, latest);
+  await registration.showNotification('ASIT DESK', {
+    body: 'Tienes un aviso nuevo. Abre el portal para consultar los detalles.',
+    icon: '/static/app-192.png', tag: 'asit-activity'
+  });
+}
 
 let lastNotice;
 let refreshingNotices = false;
 async function refreshNotices() {
-  if (!bellCount || refreshingNotices) return;
+  if (!noticeAccount || refreshingNotices || endingNoticeSession) return;
   refreshingNotices = true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),8000);
   try {
-    const response = await fetch('/notificaciones/contador');
-    if (response.redirected || response.status === 401 || response.status === 403) { await updateAppBadge(0); return; }
+    const response = await fetch('/notificaciones/contador',{cache:'no-store',signal:controller.signal});
+    if (endingNoticeSession) return;
+    if (response.redirected || response.status === 401 || response.status === 403) {
+      showUnreadCount(0,0);
+      lastNotice=undefined;
+      return;
+    }
     if (!response.ok) return;
     const {count, latest, direct, new_issue} = await response.json();
-    await newIssueSound(new_issue);
-    if (!Number.isInteger(count) || count < 0) return;
-    await updateAppBadge(count);
-    bellCount.hidden = count === 0;
-    noticeMenu.classList.toggle('has-unread', count > 0);
-    document.querySelector('.chat-bubble')?.classList.toggle('has-unread', direct > 0);
-    bellCount.textContent = count > 50 ? '50+' : String(count);
-    bellCount.closest('summary').setAttribute('aria-label', 'Notificaciones: ' + count + ' sin leer');
+    if (endingNoticeSession || !Number.isSafeInteger(count) || count < 0) return;
+    showUnreadCount(count,direct);
+    void newIssueSound(new_issue).catch(()=>{});
     const previous = lastNotice;
     lastNotice = latest;
-    if (noticeMenu.open && latest !== previous && !noticeBody.contains(document.activeElement)) loadNotices();
+    if (noticeMenu?.open && latest !== previous && !noticeBody?.contains(document.activeElement)) void loadNotices();
     if (previous === undefined || !latest || latest === previous ||
         !('Notification' in window) || Notification.permission !== 'granted') return;
-    const registration = await worker;
-    const marker = 'asit-notice:' + bellCount.dataset.noticeCount;
-    if (!registration || localStorage.getItem(marker) === latest) return;
-    localStorage.setItem(marker, latest);
-    await registration.showNotification('ASIT DESK', {
-      body: 'Tienes un aviso nuevo. Abre el portal para consultar los detalles.',
-      icon: '/static/app-192.png', tag: 'asit-activity'
-    });
-  } catch { /* Retry on the next refresh. */ }
-  finally { refreshingNotices = false; }
+    void showDesktopNotice(latest).catch(()=>{});
+  } catch { /* Retry on the next refresh, preserving the last known badge. */ }
+  finally { clearTimeout(timeout); refreshingNotices = false; }
 }
-if (bellCount) {
-  refreshNotices();
+if (noticeAccount) {
+  void refreshNotices();
   setInterval(refreshNotices, 10000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotices(); });
+  for (const event of ['focus','pageshow','online']) window.addEventListener(event,refreshNotices);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshNotices(); });
 }
 
 const floatingPanel = document.querySelector('[data-floating-panel]');
