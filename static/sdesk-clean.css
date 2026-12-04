@@ -1599,3 +1599,31 @@ nav.sdesk-pagination .sdesk-page-btn:hover:not(.is-disabled),
   color: var(--sd-muted) !important;
   padding: 0 4px !important;
 }
+
+/* 20. Resaltar en negritas tickets Nuevos o Sin asignar (estilo SDESK) */
+#triage tbody tr .subject {
+  font-weight: 400 !important;
+  color: #334155 !important;
+}
+
+#triage tbody tr .triage-requester {
+  font-weight: 400 !important;
+  color: #475569 !important;
+}
+
+#triage tbody tr[data-estatus="Nueva"] .subject,
+#triage tbody tr[data-responsable="ninguno"] .subject {
+  font-weight: 700 !important;
+  color: #0f172a !important;
+}
+
+#triage tbody tr[data-estatus="Nueva"] .triage-requester,
+#triage tbody tr[data-responsable="ninguno"] .triage-requester {
+  font-weight: 600 !important;
+  color: #0f172a !important;
+}
+
+#triage tbody tr[data-estatus="Nueva"] .folio,
+#triage tbody tr[data-responsable="ninguno"] .folio {
+  font-weight: 700 !important;
+}
