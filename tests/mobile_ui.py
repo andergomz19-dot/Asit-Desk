@@ -560,10 +560,10 @@ with sync_playwright() as playwright:
         expect(desktop.locator(".project-detail-info")).to_contain_text("Ana Prueba")
         expect(desktop.locator(".project-detail-info")).to_contain_text("Soporte")
         # Mock the platform's badging API; validate set and clear, not OS rendering.
-        desktop.add_init_script("""() => {
+        desktop.add_init_script("""(() => {
             Object.defineProperty(navigator,'setAppBadge',{configurable:true,value:async n=>{window.__appBadge=n;}});
             Object.defineProperty(navigator,'clearAppBadge',{configurable:true,value:async ()=>{window.__appBadge=0;}});
-        }""")
+        })()""")
         badge_count=[3]
         def badge_feed(route):
             route.fulfill(json=dict(count=badge_count[0],latest="new_issue:9:1795450000" if badge_count[0] else "",direct=0,new_issue=9))
