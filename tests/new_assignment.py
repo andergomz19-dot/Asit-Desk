@@ -316,6 +316,28 @@ def main():
         desk.maildesk.receive(db,dict(wrapper,id="bi-loop",subject="RV: ASIT DESK · Solicitud 123"))
         assert not db.one("SELECT id FROM issues WHERE title=?","RV: ASIT DESK · Solicitud 123")
         db.conn.commit()
+        # Historical import keeps original IDs and requester, prevents repeats, and sends no alerts.
+        import csv,io,zoho_import
+        sample=io.StringIO(newline="")
+        fields=["Request ID","Duplicate IDs","Subject","Requester Name","Created Date","Description","Technician","Status","Last Updated Time","Priority","CLIENTE PERSONALIZADO","GRUPO"]
+        writer=csv.DictWriter(sample,fieldnames=fields);writer.writeheader()
+        writer.writerow(dict(zip(fields,["903","904","Historial Zoho prueba","Solicitante Prueba","2026-11-19 10:00:00","Descripción histórica","-","Detenido","2026-11-20 10:00:00","-","CNBV","Monto 0"])))
+        prepared=zoho_import.parse(sample.getvalue().encode(),desk.Notice)
+        plan=zoho_import.plan(db,prepared,desk.Notice)
+        assert plan[0]["decision"]=="Importar"
+        count,_=zoho_import.apply(db,plan,1,int(time.time()),desk.Notice)
+        assert count==1
+        zi=db.one("SELECT issue FROM zoho_imports WHERE source_id=?","903")["issue"]
+        assert db.one("SELECT issue FROM zoho_imports WHERE source_id=?","904")["issue"]==zi
+        assert db.one("SELECT state FROM issues WHERE id=?",zi)["state"]=="En espera"
+        assert db.one("SELECT name FROM mail_requester_names WHERE issue=?",zi)["name"]=="Solicitante Prueba"
+        assert not db.one("SELECT issue FROM issue_new_notices WHERE issue=?",zi)
+        assert not db.one("SELECT issue FROM mail_out WHERE issue=?",zi)
+        assert zoho_import.apply(db,plan,1,int(time.time()),desk.Notice)[0]==0
+        assert b"Referencia de origen" in call("/incidencias/"+str(zi))[0]
+        assert b"Importar historial" in call("/incidencias/importar-zoho")[0]
+        call("/incidencias/importar-zoho",cookie="requester",status=403)
+        db.conn.commit()
         # Incoming files must remain downloadable and not duplicate on repeated delivery.
         incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",
                            body=dict(content="Archivo de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}})
