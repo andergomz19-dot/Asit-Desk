@@ -134,7 +134,24 @@ def change_role(db,form,data,actor,now,pg,env,notice):
     uid=data["selected"]["id"]
     row=iam.target(db,uid,pg,notice)
     role=form.get("new_role","")
-    if row["role"]==superuser.ROLE or role==superuser.ROLE:raise notice("Superusuario es un rol reservado a las cuentas protegidas.",409)
+    if row["role"]==superuser.ROLE:raise notice("Superusuario es un rol reservado a las cuentas protegidas.",409)
+    if role==superuser.ROLE:
+        if superuser.owner_id(db)!=actor or superuser.secondary_id(db) is not None or not row["active"]:
+            raise notice("Solo el titular puede autorizar una segunda cuenta activa, una única vez.",409)
+        if form.get("confirm_rfc","").strip().upper()!=row["rfc"] or form.get("confirm_superuser")!="1":
+            raise notice("Confirma el RFC exacto del usuario y la autorización de control total.",409)
+        account=db.one("SELECT * FROM users WHERE id=?",actor)
+        if not security.consume(db,"secondary-superuser:"+str(actor),5,600,now):
+            raise notice("Demasiados intentos. Intenta más tarde.",429)
+        valid=iam.verify_password(account["password"],form.get("admin_password",""))
+        if valid and security.mfa_required(db,account):
+            valid=bool(security.check_factor(db,actor,form.get("admin_code","").strip()[:40],now))
+        if not valid:raise notice("Confirma tu contraseña y código de verificación si está habilitado.",403)
+        try:superuser.bind_secondary(db,uid)
+        except ValueError:raise notice("La cuenta secundaria no está disponible.",409)
+        env["desk.action"]="Autorización de segundo Superusuario #"+str(uid)
+        security.audit(db,env,now,"segundo_superusuario","correcto",uid)
+        return uid
     if role not in iam_catalogs.active_roles(db):raise notice("Selecciona un rol activo.")
     if row["role"]!=data["role"]:raise notice("El rol cambió. Actualiza la pantalla.",409)
     iam.protect(db,row,actor,role,row["active"],notice)

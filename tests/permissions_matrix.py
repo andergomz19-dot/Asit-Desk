@@ -440,19 +440,23 @@ def main():
         for requested,ambiguous in (("Cuenta inexistente",False),(second_name,True)):
             db.run("SAVEPOINT secondary_lookup")
             if ambiguous:db.run("UPDATE users SET name=? WHERE id=?",second_name,agent)
-            try:
-                with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":requested}):
-                    superuser.install(db,pg)
-            except RuntimeError:
-                db.run("ROLLBACK TO SAVEPOINT secondary_lookup")
-            else:
-                raise AssertionError("Invalid secondary account lookup succeeded")
-            finally:
-                db.run("RELEASE SAVEPOINT secondary_lookup")
+            with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":requested}):
+                superuser.install(db,pg)
+            assert superuser.protected_ids(db)=={role_test}
+            db.run("ROLLBACK TO SAVEPOINT secondary_lookup")
+            db.run("RELEASE SAVEPOINT secondary_lookup")
             assert superuser.protected_ids(db)=={role_test}
         session("second_owner_old",supervisor)
+        second_rfc=db.one("SELECT rfc FROM users WHERE id=?",supervisor)["rfc"]
+        assert b"Autorizar segundo Superusuario" in call("/roles?kind=user&target="+str(supervisor),cookie="root")
+        promotion=dict(change_form(supervisor,"Superusuario"),confirm_rfc=second_rfc,confirm_superuser="1",admin_password="prueba")
+        call("/roles",cookie="admin",data=promotion,status=403)
+        call("/roles",cookie="root",data=dict(promotion,confirm_rfc="INVALIDO"),status=409)
+        with patch("iam.verify_password",return_value=False):
+            call("/roles",cookie="root",data=promotion,status=403)
+        with patch("iam.verify_password",return_value=True):
+            call("/roles",cookie="root",data=promotion,status=303)
         with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":second_name}):
-            superuser.install(db,pg)
             superuser.install(db,pg)
         db.conn.commit()
         assert superuser.protected_ids(db)=={role_test,supervisor}
@@ -470,13 +474,9 @@ def main():
         call("/roles",cookie="second_root",data=change_form(agent,"Superusuario"),status=409)
         call("/api/admin/usuarios/"+str(role_test)+"/password",cookie="second_root",data={},api=True,status=409)
         call("/api/admin/usuarios/"+str(supervisor)+"/password",cookie="root",data={},api=True,status=409)
-        try:
-            with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":"Un usuario distinto"}):
-                superuser.install(db,pg)
-        except RuntimeError:
-            db.conn.rollback()
-        else:
-            raise AssertionError("Protected account transfer must fail")
+        with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":"Un usuario distinto"}):
+            superuser.install(db,pg)
+        db.conn.commit()
         assert superuser.protected_ids(db)=={role_test,supervisor}
         print("Dos Superusuarios protegidos, Administrador editable y módulos nuevos denegados a otros roles verificados.",flush=True)
         db.conn.close()
