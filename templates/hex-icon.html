@@ -1,2 +1,2 @@
 {% from "ui-icon.html" import svg %}
-{% macro hex(name,group='modulos') -%}{{ svg(name, 20) }}{%- endmacro %}
+{% macro hex(name,group='modulos') -%}{{ svg('folder-kanban' if group == 'clientes' else name, 20) }}{%- endmacro %}
