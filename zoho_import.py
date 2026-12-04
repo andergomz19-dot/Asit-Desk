@@ -17,7 +17,7 @@ from iam_catalogs import priorities,default_priority
 
 AREA="Redes Lista de Precios"
 ZONE=ZoneInfo("America/Mexico_City")
-STATUS={"Abierto - en proceso":"En atención","En curso":"En atención","Detenido":"En espera"}
+STATUS={"Abierto - en proceso":"En atención","En curso":"En atención","Detenido":"En espera","Resuelto":"Resuelta","Cerrado":"Cerrada"}
 REQUIRED={"Request ID","Subject","Requester Name","Created Date","Description","Technician","Status","Last Updated Time","Priority","CLIENTE PERSONALIZADO","GRUPO"}
 
 def install(db):
@@ -51,7 +51,7 @@ def parse(data,notice):
             if len(result)>=500 or None in row:
                 raise notice("CSV inválido o con más de 500 registros.")
             if row["Status"] not in STATUS:
-                raise notice("El archivo debe contener solo incidencias activas.")
+                raise notice("Estado no admitido. Importa incidencias activas, resueltas o cerradas.")
             source=clean(row["Request ID"])
             aliases=[x.strip() for x in clean(row.get("Duplicate IDs")).split(";") if x.strip()]
             ids=[source]+aliases
@@ -66,10 +66,17 @@ def parse(data,notice):
             created=timestamp(row["Created Date"],notice)
             updated=timestamp(row["Last Updated Time"],notice) if clean(row["Last Updated Time"]) else created
             if updated<created:updated=created
-            result.append(dict(row=row,ids=ids,source=source,title=title,body=body or "(Sin descripción en origen)",created=created,updated=updated))
+            finished=None
+            if STATUS[row["Status"]] in sla_catalog.TERMINAL:
+                fields=("Resolved Time","Completed Date","Resolution Time") if row["Status"]=="Resuelto" else ("Completed Date","Resolved Time","Resolution Time")
+                raw=next((clean(row.get(field)) for field in fields if clean(row.get(field))),"")
+                if raw:
+                    finished=timestamp(raw,notice)
+                    if finished<created:raise notice("La fecha de resolución es anterior a la creación.")
+            result.append(dict(row=row,ids=ids,source=source,title=title,body=body or "(Sin descripción en origen)",created=created,updated=updated,finished=finished))
     except (UnicodeError,csv.Error):
         raise notice("No se pudo leer el CSV UTF-8.")
-    if not result:raise notice("El archivo no contiene incidencias activas.")
+    if not result:raise notice("El archivo no contiene incidencias importables.")
     return result
 
 def plan(db,items,notice):
@@ -148,6 +155,24 @@ def apply(db,planned,uid,now,notice):
         detail="Importación histórica de Zoho · ID "+p["source"]+"\nEstado original: "+row["Status"]+"\nTécnico original: "+(p["technician"] or "Sin asignar")+"\nGrupo original: "+(p["group"] or "Sin clasificación")+"\nCliente original: "+(clean(row["CLIENTE PERSONALIZADO"]) or "Sin cliente")+"\nFecha original: "+row["Created Date"]
         if p["ids"][1:]:detail+="\nReferencias duplicadas: "+", ".join(p["ids"][1:])
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,actor,detail,p["created"])
+        if p["state"] in sla_catalog.TERMINAL:
+            # Preserve known completion timestamps for reporting, without inventing
+            # SLA start/deadline or attributing the resolution to the importer.
+            if p["finished"] is not None:
+                db.run("""INSERT INTO issue_sla(issue,area,kind,sla_completed_at,resolved_at,yellow_percent)
+                    VALUES(?,?,?,?,?,35)""",iid,p["area"],p["kind"],p["finished"],p["finished"])
+            resolver=clean(row.get("Resolution submitted by"))
+            if resolver and p["project"] is not None:
+                eligible=[person for person in routing_policy.candidates(db,project=p["project"])
+                          if normal(person["name"])==normal(resolver) and normal(person["area"])==normal(p["area"])]
+                if len(eligible)==1:
+                    db.run("INSERT INTO resolutions(issue,uid) VALUES(?,?)",iid,eligible[0]["id"])
+            if p["finished"] is not None:
+                note="Estado histórico: "+p["state"]+" (Zoho)"
+                if resolver:note+="\nResolución registrada por: "+resolver
+                resolution=clean(row.get("Resolution"))
+                if resolution:note+="\nRespuesta original: "+resolution
+                db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,actor,note,p["finished"])
         count+=1
     return count,planned
 

@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <h1>Importar historial de Zoho · Lista de Precios</h1>
-<section class="card"><p>Solo incidencias activas, sin correo saliente. Los ID importados y las coincidencias de asunto con tickets existentes se omiten. No se modifican incidencias existentes.</p>
+<section class="card"><p>Incidencias activas, resueltas y cerradas, conservando su estado y fechas originales, sin correo saliente ni avisos de nuevos tickets. Los ID importados y las coincidencias de asunto con tickets existentes se omiten. No se modifican incidencias existentes.</p>
 {% if imported is not none %}<p role="status"><strong>{{imported}} incidencias importadas.</strong> <a href="/incidencias">Ver incidencias</a></p>{% endif %}
 <form method="post" enctype="multipart/form-data">{{token()}}<label>Archivo CSV preparado<input type="file" name="files" accept=".csv,text/csv" required></label><button class="primary" name="action" value="preview">Vista previa sin guardar</button></form>
 </section>
