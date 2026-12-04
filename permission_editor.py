@@ -134,7 +134,7 @@ def change_role(db,form,data,actor,now,pg,env,notice):
     uid=data["selected"]["id"]
     row=iam.target(db,uid,pg,notice)
     role=form.get("new_role","")
-    if row["role"]==superuser.ROLE or role==superuser.ROLE:raise notice("Superusuario es una cuenta única protegida.",409)
+    if row["role"]==superuser.ROLE or role==superuser.ROLE:raise notice("Superusuario es un rol reservado a las cuentas protegidas.",409)
     if role not in iam_catalogs.active_roles(db):raise notice("Selecciona un rol activo.")
     if row["role"]!=data["role"]:raise notice("El rol cambió. Actualiza la pantalla.",409)
     iam.protect(db,row,actor,role,row["active"],notice)

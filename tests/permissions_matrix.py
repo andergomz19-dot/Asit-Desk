@@ -433,7 +433,52 @@ def main():
         assert "Módulo de prueba futuro".encode() in call("/roles?kind=all",cookie="root")
         call("/roles",cookie="root",data=matrix("role","Administrador",{"module_future_demo":"1"}),status=303)
         assert iam_catalogs.effective(db,1,"Administrador")["module_future_demo"]
-        print("Superusuario único, Administrador editable, preservación de acceso anterior y módulo nuevo denegado por defecto verificados.",flush=True)
+        # Explicit second owner promotion; preserve both protected accounts.
+        second_owner_password=db.one("SELECT password FROM users WHERE id=?",supervisor)["password"]
+        second_name=db.one("SELECT name FROM users WHERE id=?",supervisor)["name"]
+        # A missing or ambiguous name cannot promote anyone.
+        for requested,ambiguous in (("Cuenta inexistente",False),(second_name,True)):
+            db.run("SAVEPOINT secondary_lookup")
+            if ambiguous:db.run("UPDATE users SET name=? WHERE id=?",second_name,agent)
+            try:
+                with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":requested}):
+                    superuser.install(db,pg)
+            except RuntimeError:
+                db.run("ROLLBACK TO SAVEPOINT secondary_lookup")
+            else:
+                raise AssertionError("Invalid secondary account lookup succeeded")
+            finally:
+                db.run("RELEASE SAVEPOINT secondary_lookup")
+            assert superuser.protected_ids(db)=={role_test}
+        session("second_owner_old",supervisor)
+        with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":second_name}):
+            superuser.install(db,pg)
+            superuser.install(db,pg)
+        db.conn.commit()
+        assert superuser.protected_ids(db)=={role_test,supervisor}
+        assert superuser.owner_id(db)==role_test
+        assert superuser.is_root(db,supervisor)
+        assert all(iam_catalogs.effective(db,supervisor,"Superusuario").values())
+        assert db.one("SELECT password FROM users WHERE id=?",supervisor)["password"]==second_owner_password
+        assert not db.one("SELECT uid FROM sessions WHERE uid=?",supervisor)
+        assert not superuser.is_root(db,agent) and not superuser.is_root(db,1)
+        session("second_root",supervisor);db.conn.commit()
+        assert b"Superusuario" in call("/roles?kind=all",cookie="second_root")
+        call("/roles",cookie="second_root",data=matrix("role","Administrador",{"reports":"0"}),status=303)
+        call("/roles",cookie="second_root",data=change_form(role_test,"Agente"),status=409)
+        call("/roles",cookie="root",data=change_form(supervisor,"Agente"),status=409)
+        call("/roles",cookie="second_root",data=change_form(agent,"Superusuario"),status=409)
+        call("/api/admin/usuarios/"+str(role_test)+"/password",cookie="second_root",data={},api=True,status=409)
+        call("/api/admin/usuarios/"+str(supervisor)+"/password",cookie="root",data={},api=True,status=409)
+        try:
+            with patch.dict(os.environ,{"ASIT_SECOND_SUPERUSER_NAME":"Un usuario distinto"}):
+                superuser.install(db,pg)
+        except RuntimeError:
+            db.conn.rollback()
+        else:
+            raise AssertionError("Protected account transfer must fail")
+        assert superuser.protected_ids(db)=={role_test,supervisor}
+        print("Dos Superusuarios protegidos, Administrador editable y módulos nuevos denegados a otros roles verificados.",flush=True)
         db.conn.close()
 
 if __name__=="__main__":main()
