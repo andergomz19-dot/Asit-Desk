@@ -1408,3 +1408,53 @@ nav.module-menu.sdesk-rail .sdesk-profile-popover button.sdesk-profile-logout:ho
   font-size: 10.5px !important;
   margin: 0 0 2px !important;
 }
+
+/* 17. Botón de filtros en Panel de inicio y módulos compactos */
+button.workspace-filter-button {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--sd-border) !important;
+  background: var(--sd-surface) !important;
+  color: var(--sd-muted) !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  position: relative !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+  transition: background .12s, color .12s, border-color .12s !important;
+}
+
+button.workspace-filter-button:hover {
+  background: var(--sd-surface-2) !important;
+  color: var(--sd-text) !important;
+  border-color: var(--sd-border-strong) !important;
+}
+
+button.workspace-filter-button svg.sdesk-ico {
+  width: 16px !important;
+  height: 16px !important;
+  stroke: currentColor !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+button.workspace-filter-button [data-workspace-filter-count]:not([hidden]) {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--sd-accent);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
