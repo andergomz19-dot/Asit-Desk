@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import issue_lifecycle
+import zoho_import
 import routing_policy
 import access_policy
 import help_center
@@ -118,6 +119,7 @@ def initialize():
             db.one("SELECT pg_advisory_xact_lock(71833422)")
         install_folios(db)
         issue_lifecycle.install(db)
+        zoho_import.install(db)
         db.run("CREATE TABLE IF NOT EXISTS project_clients(project INTEGER PRIMARY KEY REFERENCES projects,client TEXT NOT NULL)")
         db.run("CREATE TABLE IF NOT EXISTS archived_projects(project INTEGER PRIMARY KEY REFERENCES projects)")
         db.run("CREATE TABLE IF NOT EXISTS intake_projects(channel TEXT PRIMARY KEY,project INTEGER REFERENCES projects)")
@@ -331,7 +333,8 @@ def portal(db, env, append_header):
             public_upload = path in ("/reportar","/seguimiento") and session is not None
             manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
-            if not manual and not profile_upload and not public_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
+            zoho_upload = path == "/incidencias/importar-zoho" and user and user["role"] == ROLES[0] and not user["first_login"]
+            if not manual and not profile_upload and not public_upload and not zoho_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
@@ -551,6 +554,20 @@ def portal(db, env, append_header):
         if tab in access_policy.HOME:
             access_policy.require(permissions,access_policy.HOME[tab],Notice)
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path=="/incidencias/importar-zoho":
+        if not admin:raise Notice("Solo administración puede importar incidencias.",403)
+        if method=="GET":return page("importar_zoho.html",**ctx,planned=None,imported=None)
+        if len(files)!=1 or not files[0][0].lower().endswith(".csv"):raise Notice("Adjunta un único archivo CSV.")
+        data=files[0][1]
+        fingerprint=hashlib.sha256(data).hexdigest()
+        planned=zoho_import.plan(db,zoho_import.parse(data,Notice),Notice)
+        if form.get("action")=="importar":
+            if form.get("confirm")!="IMPORTAR" or form.get("fingerprint")!=fingerprint:
+                raise Notice("Vuelve a cargar el mismo archivo de la vista previa y confirma IMPORTAR.")
+            count,planned=zoho_import.apply(db,planned,uid,now,Notice)
+            env["desk.action"]="Importación histórica de Zoho: "+str(count)
+            return page("importar_zoho.html",**ctx,planned=planned,imported=count,fingerprint=fingerprint)
+        return page("importar_zoho.html",**ctx,planned=planned,imported=None,fingerprint=fingerprint)
     if path=="/roles":
         return page("roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
     if path=="/ayuda":
@@ -1272,7 +1289,9 @@ def portal(db, env, append_header):
         requester_name=maildesk.requester_names(db,[item])[iid]
         reporter_contact=db.one("SELECT email FROM users WHERE id=?",item["reporter"])
         requester_email=(mail["address"] if mail else (reporter_contact["email"] or "" if reporter_contact else "")).strip()
-        return page("detalle.html", requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        zoho_source=zoho_import.source(db,iid)
+        if zoho_source:requester_email=zoho_source.get("Email id","")
+        return page("detalle.html", zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}

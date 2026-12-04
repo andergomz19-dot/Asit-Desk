@@ -55,7 +55,7 @@ def requester_names(db, issues):
     result={}
     synthetic=[]
     for issue in issues:
-        if issue["reporter_rfc"] in ("ASIT:CORREO","ASIT:PUBLICO"):
+        if issue["reporter_rfc"] in ("ASIT:CORREO","ASIT:PUBLICO","ASIT:ZOHO"):
             synthetic.append(issue["id"])
         else:
             result[issue["id"]]=display_requester_name(issue["reported"]) or "Nombre no disponible"
