@@ -338,6 +338,23 @@ def main():
         assert b"Referencia de origen" in call("/incidencias/"+str(zi))[0]
         assert b"Importar historial" in call("/incidencias/importar-zoho")[0]
         call("/incidencias/importar-zoho",cookie="requester",status=403)
+        historical=io.StringIO(newline="")
+        historical_fields=fields+["Resolved Time","Completed Date","Resolution","Resolution submitted by"]
+        writer=csv.DictWriter(historical,fieldnames=historical_fields);writer.writeheader()
+        for sid,status in (("950","Resuelto"),("951","Cerrado")):
+            writer.writerow(dict(zip(historical_fields,[sid,"","Historico prueba "+sid,"Solicitante Prueba","2026-11-19 10:00:00","Descripción histórica","-",status,"2026-11-20 10:00:00","-","CNBV","Monto 0","2026-11-20 09:00:00" if status=="Resuelto" else "-","2026-11-20 10:00:00","Respuesta original de prueba","Tecnico externo"])))
+        terminal_plan=zoho_import.plan(db,zoho_import.parse(historical.getvalue().encode(),desk.Notice),desk.Notice)
+        assert zoho_import.apply(db,terminal_plan,1,int(time.time()),desk.Notice)[0]==2
+        for sid,state in (("950","Resuelta"),("951","Cerrada")):
+            iid=db.one("SELECT issue FROM zoho_imports WHERE source_id=?",sid)["issue"]
+            assert db.one("SELECT state FROM issues WHERE id=?",iid)["state"]==state
+            clock=db.one("SELECT * FROM issue_sla WHERE issue=?",iid)
+            assert clock["resolved_at"]==next(p["finished"] for p in terminal_plan if p["source"]==sid)
+            assert clock["sla_due_at"] is None and clock["area_assigned_at"] is None
+            assert not db.one("SELECT issue FROM issue_new_notices WHERE issue=?",iid)
+            assert not db.one("SELECT issue FROM mail_out WHERE issue=?",iid)
+            assert not db.one("SELECT issue FROM resolutions WHERE issue=?",iid)
+        assert zoho_import.apply(db,terminal_plan,1,int(time.time()),desk.Notice)[0]==0
         db.conn.commit()
         # Incoming files must remain downloadable and not duplicate on repeated delivery.
         incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",
