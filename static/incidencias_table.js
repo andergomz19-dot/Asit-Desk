@@ -7,7 +7,7 @@
   const tbody = $('tbody'), rows = [...tbody.querySelectorAll('tr[data-id]')];
   const filters = [...root.querySelectorAll('[data-filter]')];
   const dialog = $('#chooser'), save = $('#save'), feedback = $('#feedback');
-  const labels = {area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad',kind:'Clasificación'};
+  const labels = {solicitante:'Solicitante',area:'Área',responsable:'Responsable',estatus:'Estatus',prioridad:'Prioridad',kind:'Clasificación'};
   const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
   const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   let sortKey = '', direction = 1, editor = null;
@@ -72,7 +72,7 @@
     for (const [name,members] of groups) {
       if (group) {
         const header = tbody.insertRow(); header.className='group-title';
-        const cell = header.insertCell(); cell.colSpan=7+Number(!!$('#select-visible-incidents')); cell.textContent=name+' ('+members.length+')';
+        const cell = header.insertCell(); cell.colSpan=root.querySelectorAll('thead th').length; cell.textContent=name+' ('+members.length+')';
       }
       tbody.append(...members);
     }

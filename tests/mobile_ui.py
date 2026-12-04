@@ -326,7 +326,8 @@ with sync_playwright() as playwright:
         expect(page.locator("#open-filters .asit-art-filter")).to_be_visible()
         assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
         row=page.locator("tr[data-id]")
-        expect(page.locator("#triage th")).to_have_count(8)
+        expect(page.locator("#triage th")).to_have_count(9)
+        expect(page.locator("#triage th [data-sort=solicitante]")).to_have_text("Solicitante ↕")
         expect(page.locator("#select-visible-incidents")).to_be_visible()
         expect(row.locator(".incident-row-check")).to_have_count(1)
         expect(row.locator("button[data-cell=estatus]")).to_have_count(1)

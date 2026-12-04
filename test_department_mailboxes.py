@@ -49,6 +49,11 @@ class Mailboxes(unittest.TestCase):
         self.assertEqual(len(outlook.active_mailboxes(self.db)),2)
         self.db.run("UPDATE iam_departments SET active=0 WHERE id=1")
         self.assertEqual(len(outlook.active_mailboxes(self.db)),1)
+    def test_requester_display_name_never_uses_email(self):
+        self.assertEqual(maildesk.display_requester_name("  María   Pérez  "), "María Pérez")
+        self.assertEqual(maildesk.display_requester_name("persona@example.test"), "")
+        self.assertEqual(maildesk.display_requester_name(None), "")
+
     def test_general_mailbox_cannot_be_reassigned(self):
         with self.assertRaises(ValueError):
             self.register(outlook.MAILBOX)
