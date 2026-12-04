@@ -98,3 +98,8 @@
 
 .issue-reassign[hidden]{display:none}
 .issue-reassign small{display:block;margin-top:.35rem}
+
+.issue-follow-form .follow-actions .issue-draft-action{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
+.issue-draft-action .issue-draft-icon{display:block;width:20px;height:20px;flex:none;color:var(--blue)}
+.issue-draft-action:disabled .issue-draft-icon{color:inherit}
+.issue-draft-action span{min-width:0;overflow-wrap:anywhere}
