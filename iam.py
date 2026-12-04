@@ -102,7 +102,22 @@ def account(row):
 def project_ids(db):
     return {r["id"] for r in db.rows("SELECT id FROM projects WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=projects.id)")}
 
+def can_manage_users(db,uid):
+    account=db.one("SELECT role,active,password FROM users WHERE id=?",uid)
+    return bool(account and account["active"] and account["password"]!="disabled" and iam_catalogs.effective(db,uid,account["role"]).get("admin_users",False))
+
+def delegated_role(db,role):
+    # Custom roles and privileged operations require review by Superusuario.
+    return role in ("Usuario","Agente","Supervisor") and not any(
+        value for key,value in iam_catalogs.role_flags(db,role).items() if key.startswith("admin_") or key=="audit")
+
+def delegated_target(db,actor,row):
+    if row["id"]==actor or not delegated_role(db,row["role"]) or row["role"]==superuser.ROLE:return False
+    # Even dormant grants could become effective after changing department or role.
+    return not any(value for key,value in operations.overrides(db,row["id"]).items() if key.startswith("admin_") or key=="audit")
+
 def public_state(db,uid,now):
+    root=superuser.is_root(db,uid)
     departments=[dict(r) for r in db.rows("SELECT id,name,color,active FROM iam_departments WHERE deleted=0 ORDER BY name")]
     projects=[dict(r) for r in db.rows("SELECT id,name FROM projects WHERE NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=projects.id) ORDER BY name")]
     allowed={p["id"] for p in projects}
@@ -126,9 +141,10 @@ def public_state(db,uid,now):
             mfa_policy=security.mfa_policy(db,r["id"]),mfa_enabled=security.mfa_required(db,r),
             mfa_enrolled=bool(db.one("SELECT uid FROM security_mfa WHERE uid=?",r["id"])),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
+        p["manageable"]=root or delegated_target(db,uid,r)
         people.append(p)
-    return dict(users=people,departments=departments,projects=projects,roles=iam_catalogs.active_roles(db),
-        permissions=operations.PERMISSIONS,actor=uid,kpis=dict(
+    return dict(users=people,departments=departments,projects=projects,roles={k:v for k,v in iam_catalogs.active_roles(db).items() if root or delegated_role(db,k)},
+        permissions=operations.PERMISSIONS,actor=uid,can_manage_permissions=root,kpis=dict(
         active=sum(p["status"]=="activo" for p in people),
         online=sum(p["active"] and p["presence"]=="online" for p in people),
         temporary=sum(p["status"]=="temporal" for p in people),
@@ -274,8 +290,11 @@ def confirm_mfa_change(db,env,data,actor,now,pg):
 
 def api(db,env,path,method,data,user,now,pg,notice):
     actor=user["id"]
-    if not superuser.is_root(db,actor):
-        raise notice("Solo administración puede gestionar usuarios.",403)
+    root=superuser.is_root(db,actor)
+    if not can_manage_users(db,actor):
+        raise notice("No tienes permiso para administrar usuarios y equipos.",403)
+    if not root and path in ("/api/admin/usuarios/layout-template","/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit"):
+        raise notice("Importación masiva reservada a Superusuario.",403)
     if method=="GET" and path=="/api/admin/usuarios/layout-template":
         import bulk_users
         return bulk_users.layout(db,env,notice)
@@ -284,7 +303,7 @@ def api(db,env,path,method,data,user,now,pg,notice):
     if pg:
         db.one("SELECT pg_advisory_xact_lock(71833423)")
         fresh=db.one("SELECT role,active FROM users WHERE id=?",actor)
-        if not fresh or not superuser.is_root(db,actor):
+        if not fresh or not can_manage_users(db,actor):
             raise notice("Acceso administrativo revocado.",403)
     if method=="POST" and path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit"):
         import bulk_users
@@ -292,6 +311,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
             return reply(bulk_users.preview(db,bulk_users.parse(data,notice),actor,notice))
         return bulk_users.commit(db,env,data,actor,now,notice)
     if path.startswith("/api/admin/catalogos"):
+        if not root and (path=="/api/admin/catalogos/roles" or (path.startswith("/api/admin/catalogos/departamentos") and method=="DELETE")):
+            raise notice("Operación reservada a Superusuario.",403)
         return iam_catalogs.api(db,env,path,method,data,actor,now,notice)
     if path=="/api/admin/departamentos" and method=="POST":
         name=string(data,"nombre",100,notice)
@@ -306,6 +327,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
     if path=="/api/admin/usuarios" and method=="POST":
         name,rfc,email,role,dep,projects,settings=profile(db,data,None,notice)
         policy=mfa_choice(data,"role",notice)
+        if not root and (not delegated_role(db,role) or policy!="role" or any(v!="inherit" for v in settings.values())):
+            raise notice("Solo Superusuario puede conceder permisos, roles privilegiados o cambiar políticas de seguridad.",403)
         hashed,first,raw=credentials(data,notice)
         status=data.get("estatus_cuenta","activo")
         if status not in ("activo","temporal","baja"):
@@ -330,6 +353,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
     if not match:
         raise notice("Ruta de administración no disponible.",404)
     uid=int(match[1]);action=match[2];row=target(db,uid,pg,notice)
+    if not root and not delegated_target(db,actor,row):
+        raise notice("Cuenta protegida: requiere Superusuario.",403)
     env["desk.action"]="Administración de usuario #"+str(uid)
     if row["role"]==superuser.ROLE and ((method=="PUT" and not action) or method=="DELETE" or action in ("status","clientes") or (action=="password" and uid!=actor)):
         raise notice("La cuenta Superusuario y su RFC están protegidos.",409)
@@ -342,6 +367,10 @@ def api(db,env,path,method,data,user,now,pg,notice):
         current_policy=security.mfa_policy(db,uid)
         policy=mfa_choice(data,current_policy,notice)
         policy_changed=policy!=current_policy
+        if not root:
+            if not delegated_role(db,role) or policy_changed or any(v!="inherit" for v in settings.values()):
+                raise notice("Solo Superusuario puede modificar permisos individuales o seguridad.",403)
+            settings={} # preserve existing grants and denials, never reset them
         if policy_changed:
             denied=confirm_mfa_change(db,env,data,actor,now,pg)
             if denied:return denied

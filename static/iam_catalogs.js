@@ -55,7 +55,7 @@ function matrix(){
  function updateCount(){count.textContent=changes.size+' cambios pendientes';submit.disabled=!project||!changes.size||busy;}
  function fill(){b.replaceChildren();const term=query.value.toLocaleLowerCase('es');for(const u of data.directory.users){
  if(![u.name,u.rfc,u.department,u.role].join(' ').toLocaleLowerCase('es').includes(term))continue;
- const original=u.projects.includes(Number(project)),global=u.global_access,box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active;box.setAttribute('aria-label','Acceso de '+u.name);
+ const original=u.projects.includes(Number(project)),global=u.global_access,box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active||u.manageable===false;box.setAttribute('aria-label','Acceso de '+u.name);
  box.onchange=()=>{if(box.checked===original)changes.delete(u.id);else changes.set(u.id,{uid:u.id,asignado:box.checked,anterior:original});updateCount();};
  const label=el('label');label.append(box,el('span',global?'Acceso global por rol':u.active?'Asignado':'Cuenta suspendida'));
  row(b,[u.name,u.department_name||u.department||(global?'Todas las áreas':'Sin departamento'),u.role,u.active?'Activa':'Suspendida',label]);

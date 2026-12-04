@@ -193,7 +193,7 @@ def roles(db,method,data,notice):
             ON CONFLICT(role,module,action) DO UPDATE SET allowed=excluded.allowed""",name,k,int(v))
     db.run("DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role=?)",name)
 
-def matrix(db,data,notice):
+def matrix(db,data,notice,actor=None):
     import iam
     project=data.get("proyecto");changes=data.get("cambios")
     if type(project) is not int or project not in iam.project_ids(db) or not isinstance(changes,list) or not 0<len(changes)<=200:
@@ -204,6 +204,7 @@ def matrix(db,data,notice):
             raise notice("Cambio de acceso inválido.")
         ids.add(c["uid"])
         u=iam.target(db,c["uid"],False,notice)
+        if actor is not None and not superuser.is_root(db,actor) and not iam.delegated_target(db,actor,u):raise notice("Cuenta protegida: requiere Superusuario.",403)
         if superuser.is_root(db,u["id"]) or not u["active"]:raise notice("No se modifican accesos globales o cuentas suspendidas.",409)
         exists=bool(db.one("SELECT uid FROM members WHERE project=? AND uid=?",project,u["id"]))
         if exists!=c["anterior"]:raise notice("La asignación cambió. Actualiza la matriz.",409)
@@ -218,7 +219,7 @@ def api(db,env,path,method,data,actor,now,notice):
     if path.startswith(root+"/departamentos"):departments(db,path,method,data,notice)
     elif path==root+"/prioridades":priority(db,method,data,notice)
     elif path==root+"/roles":roles(db,method,data,notice)
-    elif path==root+"/asignaciones" and method=="PUT":matrix(db,data,notice)
+    elif path==root+"/asignaciones" and method=="PUT":matrix(db,data,notice,actor)
     else:raise notice("Ruta de catálogo no disponible.",404)
     env["desk.action"]="Administración de catálogos IAM"
     return iam.reply(state(db,actor,now))
