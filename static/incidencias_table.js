@@ -120,8 +120,14 @@
   }
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
   const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
+  const areaKey=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
   function cellArt(cell,k,name) {
-    const icon=k==='estatus'?statusIcons[name]:k==='prioridad'?priorityIcons[name]:({area:'building-2',kind:'tags',responsable:'asignar'})[k];
+    if(k==='area'){
+      const color=data.area_colors?.[areaKey(name)];
+      if(typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color))cell.style.setProperty('--department-color',color);
+      else cell.style.removeProperty('--department-color');
+    }
+    const icon=k==='estatus'?statusIcons[name]:k==='prioridad'?priorityIcons[name]:({kind:'tags',responsable:'asignar'})[k];
     if(icon){cell.classList.add('asit-action-art');if(cell.dataset.asitAction!==icon)cell.dataset.asitAction=icon;}
     else{cell.classList.remove('asit-action-art');delete cell.dataset.asitAction;}
   }
@@ -147,8 +153,7 @@
   function options({row,key}) {
     if(key==='responsable') {
       if(!row.dataset.area) return [];
-      const normalArea = s => String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-      const people = Object.entries(data.directory.users).filter(([area])=>normalArea(area)===normalArea(row.dataset.area)).flatMap(([,users])=>users);
+      const people = Object.entries(data.directory.users).filter(([area])=>areaKey(area)===areaKey(row.dataset.area)).flatMap(([,users])=>users);
       return [{id:'ninguno',name:'Sin asignar'},...people.filter(u=>String(u.project)===row.dataset.project)];
     }
     if(key==='kind'){
