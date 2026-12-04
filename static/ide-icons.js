@@ -9,7 +9,7 @@ const status={'nueva':'status-nueva','en atencion':'status-en-atencion','en espe
 const priority={'baja':'priority-baja','media':'priority-media','alta':'priority-alta','critica':'priority-critica'};
 const selector='button,a,summary,label.chat-attachments,label:has(input[type=file]),[data-cell=estatus],[data-cell=prioridad],.pill';
 function decorate(e){
- if(e.closest('#triage,.triage-heading,#triage-preview')||!e.matches(selector)||e.matches('[data-emoji],[data-sort],.brand,.profile-link,.client-choice,.project-card-item,.folio,.calendar-event,.chat-person')||e.querySelector('.asit-art,img,canvas'))return;
+ if(e.closest('#triage,.triage-heading,#triage-preview')||!e.matches(selector)||e.matches('[data-emoji],[data-sort],[data-asit-custom-icon],.brand,.profile-link,.client-choice,.project-card-item,.folio,.calendar-event,.chat-person')||e.querySelector('.asit-art,img,canvas'))return;
  let text=norm(e.textContent),aria=norm(e.getAttribute('aria-label')||e.title),key='';
  if(e.dataset.cell==='estatus'||e.matches('.pill'))key=status[text]||'';
  else if(e.dataset.cell==='prioridad')key=priority[text]||'';
