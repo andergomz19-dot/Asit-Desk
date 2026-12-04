@@ -364,6 +364,44 @@ def main():
         assert db.one("SELECT id FROM security_events WHERE kind='permisos_usuario'")
         assert db.one("SELECT id FROM security_events WHERE kind='permisos_rol'")
         print("Permission matrix: "+str(len(access_policy.PERMISSIONS))+" functions; role/user inheritance, dependency rules, access control, stale edits, CSRF, admin protection and audit verified.",flush=True)
+        # Activation uses an existing exact account, never a new credential.
+        import superuser
+        original_password=db.one("SELECT password FROM users WHERE id=?",role_test)["password"]
+        with patch.dict(os.environ,{"ASIT_SUPERUSER_RFC":"TEST000199ABC"}):
+            superuser.install(db,pg)
+            superuser.install(db,pg)
+        db.conn.commit()
+        assert superuser.owner_id(db)==role_test and superuser.is_root(db,role_test)
+        assert db.one("SELECT password FROM users WHERE id=?",role_test)["password"]==original_password
+        assert db.one("SELECT role FROM users WHERE id=1")["role"]=="Administrador"
+        assert not superuser.is_root(db,1)
+        assert all(iam_catalogs.effective(db,role_test,"Superusuario").values())
+        assert all(iam_catalogs.effective(db,1,"Administrador").values())
+        assert not db.one("SELECT token FROM sessions WHERE uid=1")
+        session("root",role_test);session("admin",1);db.conn.commit()
+        call("/roles",cookie="admin",status=403)
+        call("/usuarios",cookie="admin",status=403)
+        call("/incidencias",cookie="admin")
+        assert b"Superusuario" in call("/roles?kind=all",cookie="root")
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"reports":"0"}),status=303)
+        assert not iam_catalogs.effective(db,1,"Administrador")["reports"]
+        assert iam_catalogs.effective(db,role_test,"Superusuario")["reports"]
+        call("/roles",cookie="root",data=matrix("user",1,{"reports":"1"}),status=303)
+        assert iam_catalogs.effective(db,1,"Administrador")["reports"]
+        call("/roles",cookie="root",data=change_form(role_test,"Agente"),status=409)
+        call("/roles",cookie="root",data=change_form(agent,"Superusuario"),status=409)
+        call("/roles",cookie="root",data=matrix("role","Superusuario",{"manage":"0"}),status=403)
+        # New module is visible in the matrix but never granted by default.
+        access_policy.register_module("module_future_demo","Módulo de prueba futuro",("/modulo-futuro",))
+        assert iam_catalogs.effective(db,role_test,"Superusuario")["module_future_demo"]
+        for account,role in ((1,"Administrador"),(agent,"Agente"),(supervisor,"Supervisor")):
+            assert not iam_catalogs.effective(db,account,role)["module_future_demo"]
+        session("admin",1);db.conn.commit()
+        call("/modulo-futuro",cookie="admin",status=403)
+        assert "Módulo de prueba futuro".encode() in call("/roles?kind=all",cookie="root")
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"module_future_demo":"1"}),status=303)
+        assert iam_catalogs.effective(db,1,"Administrador")["module_future_demo"]
+        print("Superusuario único, Administrador editable, preservación de acceso anterior y módulo nuevo denegado por defecto verificados.",flush=True)
         db.conn.close()
 
 if __name__=="__main__":main()

@@ -51,7 +51,7 @@ def effective(db,uid,role):
 
 def active_roles(db):
     import iam
-    return {r["name"]:iam.ROLES.get(r["name"],r["name"]) for r in db.rows("SELECT name FROM iam_roles WHERE active=1 ORDER BY name")}
+    return {r["name"]:iam.ROLES.get(r["name"],r["name"]) for r in db.rows("SELECT name FROM iam_roles WHERE active=1 AND name<>\'Superusuario\' ORDER BY name")}
 
 def priorities(db,active=True):
     return tuple(r["name"] for r in db.rows("SELECT name FROM iam_priority_config"+(" WHERE active=1" if active else "")+" ORDER BY weight"))

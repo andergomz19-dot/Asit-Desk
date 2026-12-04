@@ -24,7 +24,7 @@ def install(db):
 
 def available(permissions):
     return [dict(key=k,label=label,url=url,icon=icon) for k,label,url,icon,permission in CATALOG
-            if permission is None or permissions.get(permission,permission!="reports")]
+            if permission is None or permissions.get(permission,False)]
 
 def choices(db,uid,permissions):
     options=available(permissions)

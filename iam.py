@@ -122,7 +122,7 @@ def public_state(db,uid,now):
         p=dict(r)
         p.update(department_tone=COLORS.index(r["department_color"]) if r["department_color"] in COLORS else 0,
             status=account(r),presence=presence.get(r["id"],"offline") if r["active"] else "offline",
-            projects=assigned.get(r["id"],[]),overrides={} if superuser.is_root(db,r["id"]) else overrides.get(r["id"],{}),global_access=superuser.is_root(db,r["id"]),
+            projects=assigned.get(r["id"],[]),overrides={} if superuser.is_root(db,r["id"]) else overrides.get(r["id"],{}),global_access=iam_catalogs.effective(db,r["id"],r["role"]).get("admin_global",False),protected=superuser.is_root(db,r["id"]),
             mfa_policy=security.mfa_policy(db,r["id"]),mfa_enabled=security.mfa_required(db,r),
             mfa_enrolled=bool(db.one("SELECT uid FROM security_mfa WHERE uid=?",r["id"])),
             initials="".join(w[0].upper() for w in r["name"].split()[:2]) or "U")
