@@ -91,3 +91,6 @@
 .cc-suggestion-status{color:var(--muted);font-size:.8rem}
 @media(max-width:780px){.issue-detail-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:360px){.issue-detail-summary{grid-template-columns:minmax(0,1fr)}}
+
+.issue-reassign[hidden]{display:none}
+.issue-reassign small{display:block;margin-top:.35rem}

@@ -109,7 +109,7 @@ def serve(route):
     elif path=="/incidencias/9":
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
         catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-type-"+v.lower(),name=v) for v in ("Interna","Cliente","Derechohabiente","Proveedor")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
-        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,cc_available=True,has_notification_email=True,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
+        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,reassignment_areas=["Redes Farmacia","Redes Personas Morales"],cc_available=True,has_notification_email=True,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
     elif path=="/incidencias/9/cc-sugerencias":
         assert route.request.method == "GET"
@@ -401,6 +401,19 @@ with sync_playwright() as playwright:
         cc.press("Enter")
         expect(cc).to_have_value("cc.prueba@example.test")
         expect(page.locator("#issue-cc-email-options")).to_be_hidden()
+        state=page.locator("#issue-follow-form select[name=state]")
+        area=page.locator('select[name=reassignment_area]')
+        expect(area).to_be_hidden()
+        state.select_option(label="Reasignar")
+        expect(area).to_be_visible()
+        expect(area).to_have_attribute("required","")
+        assert set(area.locator("option").all_text_contents())=={"Selecciona un área","Redes Farmacia","Redes Personas Morales"}
+        expect(page.get_by_role("button",name="Confirmar reasignación")).to_be_visible()
+        area.select_option("Redes Farmacia")
+        state.select_option("En atención")
+        expect(area).to_be_hidden()
+        expect(area).to_be_disabled()
+        expect(page.get_by_role("button",name="Enviar",exact=True)).to_be_visible()
         # Check genuine viewport containment, before and after resolution.
         def assert_detail_fits():
             metrics=page.evaluate("""() => ({

@@ -148,6 +148,38 @@ def main():
         call(transfer_url,status=404)
         call(transfer_url,cookie="other")
         call(transfer_url,cookie="supervisor")
+        # The detail action requires an active, different destination and the existing permissions.
+        from_detail=desk.issue_lifecycle.create(db,pid,"Reasignación desde detalle","Prueba","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,from_detail,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",from_detail,"official-sla-16",area)
+        db.run("UPDATE users SET email=? WHERE id=?","reasignar@example.test",agent)
+        db.conn.commit()
+        detail_url="/incidencias/"+str(from_detail)
+        supervisor_html=call(detail_url,cookie="supervisor")
+        assert b'<option value="reasignar">Reasignar</option>' in supervisor_html
+        assert b'<option value="Redes Farmacia">Redes Farmacia</option>' in supervisor_html
+        assert ('<option value="'+area+'">').encode() not in supervisor_html
+        assert b'value="reasignar"' not in call(detail_url)
+        submit=dict(action="send",version=now,state="reasignar",reassignment_area="Redes Farmacia",body="")
+        call(detail_url,data=submit,status=403)
+        call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area=""),status=400)
+        call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area=area),status=400)
+        call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area="Área inexistente"),status=400)
+        call(detail_url,cookie="supervisor",data=submit,csrf="incorrecto",status=403)
+        call(detail_url,cookie="supervisor",data=submit,status=303)
+        assert db.one("SELECT state,assignee FROM issues WHERE id=?",from_detail)["state"]=="Escalada"
+        assert db.one("SELECT assignee FROM issues WHERE id=?",from_detail)["assignee"] is None
+        assert db.one("SELECT area,kind FROM issue_class WHERE issue=?",from_detail)["area"]=="Redes Farmacia"
+        assert db.one("SELECT kind FROM issue_class WHERE issue=?",from_detail)["kind"]==""
+        assert db.one("SELECT area_assigned_at FROM issue_sla WHERE issue=?",from_detail)["area_assigned_at"]>=now
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",from_detail)["n"]==1
+        html=call(detail_url+"?resultado=reasignada",cookie="supervisor")
+        assert "Incidencia reasignada correctamente al área Redes Farmacia".encode() in html
+        assert ("Reasignación: "+area+" → Redes Farmacia").encode() in html
+        call(detail_url,status=404)
+        call(detail_url,cookie="other")
+        call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area=area),status=409)
+        assert db.one("SELECT area FROM issue_class WHERE issue=?",from_detail)["area"]=="Redes Farmacia"
         # Inline state changes are admin-only, including direct API requests.
         inline=desk.issue_lifecycle.create(db,pid,"Prueba estado desde bandeja","Datos de prueba","Media","En atención",agent,agent,now)
         desk.assign_folio(db,inline,"pemex")
