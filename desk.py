@@ -1415,7 +1415,8 @@ def portal(db, env, append_header):
         filter_where=" WHERE "+" AND ".join(clauses)
         count_from="""FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
                       JOIN projects p ON p.id=i.project LEFT JOIN users u ON u.id=i.assignee JOIN users r ON r.id=i.reporter"""
-        total_filtered=(db.one("SELECT COUNT(*) AS n "+count_from+filter_where,*where_args) or {}).get("n",0)
+        count_row=db.one("SELECT COUNT(*) AS n "+count_from+filter_where,*where_args)
+        total_filtered=count_row["n"] if count_row else 0
         total_pages=max(1,(total_filtered+per_page-1)//per_page)
         page_num=min(page_num,total_pages)
         offset=(page_num-1)*per_page
