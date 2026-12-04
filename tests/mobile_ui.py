@@ -109,8 +109,11 @@ def serve(route):
     elif path=="/incidencias/9":
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
         catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-type-"+v.lower(),name=v) for v in ("Interna","Cliente","Derechohabiente","Proveedor")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
-        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
+        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,cc_available=True,has_notification_email=True,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
+    elif path=="/incidencias/9/cc-sugerencias":
+        assert route.request.method == "GET"
+        route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
     elif path=="/incidencias/9/quick-update":
         payload=route.request.post_data_json
         if payload["campo"]=="estatus":
@@ -382,8 +385,22 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/9")
         expect(page.locator(".issue-detail-layout")).to_be_visible()
-        expect(page.locator(".issue-request-body dl")).to_contain_text("María Pérez")
-        expect(page.locator(".issue-request-body dl")).to_contain_text("maria@example.test")
+        expect(page.locator(".issue-detail-summary")).to_contain_text("María Pérez")
+        expect(page.locator(".issue-detail-summary")).to_contain_text("maria@example.test")
+        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Responder"),(".issue-history h2","Historial de la incidencia")):
+            heading=page.locator(selector).first
+            heading.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+            expect(heading).to_have_text(label)
+            expect(heading).to_be_visible()
+        cc=page.locator("#issue-cc-email")
+        expect(cc).to_have_attribute("type","email")
+        expect(cc).to_have_attribute("data-cc-url","/incidencias/9/cc-sugerencias")
+        cc.fill("cc")
+        expect(page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
+        cc.press("ArrowDown")
+        cc.press("Enter")
+        expect(cc).to_have_value("cc.prueba@example.test")
+        expect(page.locator("#issue-cc-email-options")).to_be_hidden()
         # Check genuine viewport containment, before and after resolution.
         def assert_detail_fits():
             metrics=page.evaluate("""() => ({
@@ -429,6 +446,7 @@ with sync_playwright() as playwright:
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
         assert page.locator("#issue-follow-form input[type=file]").evaluate("e=>e.files[0].name")=="evidencia.txt"
         assert page.evaluate("window.resolutionSent.body")=="Respuesta de prueba"
+        assert page.evaluate("window.resolutionSent.cc_email")=="cc.prueba@example.test"
         assert page.evaluate("window.resolutionSent.closure_solution")=="solution-type-cliente"
         assert page.evaluate("window.resolutionSent.state")=="Resuelta"
         expect(page.locator("#issue-follow-form button[value=send]")).to_be_enabled()

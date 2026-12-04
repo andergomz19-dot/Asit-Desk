@@ -84,3 +84,107 @@
     }
   });
 })();
+
+(() => {
+  'use strict';
+  const input = document.querySelector('input[data-cc-url]');
+  if (!input) return;
+  const list = document.createElement('ul');
+  list.id = input.id + '-options';
+  list.className = 'cc-suggestion-list';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Correos sugeridos');
+  list.hidden = true;
+  const status = document.createElement('small');
+  status.className = 'cc-suggestion-status';
+  status.setAttribute('role', 'status');
+  input.after(list, status);
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', list.id);
+  input.setAttribute('aria-expanded', 'false');
+  let timer, pending, options = [], active = -1;
+  const cancel = () => {
+    window.clearTimeout(timer);
+    if (pending) pending.abort();
+    pending = null;
+  };
+  function close() {
+    cancel();
+    options = [];
+    active = -1;
+    list.replaceChildren();
+    list.hidden = true;
+    status.textContent = '';
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+  function select(index) {
+    input.value = options[index].email;
+    close();
+  }
+  function display(suggestions) {
+    options = suggestions;
+    suggestions.forEach(({ name, email }, index) => {
+      const option = document.createElement('li');
+      option.className = 'cc-suggestion-option';
+      option.id = list.id + '-' + index;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = name ? name + ' · ' + email : email;
+      option.addEventListener('mousedown', event => event.preventDefault());
+      option.addEventListener('click', () => select(index));
+      list.append(option);
+    });
+    list.hidden = !options.length;
+    input.setAttribute('aria-expanded', String(options.length > 0));
+    status.textContent = options.length
+      ? options.length + (options.length === 1 ? ' correo sugerido.' : ' correos sugeridos.')
+      : 'Sin coincidencias. Puedes escribir el correo completo.';
+  }
+  function search() {
+    close();
+    const query = input.value.trim();
+    if (query.length < 2 || query.length > 100) return;
+    timer = window.setTimeout(async () => {
+      const request = new AbortController();
+      pending = request;
+      try {
+        const url = new URL(input.dataset.ccUrl, window.location.origin);
+        url.searchParams.set('q', query);
+        const response = await fetch(url, {
+          signal: request.signal, cache: 'no-store', headers: { Accept: 'application/json' }
+        });
+        if (!response.ok) throw new Error('No se pudo consultar el directorio.');
+        const data = await response.json();
+        if (pending === request && document.activeElement === input) {
+          display(data.suggestions.filter(row => row && typeof row.email === 'string'));
+        }
+      } catch (error) {
+        if (pending === request && document.activeElement === input) {
+          status.textContent = 'No se pudieron cargar sugerencias. Puedes escribir el correo completo.';
+        }
+      } finally {
+        if (pending === request) pending = null;
+      }
+    }, 240);
+  }
+  input.addEventListener('input', search);
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && (!list.hidden || pending)) {
+      event.preventDefault();
+      close();
+    } else if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      active = active < 0 ? (event.key === 'ArrowDown' ? 0 : options.length - 1)
+        : (active + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      Array.from(list.children).forEach((item, index) => item.setAttribute('aria-selected', String(index === active)));
+      input.setAttribute('aria-activedescendant', list.children[active].id);
+      list.children[active].scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      select(active);
+    }
+  });
+})();

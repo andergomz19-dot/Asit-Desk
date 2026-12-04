@@ -430,6 +430,50 @@ def main():
         # A ticket without a registered email must still be operable.
         no_address=int(h["Location"].split("/")[-1])
         assert desk.maildesk.queue_status(db,no_address,"Nueva","En atención") is None
+        # A CC shares only the new response, without granting access to the ticket.
+        import json
+        from unittest.mock import patch
+        for fixture in (tech,other,inactive,wrong):
+            db.run("UPDATE users SET email=? WHERE id=?",f"cc-test-{fixture}@example.test",fixture)
+        db.conn.commit()
+        detail="/incidencias/"+str(rid)
+        lookup=detail+"/cc-sugerencias?q="
+        raw,headers=call(lookup+"cc-test")
+        assert json.loads(raw)=={"suggestions":[{"name":"Técnico válido","email":f"cc-test-{tech}@example.test"}]}
+        assert "no-store" in headers["Cache-Control"]
+        assert json.loads(call(lookup+"c")[0])=={"suggestions":[]}
+        assert json.loads(call(lookup+"%25%25")[0])=={"suggestions":[]}
+        call(lookup+"cc-test",cookie="requester",status=403)
+        version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        reply=dict(version=version,state="Resuelta",body="Respuesta CC sin historial",action="send")
+        for invalid in ("PruEBa@example.test","dos@example.test,otro@example.test","incidencias.bi@amhi.mx","x@no_domain"):
+            call(detail,data=dict(reply,cc_email=invalid),status=400)
+        for mode in (dict(action="draft"),dict(action="assign"),dict(mode="internal"),dict(body=""),dict(body="https://portal.asitdesk.com.mx/consultar#privado")):
+            call(detail,data=reply|mode|{"cc_email":"copia@example.test"},status=400)
+        assert not db.one("SELECT address FROM mail_out_copies")
+        call(detail,data=dict(reply,cc_email="copia@example.test"),status=303)
+        record=db.one("""SELECT o.id,o.body,c.address FROM mail_out_copies c JOIN mail_out o ON o.id=c.outgoing
+             WHERE o.issue=?""",rid)
+        assert record["address"]=="copia@example.test" and reply["body"] in record["body"]
+        assert "Solicitud de prueba" not in record["body"] and "https:" not in record["body"]
+        assert not db.one("SELECT 1 FROM users WHERE email=?","copia@example.test")
+        # Deliver a normal same-thread Outlook reply and a separate current-response-only copy.
+        db.run("INSERT INTO outlook_auth VALUES(?,?)",desk.maildesk.MAILBOX,"fake-refresh")
+        db.conn.commit()
+        calls=[]
+        def graph(url,token,payload=None):
+            if payload is None:
+                return {"value":[],"@odata.deltaLink":url}
+            calls.append((url,payload["message"]))
+            return {}
+        with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}), patch.object(desk.maildesk,"graph",side_effect=graph):
+            desk.maildesk.sync(db)
+        copy=[(url,m) for url,m in calls if m["toRecipients"]==[{"emailAddress":{"address":"copia@example.test"}}]]
+        assert len(copy)==1 and copy[0][0].endswith("/sendMail")
+        assert copy[0][1]["body"]["content"]==record["body"] and "ccRecipients" not in copy[0][1]
+        main=[(url,m) for url,m in calls if m["toRecipients"]==[{"emailAddress":{"address":"prueba@example.test"}}] and reply["body"] in m["body"]["content"]]
+        assert len(main)==1 and main[0][0].endswith("/reply") and "copia@example.test" not in str(main[0][1])
+        assert not db.one("SELECT address FROM mail_out_copies")
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")

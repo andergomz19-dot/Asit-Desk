@@ -1081,6 +1081,21 @@ def portal(db, env, append_header):
         if required:access_policy.require(permissions,required,Notice)
         env["desk.action"]="Canalización rápida"
         return triage.update(db,item,form,triage.directory(db,uid,admin,now),STATES,active_priorities,uid,now,Notice)
+    cc_lookup = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/cc-sugerencias",path)
+    if cc_lookup and method=="GET":
+        iid=int(cc_lookup[1])
+        item=db.one(issue_query+" WHERE i.id=?",iid)
+        if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
+            raise Notice("Incidencia no disponible.",404)
+        access_policy.require(permissions,"manage",Notice)
+        access_policy.require(permissions,"respond",Notice)
+        if item["area"] and not routing_policy.can_manage_area(db,uid,admin,item["area"]):
+            raise Notice("No tienes permiso para responder en esta área.",403)
+        recipient=maildesk.status_recipient(db,iid)
+        query=parse_qs(env.get("QUERY_STRING","")).get("q",[""])[-1]
+        suggestions=maildesk.copy_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else []
+        return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions},ensure_ascii=False).encode()
+
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
         iid = int(match[1])
@@ -1103,6 +1118,9 @@ def portal(db, env, append_header):
             kinds[classification["kind"]]=next((r["name"] for r in entries if r["code"]==classification["kind"]),classification["kind"])
         selected_type = next((c for c in entries if c["code"] == classification["kind"]), None)
         draft=workflow.draft_data(db,iid,uid)
+        raw_cc=form.get("cc_email","").strip() if method=="POST" else ""
+        if raw_cc and form.get("action") not in (None,"send"):
+            raise Notice("La copia CC solo se puede usar al enviar una respuesta al solicitante.")
         if method=="POST" and form.get("action")=="assign":
             access_policy.require(permissions,"assign",Notice)
             routing_policy.require_initial_classification(permissions,classification["area"],classification["kind"],Notice)
@@ -1141,6 +1159,20 @@ def portal(db, env, append_header):
             mode="client" if closing else form.get("mode","client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
+            cc_email=""
+            if raw_cc:
+                access_policy.require(permissions,"manage",Notice)
+                access_policy.require(permissions,"respond",Notice)
+                if form.get("mode","client")!="client" or mode!="client" or not (body or files):
+                    raise Notice("La copia CC requiere una respuesta al solicitante.")
+                recipient=maildesk.status_recipient(db,iid)
+                if not recipient:
+                    raise Notice("Esta incidencia no tiene un correo válido para enviar una copia.")
+                cc_email=maildesk.copy_address(db,raw_cc,recipient)
+                if not cc_email:
+                    raise Notice("Captura un solo correo CC válido y distinto del solicitante y de los buzones de soporte.")
+                if re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I):
+                    raise Notice("Quita el enlace privado de seguimiento antes de enviar una copia CC.")
             state_change=manage and form.get("state",item["state"])!=item["state"]
             if mode=="client" and manage and not body and not files and (closing or not state_change) and not any(k in form for k in ("priority","assignee","area","kind")):
                 raise Notice("Escribe una respuesta para el cliente.")
@@ -1228,7 +1260,7 @@ def portal(db, env, append_header):
             if manage:
                 public_changes=[x for x in changes if not x.startswith("Estado:") and (mode=="client" or not x.startswith("Archivos adjuntos:"))]
                 maildesk.queue_update(db,iid,item["state"],state,public_changes,
-                    body if mode=="client" else "",file_ids if mode=="client" else ())
+                    body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email)
             elif body or files:
                 maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
@@ -1295,7 +1327,9 @@ def portal(db, env, append_header):
         requester_email=(mail["address"] if mail else (reporter_contact["email"] or "" if reporter_contact else "")).strip()
         zoho_source=zoho_import.source(db,iid)
         if zoho_source:requester_email=zoho_source.get("Email id","")
-        return page("detalle.html", zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
+                          and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
+        return page("detalle.html", cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path in ("/","/incidencias","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
