@@ -1111,6 +1111,14 @@ def portal(db, env, append_header):
         entries = classification_catalog.records(db)
         detail_directory=triage.directory(db,uid,admin,now)
         allowed_areas=detail_directory["areas"]
+        reassignment_areas=[]
+        if (manage and global_operations and not agent and permissions["state"] and permissions["classify"]
+                and item["state"] not in ("Resuelta","Cerrada")
+                and (routing_policy.initial_classifier(permissions) or routing_policy.is_classified(classification["area"],classification["kind"]))):
+            source=sla_catalog.normalized_area(classification["area"] or "")
+            can_reclassify=routing_policy.initial_classifier(permissions)
+            reassignment_areas=[a for a in allowed_areas if sla_catalog.normalized_area(a)!=source
+                and (can_reclassify or any(r["code"]==classification["kind"] for r in sla_catalog.available(db,item["project"],a)))]
         if method=="POST" and manage and classification["area"] and not routing_policy.can_manage_area(db,uid,admin,classification["area"]):
             raise Notice("Solo el departamento responsable puede modificar esta incidencia.",403)
         kinds = {r["code"]:r["name"] for r in sla_catalog.all_records(db) if not r["archived"] and r["project"] in (None,item["project"]) and any(sla_catalog.normalized_area(a)==sla_catalog.normalized_area(b) for a in r["areas"] for b in allowed_areas)}
@@ -1137,11 +1145,22 @@ def portal(db, env, append_header):
                 ["Responsable: "+names.get(assignee,"Sin asignar")] if assignee!=item["assignee"] else [])
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
+            reassigning=form.get("state")=="reasignar"
             if form.get("action")=="draft":
                 access_policy.require(permissions,"draft",Notice)
                 if files:access_policy.require(permissions,"attach",Notice)
-                workflow.save_draft(db,iid,uid,form,files,Notice)
+                draft_form=dict(form,state=item["state"]) if reassigning else form
+                workflow.save_draft(db,iid,uid,draft_form,files,Notice)
                 return redirect(path+"?guardado=1")
+            if reassigning:
+                if not reassignment_areas:
+                    raise Notice("No tienes permiso para reasignar esta incidencia o no hay áreas de destino disponibles.",403)
+                destination_area=form.get("reassignment_area","")
+                if destination_area not in reassignment_areas:
+                    raise Notice("Selecciona un área de destino activa y diferente de la actual.")
+                # Reassign only the area: assignees and case categories are revalidated for it below.
+                form={k:v for k,v in form.items() if k not in ("assignee","kind")}
+                form.update(state="Escalada",area=destination_area)
             if form.get("use_files")=="yes":
                 access_policy.require(permissions,"draft",Notice)
                 access_policy.require(permissions,"attach",Notice)
@@ -1219,9 +1238,12 @@ def portal(db, env, append_header):
                     if state!="Escalada":
                         changes.append("Estado: "+state+" → Escalada")
                     state="Escalada"
-                    changes.append("Escalamiento: "+classification["area"]+" → "+area)
+                    if not reassigning:
+                        changes.append("Escalamiento: "+classification["area"]+" → "+area)
                     if assignee is None and item["assignee"] is not None:
                         changes.append("Responsable anterior retirado al cambiar de área.")
+                if reassigning:
+                    changes.append("Reasignación: "+(classification["area"] or "Sin área")+" → "+area)
                 if (kind,area)!=(classification["kind"],classification["area"]):
                     routing_policy.require_initial_classification(permissions,area,kind,Notice)
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
@@ -1269,8 +1291,11 @@ def portal(db, env, append_header):
             workflow.link_event_files(db,event,file_ids)
             workflow.clear_draft(db,iid,uid)
             destination="/incidencias?resultado="+("resuelta" if state=="Resuelta" else "cerrada")+"&folio="+str(iid) if closing else path
+            if reassigning:
+                destination=path+"?resultado=reasignada"
             if env.get("HTTP_ACCEPT")=="application/json":
-                return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else "Seguimiento guardado correctamente.")).encode()
+                message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else ("Incidencia reasignada correctamente." if reassigning else "Seguimiento guardado correctamente.")
+                return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=message)).encode()
             return redirect(destination)
         history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
@@ -1302,6 +1327,7 @@ def portal(db, env, append_header):
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
+        ctx.update(reassignment_areas=reassignment_areas, reassigned=item["state"]=="Escalada" and params.get("resultado")==["reasignada"])
         ctx["detail_states"]=access_policy.state_options(permissions,item["state"],STATES)
         if agent and item["state"]!="Escalada":
             ctx["detail_states"]=[s for s in ctx["detail_states"] if s!="Escalada"]

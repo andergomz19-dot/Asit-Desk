@@ -44,7 +44,20 @@
     send.disabled=saving||(show&&blocked);
     if(!show){body.removeAttribute('aria-invalid');followError.textContent='';}
   }
-  state.addEventListener('change',showClassification);
+  const reassignment = follow.querySelector('#issue-reassign');
+  const area = follow.elements.namedItem('reassignment_area');
+  const isReassigning = () => state.value==='reasignar';
+  const idleLabel = send.textContent;
+  function showReassignment(){
+    if(!reassignment||!area)return;
+    const active=isReassigning();
+    reassignment.hidden=!active;
+    area.disabled=!active;
+    area.required=active;
+    send.textContent=active?'Confirmar reasignación':idleLabel;
+  }
+  state.addEventListener('change',()=>{showClassification();showReassignment();});
+  showReassignment();
   body.addEventListener('input',()=>{if(body.value.trim()){body.removeAttribute('aria-invalid');followError.textContent='';}});
   showClassification();
   follow.addEventListener('submit',async e=>{
@@ -70,7 +83,7 @@
       }
       const result=await response.json();
       if(!response.ok||!result.ok)throw new Error(result.error||'No se pudo guardar la incidencia.');
-      if(typeof result.location!=='string'||!/^\/incidencias(?:\/\d+|\?resultado=(?:resuelta|cerrada)&folio=\d+)$/.test(result.location)){
+      if(typeof result.location!=='string'||!/^\/incidencias(?:\/\d+(?:\?resultado=reasignada)?|\?resultado=(?:resuelta|cerrada)&folio=\d+)$/.test(result.location)){
         throw new Error('La respuesta del servidor no pudo verificarse. Consulta la bandeja antes de reenviar.');
       }
       location.assign(result.location);
@@ -78,7 +91,8 @@
     }catch(err){
       followError.textContent=err instanceof TypeError?'Error de conexión. Verifica el estado de la solicitud antes de volver a enviar.':err.message;
       controls.forEach(el=>el.disabled=false);
-      saving=false;send.textContent='Enviar';follow.removeAttribute('aria-busy');
+      saving=false;send.textContent=idleLabel;follow.removeAttribute('aria-busy');
+      showReassignment();
       showClassification();
       followError.focus();
     }
