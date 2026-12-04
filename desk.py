@@ -1019,7 +1019,7 @@ def portal(db, env, append_header):
                 return 200,[("Content-Type",mime),("Content-Disposition","inline; filename*=UTF-8\x27\x27"+filename)],content
         return 200, [("Content-Type", "application/octet-stream"),
                      ("Content-Disposition", "attachment; filename*=UTF-8''" + filename)], bytes(file["content"])
-    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
+    issue_query = """SELECT i.*,COALESCE(ic.client,pc.client) AS client_key,f.folio,(SELECT MIN(h.folio) FROM issue_folio_history h WHERE h.issue=i.id) AS historic_folio,p.name AS project_name,u.name AS assigned,r.name AS reported,r.rfc AS reporter_rfc,COALESCE(c.kind,'') AS kind,COALESCE(c.area,'') AS area
                     FROM issues i LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id JOIN projects p ON p.id=i.project LEFT JOIN project_clients pc ON pc.project=p.id LEFT JOIN users u ON u.id=i.assignee
                     JOIN users r ON r.id=i.reporter"""
     if path=="/incidencias/gestion-masiva":
@@ -1275,7 +1275,8 @@ def portal(db, env, append_header):
         query = {k:v[-1] for k,v in query_values.items()}
         issues = db.rows(issue_query+issue_scope+" ORDER BY i.updated DESC,i.id DESC", *visibility_args)
         schedule_kinds = classification_catalog.options(classification_catalog.records(db), allowed, (i["kind"] for i in issues))
-        filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")).casefold()]
+        requester_names=maildesk.requester_names(db,issues) if path=="/incidencias" else {}
+        filtered = [i for i in issues if (not query_values.get("clasificacion") or i["kind"] in query_values["clasificacion"]) and (not query_values.get("usuario") or str(i["assignee"] or "ninguno") in query_values["usuario"]) and (not query_values.get("estado") or i["state"] in query_values["estado"]) and (not query_values.get("proyecto") or str(i["project"]) in query_values["proyecto"]) and query.get("q","").casefold() in (i["title"]+" "+(i["folio"] or "")+" "+str(i["id"])+" "+(i["historic_folio"] or "")+" "+requester_names.get(i["id"],"")).casefold()]
         if path=="/incidencias":
             ctx["issue_success"]=""
             result=query.get("resultado","")
@@ -1299,7 +1300,7 @@ def portal(db, env, append_header):
             else:
                 ctx.update(closure_data={},closure_records={})
             return page("incidencias.html",**ctx,issues=issues,visible_ids={i["id"] for i in filtered},query=query,manage=permissions["manage"],
-                        directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,
+                        directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,requester_names=requester_names,
                         created=triage.creation_times(db,issue_scope,visibility_args),presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now))
         teams={}
         for member in db.rows("SELECT m.project,u.id,u.name FROM members m JOIN users u ON u.id=m.uid JOIN projects p ON p.id=m.project"+scope+" ORDER BY u.name",*args):

@@ -32,11 +32,43 @@ def install(db, ident):
     for table in [
         "mail_threads(issue INTEGER PRIMARY KEY REFERENCES issues, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE)",
         "mail_seen(message TEXT PRIMARY KEY)",
+        "mail_requester_names(issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, name TEXT NOT NULL)",
         "mail_attachment_scans(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id))",
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
+
+def display_requester_name(value):
+    """A display name, never an address or a fabricated name."""
+    if not isinstance(value, str):
+        return ""
+    value=" ".join(value.split())[:200]
+    return value if value and "@" not in value else ""
+
+
+def requester_names(db, issues):
+    """Resolve names only for tickets already authorized by the caller."""
+    result={}
+    synthetic=[]
+    for issue in issues:
+        if issue["reporter_rfc"] in ("ASIT:CORREO","ASIT:PUBLICO"):
+            synthetic.append(issue["id"])
+        else:
+            result[issue["id"]]=display_requester_name(issue["reported"]) or "Nombre no disponible"
+    for start in range(0,len(synthetic),400):
+        ids=synthetic[start:start+400]
+        for row in db.rows("""SELECT i.id,r.rfc, n.name AS sender_name, p.requester AS public_name,
+            (SELECT MIN(u.name) FROM users u WHERE LOWER(TRIM(u.email))=LOWER(TRIM(t.address))
+                AND u.rfc NOT IN ('ASIT:CORREO','ASIT:PUBLICO') HAVING COUNT(DISTINCT u.name)=1) AS known_name
+            FROM issues i JOIN users r ON r.id=i.reporter
+            LEFT JOIN mail_requester_names n ON n.issue=i.id
+            LEFT JOIN mail_threads t ON t.issue=i.id
+            LEFT JOIN public_reports p ON p.issue=i.id WHERE i.id IN ("""+",".join("?" for _ in ids)+")",*ids):
+            candidates=(row["public_name"],) if row["rfc"]=="ASIT:PUBLICO" else (row["sender_name"],row["known_name"])
+            result[row["id"]]=next((name for value in candidates if (name:=display_requester_name(value))),"Nombre no disponible")
+    return result
+
 
 def status_recipient(db,iid):
     # The original email sender takes precedence over any account profile.
@@ -278,6 +310,9 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,("Canalización automática v"+diagnostic.get("version", "5.0")+": "+area+" | " if area else "")+"Clasificación automática pendiente de revisión: "+diagnostic.get("reason","sin evidencia suficiente"),now)
                 db.run("INSERT INTO internal_events VALUES(?)",e["id"])
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
+        sender_name=display_requester_name(message.get("from", {}).get("emailAddress", {}).get("name"))
+        if sender_name:
+            db.run("INSERT INTO mail_requester_names(issue,name) VALUES(?,?)",iid,sender_name)
         db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,conversation,message["id"])
         folio = assign_folio(db,iid,client)
         if client:
