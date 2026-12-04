@@ -890,7 +890,7 @@ def portal(db, env, append_header):
             ("Content-Disposition",'attachment; filename="ASIT_DESK_BI.xlsx"')],bi.workbook(data)
     lesson=re.fullmatch(r"/api/academia/lecciones/([1-9][0-9]{0,8})/progreso",path)
     if lesson and method=="POST":
-        return iam.reply(academy.progress(db,uid,admin,int(lesson[1]),form,now,Notice,PG))
+        return iam.reply(academy.progress(db,uid,permissions["admin_academy"],int(lesson[1]),form,now,Notice,PG))
     if path=="/manuales":
         if method=="POST":
             if not permissions["admin_academy"]:
@@ -1242,7 +1242,7 @@ def portal(db, env, append_header):
             return redirect(destination)
         history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
-        if admin:
+        if permissions["admin_catalogs"]:
             import ai_triage
             import smart_triage
             ctx["triage_diagnostic"]={"version":smart_triage.VERSION,"ai_enabled":ai_triage.enabled(),"is_mail":False}

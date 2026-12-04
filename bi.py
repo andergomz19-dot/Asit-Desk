@@ -137,7 +137,7 @@ def dataset(db,uid,admin,env,now,notice):
     staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
     staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
-        AND u.role<>'Administrador'"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
+        AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.

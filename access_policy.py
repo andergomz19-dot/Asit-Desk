@@ -85,6 +85,9 @@ def check_module(flags,path,notice):
         if any(path==prefix or path.startswith(prefix+"/") for prefix in paths):require(flags,key,notice)
 LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
+    "admin_bulk":("admin_global","manage"),"admin_delete":("admin_global","manage"),
+    "admin_status":("state",),"admin_import":("tickets",),
+    "admin_projects":("projects",),"admin_academy":("academy",),
     "help_ai":("help",),
     "create":("tickets",), "manage":("tickets",),
     "assign":("manage",), "receive_assignment":("manage",), "cross_area":("manage",), "initial_classify":("classify",), "classify":("manage",), "priority":("manage",),

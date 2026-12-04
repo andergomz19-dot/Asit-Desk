@@ -39,9 +39,14 @@ def install(db,pg):
     db.run("INSERT INTO iam_roles(name,description,active,global_access) VALUES(?,?,1,1)",ROLE,"Única cuenta con control total protegido")
     db.run("UPDATE iam_roles SET global_access=0 WHERE name='Administrador'")
     import access_policy
-    for key in access_policy.LEGACY_DEFAULT_KEYS:
+    # Old Administrador was unconditional; preserve effective access. Archive
+    # formerly ignored individual overrides rather than activating stale denials.
+    db.run("CREATE TABLE IF NOT EXISTS iam_legacy_admin_overrides(uid INTEGER, permission TEXT, enabled INTEGER, PRIMARY KEY(uid,permission))")
+    db.run("INSERT INTO iam_legacy_admin_overrides SELECT p.uid,p.permission,p.enabled FROM user_permissions p JOIN users u ON u.id=p.uid WHERE u.role='Administrador' ON CONFLICT DO NOTHING")
+    db.run("DELETE FROM user_permissions WHERE uid IN (SELECT id FROM users WHERE role='Administrador')")
+    for key in access_policy.LEGACY_DEFAULT_KEYS & access_policy.PERMISSIONS.keys():
         db.run("""INSERT INTO iam_role_permissions(role,module,action,allowed)
-            VALUES('Administrador','operacion',?,1) ON CONFLICT DO NOTHING""",key)
+            VALUES('Administrador','operacion',?,1) ON CONFLICT(role,module,action) DO UPDATE SET allowed=1""",key)
     db.run("UPDATE users SET role=? WHERE id=?",ROLE,row["id"])
     db.run("INSERT INTO iam_superuser VALUES(1,?)",row["id"])
     db.run("DELETE FROM user_permissions WHERE uid=?",row["id"])

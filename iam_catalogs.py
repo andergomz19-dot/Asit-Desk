@@ -47,7 +47,7 @@ def effective(db,uid,role):
     if superuser.is_root(db,uid):
         return {k:True for k in access_policy.PERMISSIONS}
     if role==superuser.ROLE:return {k:False for k in access_policy.PERMISSIONS}
-    return combine_flags(role_flags(db,role),operations.overrides(db,uid),user_department_flags(db,uid))
+    return combine_flags(role_flags(db,role),operations.overrides(db,uid),{} if role=="Administrador" else user_department_flags(db,uid))
 
 def active_roles(db):
     import iam

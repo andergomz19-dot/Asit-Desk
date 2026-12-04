@@ -38,7 +38,7 @@ def state(db,kind,target,notice):
         if not selected:raise notice("Usuario no disponible.",404)
         role=selected["role"]
         overrides={k:bool(v) for k,v in operations.overrides(db,selected["id"]).items() if k in access_policy.PERMISSIONS}
-        restrictions=iam_catalogs.user_department_flags(db,selected["id"])
+        restrictions={} if role=="Administrador" else iam_catalogs.user_department_flags(db,selected["id"])
     else:
         selected=next((d for d in departments if str(d["id"])==target),None) if target else next((d for d in departments if d["active"]),None)
         if not selected:raise notice("Departamento no disponible.",404)

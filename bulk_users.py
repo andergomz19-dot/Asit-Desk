@@ -167,8 +167,9 @@ def preview(db,rows,actor,notice):
                 errors.append("Departamento desactivado.")
             else:
                 warnings.append("Se creará el departamento.")
-        if role not in roles:
-            errors.append("Rol no disponible.")
+        if role not in roles or role=="Superusuario":
+            errors.append("Rol no disponible o protegido.")
+        if existing and existing["role"]=="Superusuario":errors.append("Cuenta Superusuario protegida.")
         if any(x.casefold() not in by_name for x in clients):
             errors.append("Uno o más clientes no existen.")
         if status not in ("activo","temporal","baja"):

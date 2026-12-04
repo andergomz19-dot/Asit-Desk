@@ -41,7 +41,7 @@ def dispatch(db, now, issue=None, agent=None):
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
         AND u.first_login=0 AND u.active=1 AND u.password<>'disabled' AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
-        AND u.role NOT IN ('Administrador','Usuario')
+        AND u.role NOT IN ('Administrador','Superusuario','Usuario')
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
         AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id)
         """+"".join(" AND "+f for f in filters)+"""
@@ -91,7 +91,7 @@ def create(db, name, title, impact, session, now, pid=None):
     db.run("""INSERT INTO users(rfc,name,department,role,password,first_login)
         VALUES('ASIT:PUBLICO','Portal público','Soporte','Usuario','disabled',1) ON CONFLICT(rfc) DO NOTHING""")
     uid = db.one("SELECT id FROM users WHERE rfc='ASIT:PUBLICO'")["id"]
-    owner = db.one("SELECT id FROM users WHERE role='Administrador' ORDER BY id LIMIT 1")["id"]
+    owner = __import__("superuser").owner(db)
     if pid is None:
         project = "Mesa de ayuda pública"
         pid = intake_project(db,"public",project,"Solicitudes del formulario público",owner)

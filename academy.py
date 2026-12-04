@@ -101,6 +101,6 @@ def compliance(db):
         JOIN manual_paths p ON p.group_id=g.id JOIN manuals m ON m.id=p.manual
         JOIN users u ON LOWER(u.department)=LOWER(a.area) AND u.active=1 AND u.password<>'disabled'
         LEFT JOIN progreso_capacitacion v ON v.uid=u.id AND v.lesson=m.id
-        WHERE a.mandatory=1 AND (u.role='Administrador' OR g.shared=1 OR EXISTS(
+        WHERE a.mandatory=1 AND (u.role IN ('Administrador','Superusuario') OR g.shared=1 OR EXISTS(
           SELECT 1 FROM manual_readers r WHERE r.group_id=g.id AND r.uid=u.id))
         GROUP BY u.id,u.name,u.department,g.id,g.name ORDER BY u.department,u.name,g.name""")]
