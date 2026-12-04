@@ -97,7 +97,7 @@ def serve(route):
             route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
         data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
-                  directory=dict(users={"Sistemas":[dict(id="2",name="Agente desconectado",project="7",presence="offline"),dict(id="3",name="Agente de otro proyecto",project="8",presence="online")]},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado",online="En línea"),admin=True),
+                  area_colors={"sistemas":"#2563eb","cat":"#0d9488","redes":"#ea580c"},directory=dict(users={"Sistemas":[dict(id="2",name="Agente desconectado",project="7",presence="offline"),dict(id="3",name="Agente de otro proyecto",project="8",presence="online")]},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado",online="En línea"),admin=True),
                   presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True,requester_names={9:"María Pérez"})
         if urlsplit(route.request.url).query=="multi=1":
             first=context["all_issues"][0]
@@ -360,11 +360,15 @@ with sync_playwright() as playwright:
         expect(page.locator("#choices")).to_contain_text("Agente desconectado")
         expect(page.locator("#choices")).not_to_contain_text("Agente de otro proyecto")
         page.locator("#dismiss").tap()
-        row.locator("[data-cell=area]").tap()
+        department=row.locator("[data-cell=area]")
+        expect(department).to_have_css("border-top-color","rgb(37, 99, 235)")
+        department.tap()
         page.get_by_role("button",name="CAT",exact=True).tap()
         expect(row).to_have_attribute("data-area","SISTEMAS")
         page.get_by_role("button",name="Guardar ➔").tap()
         expect(row).to_have_attribute("data-area","CAT")
+        expect(department).to_have_text("CAT")
+        expect(department).to_have_css("border-top-color","rgb(13, 148, 136)")
         expect(row.locator("[data-cell=responsable]")).to_have_text("Sin asignar")
         row.locator("[data-cell=responsable]").tap()
         expect(page.locator("#choices")).to_contain_text("No hay responsables activos")

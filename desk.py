@@ -1376,6 +1376,12 @@ def portal(db, env, append_header):
             ctx["priorities"]=iam_catalogs.priorities(db,False)
             directory=triage.directory(db,uid,admin,now)
             editable_areas={sla_catalog.normalized_area(a) for a in directory["areas"]}
+            relevant_areas=editable_areas|{sla_catalog.normalized_area(i["area"]) for i in issues if i["area"]}
+            ctx["area_colors"]={}
+            for department in db.rows("SELECT name,color FROM iam_departments WHERE deleted=0 ORDER BY active DESC,id"):
+                key=sla_catalog.normalized_area(department["name"])
+                if key in relevant_areas and re.fullmatch(r"#[0-9a-fA-F]{6}",department["color"] or ""):
+                    ctx["area_colors"].setdefault(key,department["color"])
             ctx["route_editable"]={i["id"]:admin or not i["area"] or sla_catalog.normalized_area(i["area"]) in editable_areas for i in issues}
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
