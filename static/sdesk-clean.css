@@ -1458,3 +1458,65 @@ button.workspace-filter-button [data-workspace-filter-count]:not([hidden]) {
   display: inline-grid;
   place-items: center;
 }
+
+/* 18. Colores por Área en tabla de incidencias (pastilla con punto sólido) */
+#triage tr[data-area="operaciones" i] [data-cell="area"] {
+  --area-c: #eb2438;
+  --area-border: #eb2438;
+  --area-bg: color-mix(in srgb, #eb2438 12%, #ffffff);
+}
+#triage tr[data-area="redes farmacia" i] [data-cell="area"] {
+  --area-c: #aed3ea;
+  --area-border: #7eb9dc;
+  --area-bg: color-mix(in srgb, #aed3ea 30%, #ffffff);
+}
+#triage tr[data-area="redes lista de precios" i] [data-cell="area"] {
+  --area-c: #9124eb;
+  --area-border: #9124eb;
+  --area-bg: color-mix(in srgb, #9124eb 12%, #ffffff);
+}
+#triage tr[data-area="redes personas físicas" i] [data-cell="area"],
+#triage tr[data-area="redes personas fisicas" i] [data-cell="area"] {
+  --area-c: #37904d;
+  --area-border: #37904d;
+  --area-bg: color-mix(in srgb, #37904d 13%, #ffffff);
+}
+#triage tr[data-area="redes personas morales" i] [data-cell="area"] {
+  --area-c: #eb6924;
+  --area-border: #eb6924;
+  --area-bg: color-mix(in srgb, #eb6924 13%, #ffffff);
+}
+#triage tr[data-area="sistemas" i] [data-cell="area"] {
+  --area-c: #e90c0c;
+  --area-border: #e90c0c;
+  --area-bg: color-mix(in srgb, #e90c0c 11%, #ffffff);
+}
+
+#triage tr[data-area]:not([data-area=""]) [data-cell="area"] {
+  background: var(--area-bg, var(--sd-surface-2)) !important;
+  border-color: var(--area-border, var(--area-c, var(--sd-border))) !important;
+  color: #0f172a !important;
+  font-weight: 600 !important;
+}
+
+#triage tr[data-area]:not([data-area=""]) [data-cell="area"]:hover {
+  filter: brightness(0.97);
+}
+
+#triage tr[data-area="operaciones" i] [data-cell="area"]::before,
+#triage tr[data-area="redes farmacia" i] [data-cell="area"]::before,
+#triage tr[data-area="redes lista de precios" i] [data-cell="area"]::before,
+#triage tr[data-area="redes personas físicas" i] [data-cell="area"]::before,
+#triage tr[data-area="redes personas fisicas" i] [data-cell="area"]::before,
+#triage tr[data-area="redes personas morales" i] [data-cell="area"]::before,
+#triage tr[data-area="sistemas" i] [data-cell="area"]::before {
+  content: "" !important;
+  display: inline-block !important;
+  width: 8px !important;
+  height: 8px !important;
+  min-width: 8px !important;
+  border-radius: 999px !important;
+  background-color: var(--area-c) !important;
+  background-image: none !important;
+  flex-shrink: 0 !important;
+}
