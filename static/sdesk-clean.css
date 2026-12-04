@@ -1566,17 +1566,16 @@ nav.sdesk-pagination,
 
 nav.sdesk-pagination .sdesk-page-btn,
 .sdesk-page-btn {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 4px !important;
-  padding: 5px 11px !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
   margin: 0 !important;
   border-radius: 7px !important;
   border: 1px solid var(--sd-border) !important;
   background: var(--sd-surface) !important;
   color: var(--sd-text) !important;
-  font-size: 12px !important;
-  font-weight: 500 !important;
   text-decoration: none !important;
   cursor: pointer !important;
   box-shadow: none !important;
