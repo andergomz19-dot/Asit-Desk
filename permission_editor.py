@@ -4,6 +4,7 @@ import json
 import access_policy
 import iam_catalogs
 import operations
+import superuser
 
 def all_roles(db):
     roles=[dict(r) for r in db.rows("SELECT name,active FROM iam_roles ORDER BY name")]
@@ -11,7 +12,7 @@ def all_roles(db):
         role["index"]=index
         role["raw"]=iam_catalogs.role_flags(db,role["name"])
         role["effective"]=access_policy.effective(role["raw"])
-        role["protected"]=role["name"]=="Administrador"
+        role["protected"]=role["name"]==superuser.root_role(db)
     revision=hashlib.sha256(json.dumps(roles,sort_keys=True).encode()).hexdigest()
     return dict(kind="all",roles=roles,groups=access_policy.GROUPS,revision=revision)
 
@@ -46,7 +47,7 @@ def state(db,kind,target,notice):
         targets=[d for d in departments if d["active"] and d["id"]!=selected["id"]]
         delegated=sorted(r["target"] for r in db.rows("SELECT target FROM iam_department_delegations WHERE source=?",selected["id"]))
     raw=iam_catalogs.role_flags(db,role) if role else {k:True for k in access_policy.PERMISSIONS}
-    protected=role=="Administrador" or (kind=="department" and not selected["active"])
+    protected=role==superuser.root_role(db) or (kind=="department" and not selected["active"])
     effective=access_policy.effective(raw) if protected and kind!="department" else iam_catalogs.combine_flags(raw,overrides,restrictions)
     signature=hashlib.sha256(json.dumps([kind,selected["id"],role,raw,overrides,restrictions,targets,delegated,protected,selected.get("active"),selected.get("department"),roles],sort_keys=True).encode()).hexdigest()
     return dict(kind=kind,selected=selected,role=role,roles=roles,users=users,departments=departments,raw=raw,overrides=overrides,restrictions=restrictions,targets=targets,delegated=delegated,
@@ -58,7 +59,7 @@ def save(db,form,actor,now,pg,env,notice):
     import security_core as security
     if pg:db.one("SELECT pg_advisory_xact_lock(71833423)")
     current=db.one("SELECT role,active FROM users WHERE id=?",actor)
-    if not current or not current["active"] or current["role"]!="Administrador":
+    if not current or not superuser.is_root(db,actor):
         raise notice("Acceso administrativo revocado.",403)
     kind=form.get("kind","")
     data=state(db,kind,form.get("target",""),notice)
@@ -97,7 +98,7 @@ def save(db,form,actor,now,pg,env,notice):
         db.run("DELETE FROM iam_department_delegations WHERE source=?",dep)
         for key,target in targets.items():
             if form[key]=="1":db.run("INSERT INTO iam_department_delegations(source,target) VALUES(?,?)",dep,target)
-        db.run("""DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role<>'Administrador'
+        db.run("""DELETE FROM sessions WHERE uid IN (SELECT id FROM users WHERE role NOT IN ('Administrador','Superusuario')
             AND (department_id=? OR (department_id IS NULL AND LOWER(TRIM(department))=LOWER(?))))""",dep,data["selected"]["name"])
         env["desk.action"]="Permisos y colaboración de departamento: "+data["selected"]["name"]
         security.audit(db,env,now,"permisos_departamento","correcto",actor)
@@ -134,6 +135,7 @@ def change_role(db,form,data,actor,now,pg,env,notice):
     row=iam.target(db,uid,pg,notice)
     role=form.get("new_role","")
     if role not in iam_catalogs.active_roles(db):raise notice("Selecciona un rol activo.")
+    if row["role"]==superuser.ROLE or role==superuser.ROLE:raise notice("Superusuario es una cuenta única protegida.",409)
     if row["role"]!=data["role"]:raise notice("El rol cambió. Actualiza la pantalla.",409)
     iam.protect(db,row,actor,role,row["active"],notice)
     if role==row["role"]:return uid

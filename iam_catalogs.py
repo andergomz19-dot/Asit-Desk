@@ -3,8 +3,9 @@ import re
 import json
 import operations
 import access_policy
+import superuser
 
-BUILTINS=("Administrador","Supervisor","Agente","Usuario")
+BUILTINS=("Superusuario","Administrador","Supervisor","Agente","Usuario")
 STANDARD=("Baja","Media","Alta","Crítica")
 
 def defaults(role):
@@ -12,7 +13,7 @@ def defaults(role):
 
 def role_flags(db,role):
     result=defaults(role)
-    if role=="Administrador":
+    if role==superuser.root_role(db):
         return {k:True for k in operations.PERMISSIONS}
     for r in db.rows("SELECT action,allowed FROM iam_role_permissions WHERE role=? AND module='operacion'",role):
         if r["action"] in result:
@@ -43,8 +44,9 @@ def combine_flags(raw,overrides,department):
     return access_policy.effective({k:bool(v) and department.get(k,True) for k,v in configured.items()})
 
 def effective(db,uid,role):
-    if role=="Administrador":
-        return role_flags(db,role)
+    if superuser.is_root(db,uid):
+        return {k:True for k in access_policy.PERMISSIONS}
+    if role==superuser.ROLE:return {k:False for k in access_policy.PERMISSIONS}
     return combine_flags(role_flags(db,role),operations.overrides(db,uid),user_department_flags(db,uid))
 
 def active_roles(db):
@@ -170,7 +172,7 @@ def roles(db,method,data,notice):
     import iam
     name=iam.string(data,"nombre",60,notice)
     old=db.one("SELECT * FROM iam_roles WHERE name=?",name)
-    if name=="Administrador":raise notice("El rol Administrador está protegido.",409)
+    if name.casefold()==superuser.ROLE.casefold() or name==superuser.root_role(db):raise notice("El rol de control total está protegido.",409)
     used=bool(db.one("SELECT id FROM users WHERE role=?",name))
     if method=="DELETE":
         if not old or name in BUILTINS or used:raise notice("Reasigna los usuarios antes de eliminar; los roles base están protegidos.",409)
@@ -202,7 +204,7 @@ def matrix(db,data,notice):
             raise notice("Cambio de acceso inválido.")
         ids.add(c["uid"])
         u=iam.target(db,c["uid"],False,notice)
-        if u["role"]=="Administrador" or not u["active"]:raise notice("No se modifican accesos globales o cuentas suspendidas.",409)
+        if superuser.is_root(db,u["id"]) or not u["active"]:raise notice("No se modifican accesos globales o cuentas suspendidas.",409)
         exists=bool(db.one("SELECT uid FROM members WHERE project=? AND uid=?",project,u["id"]))
         if exists!=c["anterior"]:raise notice("La asignación cambió. Actualiza la matriz.",409)
     for c in changes:

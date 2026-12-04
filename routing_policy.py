@@ -32,7 +32,7 @@ def candidates(db,project=None,actor=None):
         d.active AS department_active,d.deleted AS department_deleted,m.project
         FROM members m JOIN users u ON u.id=m.uid JOIN iam_roles r ON r.name=u.role AND r.active=1
         LEFT JOIN iam_departments d ON d.id=u.department_id
-        WHERE u.active=1 AND u.password<>'disabled' AND u.role NOT IN ('Administrador','Usuario')
+        WHERE u.active=1 AND u.password<>'disabled' AND u.role NOT IN ('Administrador','Superusuario','Usuario')
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=m.project)"""
     if project is not None:
         sql+=" AND m.project=?"

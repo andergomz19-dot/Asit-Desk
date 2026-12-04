@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import issue_lifecycle
+import superuser
 import zoho_import
 import routing_policy
 import access_policy
@@ -170,6 +171,7 @@ def initialize():
         iam.install(db,PG,ident,ROLES,PRIORITIES)
         outlook.install(db)
         security.install(db,PG,ident)
+        superuser.install(db,PG)
         navigation.install(db)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
@@ -331,9 +333,9 @@ def portal(db, env, append_header):
                 raise Notice("Inicia sesión para continuar.",403)
         elif env.get("CONTENT_TYPE","").split(";")[0].lower() == "multipart/form-data":
             public_upload = path in ("/reportar","/seguimiento") and session is not None
-            manual = path == "/manuales" and user and user["role"] == ROLES[0] and not user["first_login"]
+            manual = path == "/manuales" and user and superuser.is_root(db,user["id"]) and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
-            zoho_upload = path == "/incidencias/importar-zoho" and user and user["role"] == ROLES[0] and not user["first_login"]
+            zoho_upload = path == "/incidencias/importar-zoho" and user and superuser.is_root(db,user["id"]) and not user["first_login"]
             if not manual and not profile_upload and not public_upload and not zoho_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
@@ -349,7 +351,7 @@ def portal(db, env, append_header):
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
     if user and not user["first_login"] and path in ("/clave","/reportar"):
-        ctx["admin"]=user["role"]==ROLES[0]
+        ctx["admin"]=superuser.is_root(db,user["id"])
         ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
         ctx["menu_items"],_=navigation.choices(db,user["id"],ctx["permissions"])
     client = (parse_qs(env.get("QUERY_STRING","")).get("cliente",[""])[0] if method=="GET" else form.get("cliente",""))
@@ -480,7 +482,7 @@ def portal(db, env, append_header):
         if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
-    uid, admin = user["id"], user["role"] == ROLES[0]
+    uid, admin = user["id"], superuser.is_root(db,user["id"])
     global_operations=routing_policy.global_operations(db,uid,admin)
     agent=user["role"]=="Agente"
     visibility,visibility_args=routing_policy.issue_scope(db,uid,admin)
@@ -525,9 +527,10 @@ def portal(db, env, append_header):
         folios=issue_lifecycle.delete_many(db,uid,form,now,PG,Notice)
         env["desk.action"]="Eliminación masiva de "+str(len(folios))+" incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"deleted":len(folios),"folios":folios}).encode()
+    permissions=iam_catalogs.effective(db,uid,user["role"])
+    access_policy.check_module(permissions,path,Notice)
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
-    permissions=iam_catalogs.effective(db,uid,user["role"])
     access_policy.route(permissions,path,method,Notice)
     if path=="/roles":
         if not admin:
@@ -547,6 +550,7 @@ def portal(db, env, append_header):
     ctx["initial_classifier"]=routing_policy.initial_classifier(permissions)
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
+    ctx["root_role"]=superuser.root_role(db)
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
@@ -1084,7 +1088,7 @@ def portal(db, env, append_header):
         if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Incidencia no disponible.",404)
         team = db.rows("""SELECT u.id,u.name FROM users u WHERE
-            (u.active=1 AND u.password<>'disabled' AND (u.role='Administrador' OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
+            (u.active=1 AND u.password<>'disabled' AND (u.role='Superusuario' OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
             OR u.id=? ORDER BY u.name""",item["project"],item["assignee"])
         manage = permissions["manage"]
         mail = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
@@ -1357,7 +1361,7 @@ def portal(db, env, append_header):
             if path=="/reportes/excel":
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
-            users=db.rows("SELECT id,name FROM users WHERE role<>\'Administrador\' AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
+            users=db.rows("SELECT id,name FROM users WHERE role NOT IN (\'Administrador\',\'Superusuario\') AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
             selected=query.get("usuario","") if permissions["audit"] else str(uid)
             if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):
                 raise Notice("Selecciona un usuario válido.")

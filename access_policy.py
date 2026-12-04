@@ -54,6 +54,21 @@ GROUPS = {
     },
 }
 PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
+# Frozen existing permissions; never expand when adding a module.
+LEGACY_DEFAULT_KEYS=frozenset(["tickets","create","manage","assign","receive_assignment","cross_area","initial_classify","classify","priority","state","resolve","close","reopen","respond","attach","download","draft","ticket_chat","templates","dashboard","scheduler","availability","tasks","reminders","announcements","projects","slack","notifications","reports","export","audit","academy","academy_download","academy_progress","help","help_ai","profile","callmed","tareas"])
+MODULE_ROUTES={}
+
+def register_module(key,label,routes):
+    """Register an authenticated module, denied by default to ordinary roles."""
+    if not key or key in PERMISSIONS or not routes or any(not p.startswith("/") or p=="/" for p in routes):
+        raise ValueError("Invalid or duplicate module permission")
+    GROUPS.setdefault("Módulos adicionales",{})[key]=label
+    PERMISSIONS[key]=label
+    MODULE_ROUTES[key]=tuple(routes)
+
+def check_module(flags,path,notice):
+    for key,paths in MODULE_ROUTES.items():
+        if any(path==prefix or path.startswith(prefix+"/") for prefix in paths):require(flags,key,notice)
 LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
     "help_ai":("help",),
@@ -72,7 +87,7 @@ HOME={"panel":"dashboard","programador":"scheduler","disponibilidad":"availabili
 
 def defaults(role):
     builtins=("Administrador","Supervisor","Agente","Usuario")
-    result={key:True for key in PERMISSIONS if key not in LEGACY}
+    result={key:key in LEGACY_DEFAULT_KEYS for key in PERMISSIONS if key not in LEGACY}
     result.update(create=role in builtins,manage=role in builtins[:3],reports=role in builtins,
                   audit=role=="Administrador",slack=role in builtins[:3])
     result["initial_classify"]=role in ("Administrador","Supervisor")
