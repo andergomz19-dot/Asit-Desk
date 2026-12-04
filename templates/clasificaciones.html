@@ -12,7 +12,7 @@
 <label>Área responsable *<select name="area_id" required></select></label>
 <label>Subárea / Track<input name="subarea" maxlength="120" list="cls-tracks"><datalist id="cls-tracks"></datalist></label>
 <label>Nombre de la clasificación *<input name="name" maxlength="120" required></label>
-<label>Descripción / Guía de cierre<textarea name="description" rows="3" maxlength="4000"></textarea></label><p class="muted"><small>Clasificación automática de correos: agrega una línea <strong>Sinónimos: liberar NUR; desbloquear NUR</strong> en la descripción para reconocer expresiones adicionales. Separa las frases con punto y coma. Utiliza términos específicos del área; las coincidencias ambiguas requieren revisión.</small></p>
+<label>Descripción / Guía de cierre<textarea name="description" rows="3" maxlength="4000"></textarea></label><p class="muted"><small>Clasificación automática de correos: agrega una línea <strong>Sinónimos: liberar NUR; desbloquear NUR</strong> en la descripción para reconocer expresiones adicionales. También puedes agregar <strong>Palabras clave: EAN; transcripciones</strong>. Separa palabras o frases con punto y coma. Se revisa el asunto o el cuerpo del correo; los términos genéricos y las coincidencias ambiguas no se asignan automáticamente.</small></p>
 <label>Cliente aplicable<select name="project"><option value="">Todos los clientes</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>
 <label>Prioridad sugerida<select name="priority">{% for p in priorities %}<option>{{p}}</option>{% endfor %}</select></label>
 <label><input type="checkbox" name="sla" value="yes"> Requiere tiempo de respuesta (SLA)</label>
