@@ -939,7 +939,7 @@ def portal(db, env, append_header):
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
     if profile_route or path in ("/usuarios","/configuraciones/usuarios"):
-        if not admin:
+        if not permissions["admin_users"]:
             raise Notice("Solo administración puede gestionar usuarios.",403)
         if method!="GET":
             raise Notice("Usa el nuevo directorio para gestionar accesos.",405)

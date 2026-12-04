@@ -412,7 +412,26 @@ def main():
         assert not db.one("SELECT token FROM sessions WHERE uid=1")
         session("root",role_test);session("admin",1);db.conn.commit()
         call("/roles",cookie="admin",status=403)
+        call("/usuarios",cookie="admin")
+        assert iam_catalogs.effective(db,1,"Administrador")["admin_users"]
+        assert not iam_catalogs.effective(db,agent,"Agente")["admin_users"]
+        call("/usuarios",cookie="agent",status=403)
+        call("/api/admin/usuarios/"+str(role_test)+"/password",cookie="admin",data={},api=True,status=403)
+        call("/api/admin/usuarios/1/password",cookie="admin",data={},api=True,status=403)
+        call("/api/admin/catalogos/roles",cookie="admin",data={},api=True,status=403)
+        call("/api/admin/usuarios/bulk-commit",cookie="admin",data={},api=True,status=403)
+        assert b"Cuenta protegida" in call("/usuarios",cookie="admin")
+        # Normal account management remains available without permission escalation.
+        delegated_data=dict(nombre_completo="Operativo delegado",rfc="TEST000188ABC",email="",rol="Agente",departamento_id=dep,proyectos_ids=[pid],permisos={},modo_password="temporal")
+        call("/api/admin/usuarios",cookie="admin",data=dict(delegated_data,rol="Administrador"),api=True,status=403)
+        call("/api/admin/usuarios",cookie="admin",data=dict(delegated_data,permisos={"admin_users":"1"}),api=True,status=403)
+        created=json.loads(call("/api/admin/usuarios",cookie="admin",data=delegated_data,api=True))
+        assert created["ok"] and db.one("SELECT role FROM users WHERE id=?",created["id"])["role"]=="Agente"
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"admin_users":"0"}),status=303)
+        session("admin",1);db.conn.commit()
         call("/usuarios",cookie="admin",status=403)
+        call("/roles",cookie="root",data=matrix("role","Administrador",{"admin_users":"1"}),status=303)
+        session("admin",1);db.conn.commit()
         call("/incidencias",cookie="admin")
         assert b"Superusuario" in call("/roles?kind=all",cookie="root")
         call("/roles",cookie="root",data=matrix("role","Administrador",{"reports":"0"}),status=303)

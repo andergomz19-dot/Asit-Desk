@@ -74,7 +74,7 @@ function projects(selected){
 }
 function mfaControls(){
  const p=form.elements.mfa_policy.value, active=p==='enabled';
- const visible=mode!=='clients', changed=visible&&p!==(target?.mfa_policy||'role'), actor=byId(state.actor);
+ const visible=mode!=='clients'&&state.can_manage_permissions!==false, changed=visible&&p!==(target?.mfa_policy||'role'), actor=byId(state.actor);
  $('#iam-mfa').hidden=!visible;form.elements.mfa_policy.disabled=!visible;
  $('#iam-mfa-status').textContent=active?(target?.mfa_enrolled?'Autenticador registrado':'Se configurará al iniciar sesión'):'Solo contraseña';
  $('#iam-mfa-confirm').hidden=!changed;$('#iam-mfa-code-label').hidden=!actor?.mfa_enabled;
@@ -93,8 +93,8 @@ function globalAccess(){
  for(const x of all('#iam-projects input')){if(admin)x.checked=true;else if(wasGlobal)x.checked=explicitProjects.includes(Number(x.value));x.disabled=admin;}
  wasGlobal=admin;
  $('#iam-select-all').disabled=$('#iam-clear-all').disabled=admin;
- $('#iam-permission-hint').textContent=admin?'Administrador: todos los permisos están habilitados por rol. Las excepciones individuales no aplican.':'Heredar conserva el permiso predeterminado del rol.';
- for(const e of all('[data-permission]')){if(admin){if(!e.disabled)e.dataset.previousValue=e.value;e.value='1';}else if(e.dataset.previousValue!==undefined){e.value=e.dataset.previousValue;delete e.dataset.previousValue;}e.disabled=admin||mode==='clients';}
+ $('#iam-permission-hint').textContent='Heredar conserva el permiso predeterminado del rol.';
+ for(const e of all('[data-permission]')){e.disabled=mode==='clients'||state.can_manage_permissions===false;}
 }
 function departments(id){
  const select=form.elements.departamento_id;select.replaceChildren(new Option('Seleccionar…',''),...state.departments.filter(d=>d.active).map(d=>new Option(d.name,d.id)));select.value=String(id??'');
@@ -107,7 +107,7 @@ function openUser(u,kind='edit'){
  for(const [k,v] of Object.entries(values))form.elements[k].value=v;
  departments(u?.department_id);projects(u?.projects||[]);$('#iam-project-search').value='';
  const profile=$('#iam-profile-fields');profile.hidden=kind==='clients';for(const e of profile.querySelectorAll('input,select'))e.disabled=kind==='clients';
- $('#iam-overrides').hidden=kind==='clients';for(const e of all('[data-permission]')){delete e.dataset.previousValue;e.value=String(u?.overrides[e.dataset.permission]??'inherit');e.disabled=kind==='clients';}globalAccess();
+ $('#iam-overrides').hidden=kind==='clients'||state.can_manage_permissions===false;for(const e of all('[data-permission]')){delete e.dataset.previousValue;e.value=String(u?.overrides[e.dataset.permission]??'inherit');e.disabled=kind==='clients';}globalAccess();
  const initial=$('#iam-initial');initial.hidden=!!u;for(const e of initial.querySelectorAll('input,button'))e.disabled=!!u;resetPasswords(form);
  if(u)for(const e of initial.querySelectorAll('input,button')){e.disabled=true;if(e.required)e.required=false;}
  if(u?.id===state.actor&&kind!=='clients'){form.elements.rol.disabled=true;form.elements.estatus_cuenta.disabled=true;}
@@ -132,7 +132,7 @@ form.addEventListener('submit',async e=>{
   const id=target?.id, projects=checkedProjects();
   let payload={proyectos_ids:projects};
   if(mode!=='clients'){
-   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:form.elements.rol.value==='Administrador'?{}:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
+   payload={...payload,nombre_completo:form.elements.nombre_completo.value,rfc:form.elements.rfc.value,email:form.elements.email.value,departamento_id:form.elements.departamento_id.value?Number(form.elements.departamento_id.value):null,rol:form.elements.rol.value,estatus_cuenta:form.elements.estatus_cuenta.value,permisos:state.can_manage_permissions===false?{}:Object.fromEntries(all('[data-permission]').map(x=>[x.dataset.permission,x.value]))};
    payload.mfa_policy=form.elements.mfa_policy.value;
    if(payload.mfa_policy!==(target?.mfa_policy||'role'))Object.assign(payload,{mfa_admin_password:form.elements.mfa_admin_password.value,mfa_admin_code:form.elements.mfa_admin_code.value});
    if(!id)Object.assign(payload,passwordValue(form));

@@ -7,7 +7,7 @@
 {% if permissions.get('projects',true) %}{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}{% endif %}
 {% if permissions.get('admin_catalogs',false) %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
 {{link('/reportar','Portal público','globe',['reportar'])}}
-{% if admin %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{{link('/roles','Roles y tipos de usuario','shield-check',['roles'])}}{% endif %}
+{% if permissions.get('admin_users',admin|default(false)) %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}{% if admin %}{{link('/roles','Roles y tipos de usuario','shield-check',['roles'])}}{% endif %}
 {% endif %}
 {{link('/clave','Cambio de contraseña','key-round',['clave'])}}
 {% if not user.first_login %}

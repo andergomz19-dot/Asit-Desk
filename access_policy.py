@@ -57,6 +57,7 @@ PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
 # Frozen existing permissions; never expand when adding a module.
 LEGACY_DEFAULT_KEYS=frozenset(["tickets","create","manage","assign","receive_assignment","cross_area","initial_classify","classify","priority","state","resolve","close","reopen","respond","attach","download","draft","ticket_chat","templates","dashboard","scheduler","availability","tasks","reminders","announcements","projects","slack","notifications","reports","export","audit","academy","academy_download","academy_progress","help","help_ai","profile","callmed","tareas"])
 ADMIN_OPERATIONS={
+    'admin_users':'Administrar usuarios y equipos (sin control de permisos ni cuentas privilegiadas)',
     'admin_global':'Consultar y gestionar incidencias de todas las áreas y clientes',
     'admin_catalogs':'Administrar clasificaciones y catálogos de cierre',
     'admin_mail':'Administrar buzones e integración de correo',
