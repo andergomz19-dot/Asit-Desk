@@ -157,7 +157,7 @@ def main():
         _,h=call(data=dict(data,area="",kind="",assignee="",title="Folio no reutilizado"),cookie="admin",status=303)
         assert int(h["Location"].split("/")[-1])>mid
         # A correctly routed mail ticket needs only the solution in the closure form.
-        desk.maildesk.receive(db,dict(id="resolution-mail",conversationId="resolution-thread",subject="Respuesta de prueba",body=dict(content="Solicitud de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test"}}}))
+        desk.maildesk.receive(db,dict(id="resolution-mail",conversationId="resolution-thread",subject="Respuesta de prueba",body=dict(content="Solicitud de prueba"),**{"from":{"emailAddress":{"address":"prueba@example.test","name":"María Pérez"}}}))
         ticket=db.one("SELECT id,updated FROM issues WHERE title=?","Respuesta de prueba")
         rid=ticket["id"]
         db.run("UPDATE issues SET project=?,assignee=?,state='En atención' WHERE id=?",pid,tech,rid)
@@ -198,6 +198,7 @@ def main():
             JOIN issue_files f ON f.id=x.file WHERE e.issue=? AND e.body LIKE ?""",rid,"%"+response+"%")
         assert linked["filename"]=="evidencia.txt"
         html=call("/incidencias/"+str(rid))[0]
+        assert "María Pérez".encode() in html and b"prueba@example.test" in html
         assert ("/incidencias/"+str(rid)+"/archivos/"+str(linked["file"])+"?ver=1").encode() in html
         assert "resuelta correctamente".encode() in call("/incidencias?resultado=resuelta&folio="+str(rid))[0]
         submit_resolution(409)
@@ -278,6 +279,8 @@ def main():
         _,new_headers=call(data=dict(data,area="",kind="",assignee="",title="Alta con confirmación"),cookie="requester",status=303)
         created_id=int(new_headers["Location"].split("/")[-1])
         assert mail_count(created_id)==1
+        detail_html=call("/incidencias/"+str(created_id),cookie="requester")[0]
+        assert b"Solicitante" in detail_html and b"solicitante@example.test" in detail_html
         assert db.one("SELECT body FROM mail_out WHERE issue=?",created_id)["body"].startswith("ASIT DESK · Registro")
         # Incoming files must remain downloadable and not duplicate on repeated delivery.
         incoming_file=dict(id="attachment-test",conversationId="attachment-thread",subject="Prueba adjunto entrante",

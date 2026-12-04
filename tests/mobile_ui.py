@@ -109,7 +109,7 @@ def serve(route):
     elif path=="/incidencias/9":
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
         catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-type-"+v.lower(),name=v) for v in ("Interna","Cliente","Derechohabiente","Proveedor")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
-        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
+        data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
     elif path=="/incidencias/9/quick-update":
         payload=route.request.post_data_json
@@ -382,6 +382,8 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/9")
         expect(page.locator(".issue-detail-layout")).to_be_visible()
+        expect(page.locator(".issue-request-body dl")).to_contain_text("María Pérez")
+        expect(page.locator(".issue-request-body dl")).to_contain_text("maria@example.test")
         # Check genuine viewport containment, before and after resolution.
         def assert_detail_fits():
             metrics=page.evaluate("""() => ({
