@@ -1627,3 +1627,483 @@ nav.sdesk-pagination .sdesk-page-btn:hover:not(.is-disabled),
 #triage tbody tr[data-responsable="ninguno"] .folio {
   font-weight: 700 !important;
 }
+
+/* 21. Vista de detalle de ticket estilo ServiceDesk Plus */
+.sdp-detail-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+  align-items: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 980px) {
+  .sdp-detail-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sdp-main-col {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sdp-ticket-header {
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--sd-border);
+}
+
+.sdp-back-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.sdp-back-link {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  text-decoration: none !important;
+  color: var(--sd-muted) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+.sdp-back-link:hover {
+  color: var(--sd-text) !important;
+}
+
+.sdp-back-link:hover .sdesk-page-btn {
+  background: var(--sd-surface-2) !important;
+  border-color: var(--sd-border-strong) !important;
+}
+
+.sdp-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sdp-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 11px !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--sd-border) !important;
+  background: var(--sd-surface) !important;
+  color: var(--sd-text) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: background .12s, border-color .12s !important;
+}
+
+.sdp-btn:hover {
+  background: var(--sd-surface-2) !important;
+  border-color: var(--sd-border-strong) !important;
+}
+
+.sdp-btn-danger {
+  color: var(--sd-red) !important;
+  border-color: #fecaca !important;
+}
+
+.sdp-btn-danger:hover {
+  background: var(--sd-red-soft) !important;
+  border-color: #fca5a5 !important;
+}
+
+.sdp-title-block h1 {
+  margin: 0 0 6px !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  color: var(--sd-text) !important;
+  overflow-wrap: anywhere;
+}
+
+.sdp-folio-num {
+  color: var(--sd-muted);
+  font-weight: 600;
+  font-family: ui-monospace, monospace;
+  margin-right: 4px;
+}
+
+.sdp-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sd-muted);
+}
+
+.sdp-meta-line strong {
+  color: var(--sd-text);
+  font-weight: 600;
+}
+
+.sdp-meta-sep {
+  color: #cbd5e1;
+}
+
+/* Tabs estilo ServiceDesk Plus */
+.sdp-tablist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--sd-border);
+  background: var(--sd-surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sdp-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.sdp-tablist button[data-sdp-tab] {
+  position: relative;
+  flex: none;
+  padding: 11px 12px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--sd-muted) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.sdp-tablist button[data-sdp-tab]:hover {
+  color: var(--sd-text) !important;
+}
+
+.sdp-tablist button[data-sdp-tab][aria-selected="true"] {
+  color: var(--sd-accent) !important;
+}
+
+.sdp-tablist button[data-sdp-tab][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--sd-accent);
+}
+
+.sdp-tab-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sd-surface-2);
+  color: var(--sd-muted);
+}
+
+.sdp-panel-inner {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sdp-section-label {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--sd-surface-2);
+  color: var(--sd-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sdp-message-card {
+  border: 1px solid var(--sd-border);
+  border-radius: 10px;
+  background: var(--sd-surface);
+  overflow: hidden;
+}
+
+.sdp-message-card.sdp-message-initial {
+  border-color: #e0e7ff;
+}
+
+.sdp-message-card.sdp-message-initial .sdp-message-head {
+  background: #f5f7ff;
+  border-bottom: 1px solid #e0e7ff;
+}
+
+.sdp-message-card.is-internal .sdp-message-head {
+  background: #fefce8;
+  border-bottom: 1px solid #fef08a;
+}
+
+.sdp-message-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--sd-bg);
+  border-bottom: 1px solid var(--sd-border);
+}
+
+.sdp-msg-icon,
+.sdp-msg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--sd-accent-soft);
+  color: var(--sd-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sdp-msg-author {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sdp-msg-author strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sd-text);
+}
+
+.sdp-msg-email {
+  font-size: 11.5px;
+  color: var(--sd-muted);
+}
+
+.sdp-internal-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.sdp-msg-date {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--sd-muted);
+  white-space: nowrap;
+}
+
+.sdp-message-body {
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sd-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sdp-reply-card {
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 10px !important;
+  background: var(--sd-bg) !important;
+  box-shadow: none !important;
+  padding: 14px 16px !important;
+  margin: 0 !important;
+}
+
+.sdp-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sdp-reply-head h2 {
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdp-history-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.sdp-history-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sdp-history-head h2 {
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdp-history-head span,
+.sdp-empty-muted,
+.sdp-muted-sm {
+  font-size: 12px;
+  color: var(--sd-muted);
+  margin: 0;
+}
+
+.sdp-detail-card {
+  border: 1px solid var(--sd-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--sd-surface);
+}
+
+.sdp-detail-card h2,
+.sdp-detail-card > summary {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sd-text);
+  cursor: pointer;
+}
+
+.sdp-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .sdp-detail-grid { grid-template-columns: 1fr; }
+}
+
+.sdp-detail-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sd-muted);
+  margin-bottom: 2px;
+}
+
+.sdp-detail-grid dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--sd-text);
+  overflow-wrap: anywhere;
+}
+
+/* Panel derecho Propiedades estilo ServiceDesk Plus */
+.sdp-props-col {
+  position: sticky;
+  top: 14px;
+  min-width: 0;
+}
+
+.sdp-props-card {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.sdp-props-title {
+  margin: 0 0 12px !important;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sd-border);
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdp-props-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+}
+
+.sdp-prop-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.sdp-prop-row dt {
+  color: var(--sd-muted);
+  font-weight: 500;
+}
+
+.sdp-prop-row dd {
+  margin: 0;
+  color: var(--sd-text);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.sdp-prop-mono {
+  font-family: ui-monospace, monospace;
+  font-weight: 700 !important;
+}
+
+.sdp-prop-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sd-accent-soft);
+  color: var(--sd-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sdp-prop-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sdp-assignee-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.sdp-assignee-dot.is-assigned {
+  background: #16a34a;
+}
+
+.sdp-prop-break {
+  overflow-wrap: anywhere;
+  color: var(--sd-muted) !important;
+  font-size: 11.5px;
+}

@@ -1,65 +1,238 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js"></script><script defer src="/static/detalle_tabs.js?v=20261205-1"></script>{% endblock %}
 {% block content %}
-{% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art %}
-{% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
-<div class="issue-detail-layout">
-<section class="card issue-detail-hero" aria-labelledby="issue-detail-title">
-  <div class="issue-detail-top"><a href="/incidencias">← Volver a incidencias</a><span class="eyebrow">Folio {{item.folio or item.id}}</span></div>
-  <h1 id="issue-detail-title">{{item.title}}</h1>
-  <div class="issue-detail-status"><span class="pill">Estado: {{'Reasignada' if item.state=='Escalada' else item.state}}</span>{{indicator(sla|default({}),item.area,item.state)}}</div>
-  <dl class="issue-detail-summary">
-    <div><dt>Cliente / proyecto</dt><dd>{{badge(item.client_key or project_client(item.project_name))}} {{item.project_name}}</dd></div>
-    {% for k,v in [('Prioridad',item.priority),('Área',item.area or 'Sin clasificar'),('Responsable',item.assigned or 'Sin asignar'),('Solicitante',requester_name|default('Nombre no disponible',true)),('Correo del solicitante',requester_email|default('No registrado',true)),('Última actividad',item.updated|fecha)] %}
-    <div><dt>{{k}}</dt><dd>{{v}}</dd></div>{% endfor %}
-  </dl>
-  {% if can_chat or permissions.get("admin_delete",false) %}<div class="issue-detail-links">{% if can_chat %}<a href="/incidencias/{{item.id}}/chat">Abrir chat de la incidencia</a>{% endif %}{% if permissions.get("admin_delete",false) %}<a class="issue-delete-link issue-delete-text" href="/incidencias/{{item.id}}/eliminar">Eliminar incidencia</a>{% endif %}</div>{% endif %}
-</section>
-<div class="issue-request-column">
-<section class="card issue-request-body"><h2>Solicitud original</h2><h3>Descripción e impacto</h3><p class="prose">{{item.impact or 'No se registró una descripción.'}}</p></section>
-{% if attached and permissions.get('download',true) %}<section class="card"><h2>Archivos adjuntos</h2><ul>{% for file in attached %}<li><a href="/incidencias/{{item.id}}/archivos/{{file.id}}" download>{{file.filename}}</a></li>{% endfor %}</ul></section>{% endif %}
-</div>
-{% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form">{{token()}}
-<input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
-<h2>{% if permissions.get("respond",true) %}Responder{% else %}Actualizar estado{% endif %}</h2>
-{% if manage and not initial_classifier|default(admin|default(false)) and (not classification.area or not classification.kind) %}<p role="status">Pendiente de clasificación por un supervisor. La canalización no está disponible todavía.</p>{% endif %}
-{% if selected_type and selected_type.duration %}<p class="issue-response-target">Tiempo objetivo de respuesta: {{selected_type.duration}} {{selected_type.unit}}</p>{% endif %}
-{% for delivery in deliveries %}<small>Correo saliente: {{delivery.status}}</small>{% endfor %}{% if saved %}<p role="status">Borrador guardado.</p>{% endif %}{% if draft %}<p role="status">Estás editando tu borrador.</p>{% endif %}
-{% if manage %}<script type="application/json" id="closure-detail-data">{{dict(catalog=closure_data,record=closure_record,state=item.state,project=item.project,client=closure_client|default(item.client_key or project_client(item.project_name) or ''),assignee=item.assignee,area=classification.area,kind=classification.kind,mail=mail is not none)|tojson}}</script>{% endif %}
-<label {% if not permissions.get("respond",true) %}hidden{% endif %}>Respuesta<textarea {% if not permissions.get("respond",true) %}disabled{% endif %} rows="8" name="body" aria-describedby="issue-response-help{% if manage %} issue-follow-error{% endif %}" maxlength="4000" placeholder="Redacta tu respuesta…">{{draft.get('body','')}}</textarea></label>{% if permissions.get("respond",true) %}{% if manage %}<small id="issue-response-help">Respuesta obligatoria para resolver o cerrar.</small>{% else %}<small id="issue-response-help">Redacta tu comentario.</small>{% endif %}{% endif %}
-{% if cc_available|default(false) and permissions.get('respond',true) %}
-<div class="issue-cc-field">
-  <label for="issue-cc-email">CC: <span>(opcional)</span></label>
-  <input type="email" id="issue-cc-email" name="cc_email" maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Escribe un correo" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
-  <small id="issue-cc-help">Recibirá por separado esta respuesta y sus adjuntos, sin acceso al historial ni a futuras notificaciones. Revisa el destinatario antes de enviar.</small>
-</div>
-{% endif %}
-<div class="issue-compose-tools">{% if permissions.get("templates",true) %}<details class="issue-template-menu"><summary class="issue-quick-trigger"><svg class="issue-quick-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="3.5" width="15" height="17" rx="3"/><path d="M8.5 8.5h7m-7 3.5h7m-7 3.5h4"/></svg><span>Respuestas rápidas</span></summary><label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label><a href="/plantillas">Personalizar mis plantillas</a></details>{% endif %}
-{% if permissions.get("attach",true) and permissions.get("respond",true) %}<label class="issue-attach-label">{{art('paperclip')}}<span>Adjuntar archivos</span><input type="file" name="files" multiple></label><small>Hasta 5 archivos y 5 MB en total. Para correo, hasta 2.8 MB.</small>{% endif %}</div>
-{% if saved_files and permissions.get("attach",true) and permissions.get("draft",true) %}<label><input type="checkbox" name="use_files" value="yes" checked> Incluir los archivos del borrador: {{saved_files|map(attribute='name')|join(', ')}}</label>{% endif %}
-{% if manage %}
-<div class="issue-state-row"><label>Estado<select name="state">
-  {% for v in detail_states|default(states) %}
-    {% if v!='Escalada' or item.state=='Escalada' %}<option value="{{v}}" {{'selected' if draft.get('state',item.state)==v}}>{{'Reasignada (estado actual)' if v=='Escalada' else v}}</option>{% endif %}
-    {% if v=='Escalada' and reassignment_areas|default([]) %}<option value="reasignar">Reasignar</option>{% endif %}
-  {% endfor %}
-</select></label></div>
-{% if reassignment_areas|default([]) %}
-<div class="issue-state-row issue-reassign" id="issue-reassign" hidden>
-  <label>Área de destino<select name="reassignment_area" disabled aria-describedby="issue-reassign-help">
-    <option value="">Selecciona un área</option>
-    {% for area in reassignment_areas %}<option value="{{area}}">{{area}}</option>{% endfor %}
-  </select></label>
-  <small id="issue-reassign-help">Se transferirá al área seleccionada al guardar. No es necesario escribir una respuesta.</small>
-</div>
-{% endif %}
-<input type="hidden" name="mode" value="client">{% if not has_notification_email %}<small role="status">El solicitante no tiene correo registrado; las respuestas quedarán disponibles en el portal.</small>{% else %}<small>Las actualizaciones se notificarán por correo al solicitante.</small>{% endif %}
-<small>Al resolver o cerrar se enviará la respuesta al cliente.</small>{% include "closure_dialog.html" %}<p id="issue-follow-error" role="alert" tabindex="-1"></p>{% endif %}
-{% macro draft_icon(kind) %}<svg class="issue-draft-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{% if kind=='save' %}<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h9V3m2 18v-8H6v8"/>{% else %}<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>{% endif %}</svg>{% endmacro %}
-<div class="follow-actions"><button class="primary" name="action" value="send">Enviar</button><a href="/incidencias">Cancelar</a>{% if permissions.get("draft",true) %}<button class="issue-draft-action" data-asit-custom-icon name="action" value="draft" formnovalidate>{{draft_icon('save')}}<span>Guardar borrador</span></button>{% if has_draft %}<a class="issue-draft-action" data-asit-custom-icon href="?borrador=1">{{draft_icon('show')}}<span>Mostrar borrador</span></a>{% else %}<button class="issue-draft-action" data-asit-custom-icon type="button" disabled>{{draft_icon('show')}}<span>Mostrar borrador</span></button>{% endif %}{% endif %}</div></form>{% else %}<section class="card"><h2>Seguimiento</h2><p>Tu acceso a esta incidencia es de consulta.</p></section>{% endif %}</div>
-{% if manage %}{% if closure_record and closure_record.client %}<section class="card"><h2>Última clasificación de cierre</h2><dl>{% for label,key in [('Persona que resolvió','resolver_name'),('Área encargada','area_name'),('Tipo de solución','solution_name'),('Descripción','description')] %}<dt>{{label}}</dt><dd>{{closure_record[key]}}</dd>{% endfor %}<dt>Cliente</dt><dd>{{closure_data.clients.get(closure_record.client,closure_record.client)}}</dd></dl></section>{% endif %}{% endif %}
-{% if zoho_source|default(none) %}<details class="card issue-detail-extra"><summary>Referencia de origen · Zoho</summary><dl><dt>ID original</dt><dd>{{zoho_source.id}}</dd><dt>Estado original</dt><dd>{{zoho_source.Status}}</dd><dt>Técnico original</dt><dd>{{zoho_source.Technician or 'Sin asignar'}}</dd><dt>Grupo original</dt><dd>{{zoho_source.GRUPO or 'Sin clasificación'}}</dd><dt>Fecha de creación original</dt><dd>{{zoho_source['Created Date']}}</dd>{% if zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time') %}<dt>Fecha original de resolución o cierre</dt><dd>{{zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time')}}</dd>{% endif %}{% if zoho_source.get('Resolution submitted by') %}<dt>Resolución registrada por</dt><dd>{{zoho_source['Resolution submitted by']}}</dd>{% endif %}{% if zoho_source.get('Resolution') %}<dt>Respuesta original</dt><dd class="prose">{{zoho_source.Resolution}}</dd>{% endif %}{% if zoho_source['Duplicate IDs'] %}<dt>Referencias asociadas</dt><dd>{{zoho_source['Duplicate IDs']|join(', ')}}</dd>{% endif %}</dl></details>{% endif %}
+{% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
+{% set folio_num = item.folio or item.id %}
+{% set total_files = (attached|default([])|length) + (unlinked_files|default([])|length) %}
 {% macro history_attachments(files) %}<ul class="history-attachments">{% for f in files %}<li>{{art('paperclip')}}<span>{{f.filename}}</span><a href="/incidencias/{{item.id}}/archivos/{{f.id}}?ver=1" target="_blank" rel="noopener" aria-label="Abrir {{f.filename}}">Abrir</a><a href="/incidencias/{{item.id}}/archivos/{{f.id}}" download aria-label="Descargar {{f.filename}}">Descargar</a></li>{% endfor %}</ul>{% endmacro %}
-{% if permissions.get('admin_catalogs',false) and triage_diagnostic|default({}) and triage_diagnostic.is_mail %}<section class="card" id="triage-diagnostic"><h2>Diagnóstico de clasificación automática</h2><p>Motor {{triage_diagnostic.version}} · IA {{'habilitada' if triage_diagnostic.ai_enabled else 'desactivada'}}</p><h3>Resultado registrado al recibir el correo</h3><p class="prose">{{triage_diagnostic.recorded}}</p><h3>Evaluación local actual (buzón general)</h3><dl><dt>Área sugerida</dt><dd>{{triage_diagnostic.area|default('',true) or 'Sin área inequívoca'}}</dd><dt>Clasificación sugerida</dt><dd>{{triage_diagnostic.classification|default('',true) or 'Pendiente'}}</dd><dt>Motivo</dt><dd>{{triage_diagnostic.reason|default('No disponible',true)}}</dd></dl><p>Esta evaluación no modifica el ticket ni consulta servicios externos. El buzón específico y la configuración vigente al recibir el correo pueden diferir.</p></section>{% endif %}
-<section class="card issue-history"><div class="issue-history-heading"><h2>Historial de la incidencia</h2><p>Más reciente primero</p></div>{% for e in history %}<article class="row"><small>{{e.stamp|fecha}} · {{e.name}}{{" · Nota interna" if e.private}}</small><p class="prose">{{e.body}}</p>{% set linked=(event_files|default({})).get(e.id,[]) %}{% if linked and permissions.get("download",true) %}{{history_attachments(linked)}}{% endif %}</article>{% else %}<p>Sin movimientos registrados.</p>{% endfor %}{% if unlinked_files|default([]) and permissions.get("download",true) %}<article class="row"><h3>Adjuntos históricos</h3><small>Archivos anteriores sin vínculo exacto con un movimiento.</small>{{history_attachments(unlinked_files)}}</article>{% endif %}</section>
+
+{% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
+
+<div class="sdp-detail-shell">
+  <div class="sdp-main-col">
+    <header class="sdp-ticket-header" aria-labelledby="issue-detail-title">
+      <div class="sdp-back-row">
+        <a class="sdp-back-link" href="/incidencias">
+          <span class="sdesk-page-btn" aria-hidden="true">{{art('chevron-left')}}</span>
+          <span>Volver a incidencias</span>
+        </a>
+        <div class="sdp-header-actions">
+          {% if permissions.get("respond",true) %}
+          <button type="button" class="sdp-btn" data-sdp-reply-focus>{{svg('ayuda', 14)}}<span>Responder</span></button>
+          {% endif %}
+          {% if can_chat %}
+          <a class="sdp-btn" href="/incidencias/{{item.id}}/chat">{{svg('chat', 14)}}<span>Chat</span></a>
+          {% endif %}
+          {% if permissions.get("admin_delete",false) %}
+          <a class="sdp-btn sdp-btn-danger" href="/incidencias/{{item.id}}/eliminar" title="Eliminar incidencia">{{art('trash-2')}}<span>Eliminar</span></a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="sdp-title-block">
+        <h1 id="issue-detail-title"><span class="sdp-folio-num">#{{folio_num}}</span> {{item.title}}</h1>
+        <div class="sdp-meta-line">
+          <span class="sdp-meta-chip">Prioridad: <strong>{{item.priority}}</strong></span>
+          <span class="sdp-meta-sep" aria-hidden="true">·</span>
+          <span>Solicitado por <strong>{{requester_name|default('Nombre no disponible',true)}}</strong></span>
+          <span class="sdp-meta-sep" aria-hidden="true">·</span>
+          <span>Última actividad: {{item.updated|fecha}}</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="sdp-tabs-wrap" data-sdp-tabs>
+      <div class="sdp-tablist" focusgroup="tablist nomemory" aria-label="Secciones de la incidencia">
+        <button type="button" id="sdp-tab-conv" data-sdp-tab="conversaciones" aria-selected="true" focusgroupstart>Conversaciones</button>
+        <button type="button" id="sdp-tab-detalles" data-sdp-tab="detalles" aria-selected="false">Detalles</button>
+        <button type="button" id="sdp-tab-adjuntos" data-sdp-tab="adjuntos" aria-selected="false">Archivos adjuntos{% if total_files %} <span class="sdp-tab-badge">{{total_files}}</span>{% endif %}</button>
+      </div>
+
+      <div role="tabpanel" aria-labelledby="sdp-tab-conv" data-sdp-panel="conversaciones">
+        <div class="sdp-panel-inner">
+          <div class="sdp-section-label">Descripción</div>
+          <article class="sdp-message-card sdp-message-initial">
+            <header class="sdp-message-head">
+              <span class="sdp-msg-icon" aria-hidden="true">{{svg('mail', 15)}}</span>
+              <div class="sdp-msg-author">
+                <strong>{{requester_name|default('Solicitante',true)}}</strong>
+                {% if requester_email %}<span class="sdp-msg-email">{{requester_email}}</span>{% endif %}
+              </div>
+              <span class="sdp-msg-date">{{item.updated|fecha}}</span>
+            </header>
+            <div class="sdp-message-body prose">{{item.impact or 'No se registró una descripción.'}}</div>
+          </article>
+
+          {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}
+          <form method="post" enctype="multipart/form-data" class="card issue-follow-form sdp-reply-card" id="issue-follow-form">{{token()}}
+            <input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
+            <div class="sdp-reply-head">
+              <h2>{% if permissions.get("respond",true) %}Responder{% else %}Actualizar estado{% endif %}</h2>
+              {% if selected_type and selected_type.duration %}<span class="issue-response-target">Objetivo SLA: {{selected_type.duration}} {{selected_type.unit}}</span>{% endif %}
+            </div>
+            {% if manage and not initial_classifier|default(admin|default(false)) and (not classification.area or not classification.kind) %}<p role="status">Pendiente de clasificación por un supervisor. La canalización no está disponible todavía.</p>{% endif %}
+            {% for delivery in deliveries %}<small>Correo saliente: {{delivery.status}}</small>{% endfor %}{% if saved %}<p role="status">Borrador guardado.</p>{% endif %}{% if draft %}<p role="status">Estás editando tu borrador.</p>{% endif %}
+            {% if manage %}<script type="application/json" id="closure-detail-data">{{dict(catalog=closure_data,record=closure_record,state=item.state,project=item.project,client=closure_client|default(item.client_key or project_client(item.project_name) or ''),assignee=item.assignee,area=classification.area,kind=classification.kind,mail=mail is not none)|tojson}}</script>{% endif %}
+            <label {% if not permissions.get("respond",true) %}hidden{% endif %}>Respuesta<textarea {% if not permissions.get("respond",true) %}disabled{% endif %} rows="6" name="body" aria-describedby="issue-response-help{% if manage %} issue-follow-error{% endif %}" maxlength="4000" placeholder="Redacta tu respuesta…">{{draft.get('body','')}}</textarea></label>{% if permissions.get("respond",true) %}{% if manage %}<small id="issue-response-help">Respuesta obligatoria para resolver o cerrar.</small>{% else %}<small id="issue-response-help">Redacta tu comentario.</small>{% endif %}{% endif %}
+            {% if cc_available|default(false) and permissions.get('respond',true) %}
+            <div class="issue-cc-field">
+              <label for="issue-cc-email">CC: <span>(opcional)</span></label>
+              <input type="email" id="issue-cc-email" name="cc_email" maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Escribe un correo" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
+              <small id="issue-cc-help">Recibirá por separado esta respuesta y sus adjuntos, sin acceso al historial ni a futuras notificaciones.</small>
+            </div>
+            {% endif %}
+            <div class="issue-compose-tools">{% if permissions.get("templates",true) %}<details class="issue-template-menu"><summary class="issue-quick-trigger">{{svg('file-text', 15)}}<span>Respuestas rápidas</span></summary><label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label><a href="/plantillas">Personalizar mis plantillas</a></details>{% endif %}
+            {% if permissions.get("attach",true) and permissions.get("respond",true) %}<label class="issue-attach-label">{{art('paperclip')}}<span>Adjuntar archivos</span><input type="file" name="files" multiple></label><small>Hasta 5 archivos y 5 MB (correo: 2.8 MB).</small>{% endif %}</div>
+            {% if saved_files and permissions.get("attach",true) and permissions.get("draft",true) %}<label><input type="checkbox" name="use_files" value="yes" checked> Incluir los archivos del borrador: {{saved_files|map(attribute='name')|join(', ')}}</label>{% endif %}
+            {% if manage %}
+            <div class="issue-state-row"><label>Estado<select name="state">
+              {% for v in detail_states|default(states) %}
+                {% if v!='Escalada' or item.state=='Escalada' %}<option value="{{v}}" {{'selected' if draft.get('state',item.state)==v}}>{{'Reasignada (estado actual)' if v=='Escalada' else v}}</option>{% endif %}
+                {% if v=='Escalada' and reassignment_areas|default([]) %}<option value="reasignar">Reasignar</option>{% endif %}
+              {% endfor %}
+            </select></label></div>
+            {% if reassignment_areas|default([]) %}
+            <div class="issue-state-row issue-reassign" id="issue-reassign" hidden>
+              <label>Área de destino<select name="reassignment_area" disabled aria-describedby="issue-reassign-help">
+                <option value="">Selecciona un área</option>
+                {% for area in reassignment_areas %}<option value="{{area}}">{{area}}</option>{% endfor %}
+              </select></label>
+              <small id="issue-reassign-help">Se transferirá al área seleccionada al guardar. No es necesario escribir una respuesta.</small>
+            </div>
+            {% endif %}
+            <input type="hidden" name="mode" value="client">{% if not has_notification_email %}<small role="status">El solicitante no tiene correo registrado; las respuestas quedarán disponibles en el portal.</small>{% else %}<small>Las actualizaciones se notificarán por correo al solicitante.</small>{% endif %}
+            {% include "closure_dialog.html" %}<p id="issue-follow-error" role="alert" tabindex="-1"></p>{% endif %}
+            {% macro draft_icon(kind) %}<svg class="issue-draft-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{% if kind=='save' %}<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h9V3m2 18v-8H6v8"/>{% else %}<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>{% endif %}</svg>{% endmacro %}
+            <div class="follow-actions"><button class="primary" name="action" value="send">Enviar</button><a href="/incidencias">Cancelar</a>{% if permissions.get("draft",true) %}<button class="issue-draft-action" data-asit-custom-icon name="action" value="draft" formnovalidate>{{draft_icon('save')}}<span>Guardar borrador</span></button>{% if has_draft %}<a class="issue-draft-action" data-asit-custom-icon href="?borrador=1">{{draft_icon('show')}}<span>Mostrar borrador</span></a>{% else %}<button class="issue-draft-action" data-asit-custom-icon type="button" disabled>{{draft_icon('show')}}<span>Mostrar borrador</span></button>{% endif %}{% endif %}</div>
+          </form>
+          {% else %}
+          <section class="card sdp-readonly-note"><p>Tu acceso a esta incidencia es de consulta.</p></section>
+          {% endif %}
+
+          <div class="sdp-history-section">
+            <div class="sdp-history-head">
+              <h2>Historial de actividad</h2>
+              <span>Más reciente primero</span>
+            </div>
+            {% for e in history %}
+            <article class="sdp-message-card {{'is-internal' if e.private}}">
+              <header class="sdp-message-head">
+                <span class="sdp-msg-avatar" aria-hidden="true">{{e.name.strip()[:1]|upper or '?'}}</span>
+                <div class="sdp-msg-author">
+                  <strong>{{e.name}}</strong>
+                  {% if e.private %}<span class="sdp-internal-tag">Nota interna</span>{% endif %}
+                </div>
+                <span class="sdp-msg-date">{{e.stamp|fecha}}</span>
+              </header>
+              <div class="sdp-message-body prose">{{e.body}}</div>
+              {% set linked=(event_files|default({})).get(e.id,[]) %}
+              {% if linked and permissions.get("download",true) %}{{history_attachments(linked)}}{% endif %}
+            </article>
+            {% else %}
+            <p class="sdp-empty-muted">Sin movimientos registrados.</p>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" aria-labelledby="sdp-tab-detalles" data-sdp-panel="detalles" hidden="until-found">
+        <div class="sdp-panel-inner">
+          <section class="sdp-detail-card">
+            <h2>Información de la solicitud</h2>
+            <dl class="sdp-detail-grid">
+              <div><dt>Folio</dt><dd>#{{folio_num}}</dd></div>
+              <div><dt>Cliente / proyecto</dt><dd>{{item.project_name}}</dd></div>
+              <div><dt>Área</dt><dd>{{item.area or 'Sin clasificar'}}</dd></div>
+              <div><dt>Responsable</dt><dd>{{item.assigned or 'Sin asignar'}}</dd></div>
+              <div><dt>Solicitante</dt><dd>{{requester_name|default('Nombre no disponible',true)}}</dd></div>
+              <div><dt>Correo del solicitante</dt><dd>{{requester_email|default('No registrado',true)}}</dd></div>
+              <div><dt>Prioridad</dt><dd>{{item.priority}}</dd></div>
+              <div><dt>Estado</dt><dd>{{'Reasignada' if item.state=='Escalada' else item.state}}</dd></div>
+            </dl>
+          </section>
+
+          {% if manage and closure_record and closure_record.client %}
+          <section class="sdp-detail-card">
+            <h2>Última clasificación de cierre</h2>
+            <dl class="sdp-detail-grid">
+              {% for label,key in [('Persona que resolvió','resolver_name'),('Área encargada','area_name'),('Tipo de solución','solution_name'),('Descripción','description')] %}
+              <div><dt>{{label}}</dt><dd>{{closure_record[key]}}</dd></div>
+              {% endfor %}
+              <div><dt>Cliente</dt><dd>{{closure_data.clients.get(closure_record.client,closure_record.client)}}</dd></div>
+            </dl>
+          </section>
+          {% endif %}
+
+          {% if zoho_source|default(none) %}
+          <details class="sdp-detail-card">
+            <summary>Referencia de origen · Zoho</summary>
+            <dl class="sdp-detail-grid">
+              <div><dt>ID original</dt><dd>{{zoho_source.id}}</dd></div>
+              <div><dt>Estado original</dt><dd>{{zoho_source.Status}}</dd></div>
+              <div><dt>Técnico original</dt><dd>{{zoho_source.Technician or 'Sin asignar'}}</dd></div>
+              <div><dt>Grupo original</dt><dd>{{zoho_source.GRUPO or 'Sin clasificación'}}</dd></div>
+              <div><dt>Fecha de creación original</dt><dd>{{zoho_source['Created Date']}}</dd></div>
+              {% if zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time') %}<div><dt>Fecha de resolución</dt><dd>{{zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time')}}</dd></div>{% endif %}
+              {% if zoho_source.get('Resolution submitted by') %}<div><dt>Resolución registrada por</dt><dd>{{zoho_source['Resolution submitted by']}}</dd></div>{% endif %}
+              {% if zoho_source.get('Resolution') %}<div><dt>Respuesta original</dt><dd class="prose">{{zoho_source.Resolution}}</dd></div>{% endif %}
+            </dl>
+          </details>
+          {% endif %}
+
+          {% if permissions.get('admin_catalogs',false) and triage_diagnostic|default({}) and triage_diagnostic.is_mail %}
+          <details class="sdp-detail-card" id="triage-diagnostic">
+            <summary>Diagnóstico de clasificación automática</summary>
+            <p class="sdp-muted-sm">Motor {{triage_diagnostic.version}} · IA {{'habilitada' if triage_diagnostic.ai_enabled else 'desactivada'}}</p>
+            <p class="prose">{{triage_diagnostic.recorded}}</p>
+            <dl class="sdp-detail-grid">
+              <div><dt>Área sugerida</dt><dd>{{triage_diagnostic.area|default('',true) or 'Sin área inequívoca'}}</dd></div>
+              <div><dt>Clasificación sugerida</dt><dd>{{triage_diagnostic.classification|default('',true) or 'Pendiente'}}</dd></div>
+              <div><dt>Motivo</dt><dd>{{triage_diagnostic.reason|default('No disponible',true)}}</dd></div>
+            </dl>
+          </details>
+          {% endif %}
+        </div>
+      </div>
+
+      <div role="tabpanel" aria-labelledby="sdp-tab-adjuntos" data-sdp-panel="adjuntos" hidden="until-found">
+        <div class="sdp-panel-inner">
+          {% if attached and permissions.get('download',true) %}
+          <section class="sdp-detail-card">
+            <h2>Archivos adjuntos</h2>
+            {{history_attachments(attached)}}
+          </section>
+          {% endif %}
+          {% if unlinked_files|default([]) and permissions.get("download",true) %}
+          <section class="sdp-detail-card">
+            <h2>Adjuntos históricos</h2>
+            {{history_attachments(unlinked_files)}}
+          </section>
+          {% endif %}
+          {% if not attached and not unlinked_files|default([]) %}
+          <p class="sdp-empty-muted">Esta incidencia no tiene archivos adjuntos.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="sdp-props-col" aria-label="Propiedades de la incidencia">
+    <div class="sdp-props-card">
+      <h2 class="sdp-props-title">Propiedades</h2>
+      <dl class="sdp-props-list">
+        <div class="sdp-prop-row"><dt>ID de la solicitud</dt><dd class="sdp-prop-mono"># {{folio_num}}</dd></div>
+        <div class="sdp-prop-row"><dt>Estado</dt><dd><span class="sdp-prop-pill">{{'Reasignada' if item.state=='Escalada' else item.state}}</span></dd></div>
+        <div class="sdp-prop-row"><dt>SLA</dt><dd>{{indicator(sla|default({}),item.area,item.state)}}</dd></div>
+        <div class="sdp-prop-row"><dt>Prioridad</dt><dd><strong>{{item.priority}}</strong></dd></div>
+        <div class="sdp-prop-row"><dt>Área</dt><dd>{{item.area or 'Sin clasificar'}}</dd></div>
+        <div class="sdp-prop-row"><dt>Responsable</dt><dd><span class="sdp-prop-assignee"><span class="sdp-assignee-dot {{'is-assigned' if item.assigned}}" aria-hidden="true"></span>{{item.assigned or 'Sin asignar'}}</span></dd></div>
+        <div class="sdp-prop-row"><dt>Proyecto</dt><dd>{{item.project_name}}</dd></div>
+        <div class="sdp-prop-row"><dt>Solicitante</dt><dd>{{requester_name|default('Nombre no disponible',true)}}</dd></div>
+        <div class="sdp-prop-row"><dt>Correo</dt><dd class="sdp-prop-break">{{requester_email|default('No registrado',true)}}</dd></div>
+        <div class="sdp-prop-row"><dt>Adjuntos</dt><dd>{{total_files}}</dd></div>
+        <div class="sdp-prop-row"><dt>Última actividad</dt><dd>{{item.updated|fecha}}</dd></div>
+      </dl>
+    </div>
+  </aside>
+</div>
 {% endblock %}
