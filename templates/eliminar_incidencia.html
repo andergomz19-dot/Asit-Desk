@@ -1,16 +1,24 @@
 {% extends "base.html" %}
+{% from "ui-icon.html" import art %}
 {% block content %}
-<a href="/incidencias/{{item.id}}">← Volver a la incidencia</a>
-<p class="eyebrow">ADMINISTRACIÓN / INCIDENCIAS</p>
-<h1>Eliminar incidencia {{folio}}</h1>
-<section class="card narrow">
-<h2>{{item.title}}</h2><p>Proyecto: {{item.project_name}} · Estado: {{item.state}}</p>
-<p role="alert"><strong>Esta acción es irreversible.</strong> La incidencia, su historial, archivos, clasificación y conversaciones vinculadas se eliminarán de ASIT DESK. Se cancelarán los correos pendientes. Los mensajes ya enviados y el buzón de Outlook no se modifican. Una respuesta posterior podría generar una nueva solicitud.</p>
-<p>Se conservará en la bitácora el folio, administrador, fecha y motivo de eliminación. El folio no se reutilizará.</p>
-<form method="post" action="/incidencias/{{item.id}}/eliminar">
-{{token()}}<input type="hidden" name="version" value="{{item.updated}}">
-<label>Motivo de eliminación <textarea name="motivo" required maxlength="500" rows="3" placeholder="Ej. Incidencia duplicada"></textarea></label>
-<label>Escribe el folio {{folio}} para confirmar <input name="confirmacion" required maxlength="20" autocomplete="off" spellcheck="false"></label>
-<div class="issue-delete-actions"><a href="/incidencias/{{item.id}}">Cancelar</a><button type="submit" class="issue-delete-danger">Eliminar definitivamente</button></div>
-</form></section>
+<div class="sdp-delete-page">
+  <a class="sdp-back-link" href="/incidencias/{{item.id}}">
+    <span class="sdesk-page-btn" aria-hidden="true">{{art('chevron-left')}}</span>
+    <span>Volver a la incidencia</span>
+  </a>
+  <section class="card narrow sdp-delete-card">
+    <h1 class="sdp-delete-title">Eliminar incidencia #{{folio}}</h1>
+    <p class="sdp-delete-meta"><strong>{{item.title}}</strong> · {{item.project_name}} · {{item.state}}</p>
+    <form method="post" action="/incidencias/{{item.id}}/eliminar" class="sdp-delete-form">
+      {{token()}}
+      <input type="hidden" name="version" value="{{item.updated}}">
+      <input type="hidden" name="confirmacion" value="{{folio}}">
+      <label class="sdesk-field"><span>Motivo de eliminación</span><textarea name="motivo" required maxlength="500" rows="3" placeholder="Ej. Incidencia duplicada"></textarea></label>
+      <div class="issue-delete-actions sdp-delete-actions">
+        <a class="sdp-btn" href="/incidencias/{{item.id}}">Cancelar</a>
+        <button type="submit" class="sdesk-btn-danger">Eliminar</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}
