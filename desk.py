@@ -96,6 +96,122 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+_RE_MAILTO_DUP = re.compile(r"<mailto:[^>]+>", re.IGNORECASE)
+_RE_CID_LINE = re.compile(r"(?m)^\s*\[cid:[^\]]+\]\s*$\n?")
+_RE_QUOTED_SPLIT = re.compile(
+    r"(?:\r?\n){1,}(?=(?:De|From)\s*:\s*[^\r\n]+\r?\n(?:Enviado(?:\s+el)?|Sent|Fecha|Date)\s*:)",
+    re.IGNORECASE,
+)
+_RE_CC_HEADER = re.compile(r"(?im)^CC\s*:\s*(.+)$")
+_RE_NAME_EMAIL = re.compile(r"^\s*\"?([^<\"]+?)\"?\s*<([^<>\s]+@[^<>\s]+)>\s*$")
+_RE_PLAIN_EMAIL = re.compile(r"^\s*<?([^<>\s]+@[^<>\s]+)>?\s*$")
+
+
+def _parse_recipient(raw):
+    text = _RE_MAILTO_DUP.sub("", raw or "").strip().strip(";,")
+    if not text:
+        return None
+    m = _RE_NAME_EMAIL.match(text)
+    if m:
+        name, email = m.group(1).strip(), m.group(2).strip().lower()
+        return {"label": name or email, "email": email, "full": f"{name} <{email}>" if name else email}
+    m = _RE_PLAIN_EMAIL.match(text)
+    if m:
+        email = m.group(1).strip().lower()
+        return {"label": email, "email": email, "full": email}
+    return {"label": text, "email": "", "full": text}
+
+
+def _format_history_event(row):
+    item = dict(row)
+    raw_body = item.get("body") or ""
+    cleaned = _RE_MAILTO_DUP.sub("", raw_body)
+    display_name = (item.get("name") or "").strip()
+    display_email = (item.get("author_email") or "").strip().lower()
+    cc_list = []
+    seen_cc = set()
+
+    def add_cc_line(line_val):
+        for chunk in re.split(r"\s*[;,]\s*", line_val):
+            rec = _parse_recipient(chunk)
+            if not rec:
+                continue
+            key = (rec["email"] or rec["label"]).casefold()
+            if key and key not in seen_cc:
+                seen_cc.add(key)
+                cc_list.append(rec)
+
+    lines = cleaned.splitlines()
+    idx = 0
+    # Parse leading email headers (De:, Para:, CC:) injected by maildesk or replies
+    while idx < len(lines):
+        line = lines[idx].strip()
+        if not line:
+            if idx > 0:
+                idx += 1
+                break
+            idx += 1
+            continue
+        m_from = re.match(r"^(?:De|From)\s*:\s*(.+)$", line, re.IGNORECASE)
+        if m_from and idx == 0:
+            rec = _parse_recipient(m_from.group(1))
+            if rec:
+                if rec["email"]:
+                    display_email = rec["email"]
+                if rec["label"] and rec["label"].lower() != rec["email"]:
+                    display_name = rec["label"]
+                elif display_name.lower() in ("correo de soporte", "soporte", ""):
+                    display_name = rec["label"]
+            idx += 1
+            continue
+        m_cc = re.match(r"^CC\s*:\s*(.+)$", line, re.IGNORECASE)
+        if m_cc and idx <= 3:
+            add_cc_line(m_cc.group(1))
+            idx += 1
+            continue
+        m_to = re.match(r"^(?:Para|To)\s*:\s*(.+)$", line, re.IGNORECASE)
+        if m_to and idx <= 3:
+            idx += 1
+            continue
+        break
+
+    rest = "\n".join(lines[idx:]).strip()
+    quoted_body = ""
+    parts = _RE_QUOTED_SPLIT.split(rest, maxsplit=1)
+    if len(parts) == 2:
+        main_part, quoted_body = parts[0].strip(), parts[1].strip()
+    else:
+        main_part = rest
+
+    # Collect CC recipients from quoted thread headers if none were in the top header
+    if not cc_list and quoted_body:
+        for m in _RE_CC_HEADER.finditer(quoted_body):
+            add_cc_line(m.group(1))
+
+    # If display_name is still just an email, check if the quoted thread has the sender's full name
+    if display_email and display_name.lower() == display_email and quoted_body:
+        m_named = re.search(
+            r"(?:De|From)\s*:\s*\"?([^<\r\n\"]+?)\"?\s*<" + re.escape(display_email) + r">",
+            quoted_body,
+            re.IGNORECASE,
+        )
+        if m_named:
+            display_name = m_named.group(1).strip()
+
+    main_part = _RE_CID_LINE.sub("", main_part).strip()
+    main_part = re.sub(r"\n{3,}", "\n\n", main_part)
+    if quoted_body:
+        quoted_body = _RE_CID_LINE.sub("", quoted_body).strip()
+        quoted_body = re.sub(r"\n{3,}", "\n\n", quoted_body)
+
+    item["display_name"] = display_name or item.get("name") or "Usuario"
+    item["display_email"] = display_email if display_email and display_email != item["display_name"].lower() else ""
+    item["cc_list"] = cc_list
+    item["clean_body"] = main_part or raw_body
+    item["quoted_body"] = quoted_body
+    return item
+
+
 def initialize():
     db = DB()
     ident = "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY"
@@ -1297,8 +1413,9 @@ def portal(db, env, append_header):
                 message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else ("Incidencia reasignada correctamente." if reassigning else "Seguimiento guardado correctamente.")
                 return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=message)).encode()
             return redirect(destination)
-        history=db.rows("""SELECT e.*,u.name,private.event AS private FROM events e JOIN users u ON u.id=e.author
+        raw_history=db.rows("""SELECT e.*,u.name,COALESCE(u.email,'') AS author_email,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
+        history=[_format_history_event(r) for r in raw_history]
         if permissions["admin_catalogs"]:
             import ai_triage
             import smart_triage

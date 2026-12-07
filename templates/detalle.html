@@ -18,7 +18,7 @@
     <div class="meta-item meta-item-wide"><dt>Correo del solicitante</dt><dd>{{requester_email|default('No registrado',true)}}</dd></div>
     <div class="meta-item"><dt>Última actividad</dt><dd>{{item.updated|fecha}}</dd></div>
   </dl>
-  {% if can_chat or permissions.get("admin_delete",false) %}<div class="issue-detail-links">{% if can_chat %}<a href="/incidencias/{{item.id}}/chat">Abrir chat de la incidencia</a>{% endif %}{% if permissions.get("admin_delete",false) %}<a class="issue-delete-link issue-delete-text" href="/incidencias/{{item.id}}/eliminar">Eliminar incidencia</a>{% endif %}</div>{% endif %}
+  {% if permissions.get("admin_delete",false) %}<div class="issue-detail-links"><a class="issue-delete-link issue-delete-text" href="/incidencias/{{item.id}}/eliminar">Eliminar incidencia</a></div>{% endif %}
 </section>
 <div class="issue-request-column">
 <section class="card issue-request-body"><h2>Solicitud original</h2><h3>Descripción e impacto</h3><p class="prose">{{item.impact or 'No se registró una descripción.'}}</p></section>
@@ -66,5 +66,76 @@
 {% if zoho_source|default(none) %}<details class="card issue-detail-extra"><summary>Referencia de origen · Zoho</summary><dl><dt>ID original</dt><dd>{{zoho_source.id}}</dd><dt>Estado original</dt><dd>{{zoho_source.Status}}</dd><dt>Técnico original</dt><dd>{{zoho_source.Technician or 'Sin asignar'}}</dd><dt>Grupo original</dt><dd>{{zoho_source.GRUPO or 'Sin clasificación'}}</dd><dt>Fecha de creación original</dt><dd>{{zoho_source['Created Date']}}</dd>{% if zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time') %}<dt>Fecha original de resolución o cierre</dt><dd>{{zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time')}}</dd>{% endif %}{% if zoho_source.get('Resolution submitted by') %}<dt>Resolución registrada por</dt><dd>{{zoho_source['Resolution submitted by']}}</dd>{% endif %}{% if zoho_source.get('Resolution') %}<dt>Respuesta original</dt><dd class="prose">{{zoho_source.Resolution}}</dd>{% endif %}{% if zoho_source['Duplicate IDs'] %}<dt>Referencias asociadas</dt><dd>{{zoho_source['Duplicate IDs']|join(', ')}}</dd>{% endif %}</dl></details>{% endif %}
 {% macro history_attachments(files) %}<ul class="history-attachments">{% for f in files %}<li>{{art('paperclip')}}<span>{{f.filename}}</span><a href="/incidencias/{{item.id}}/archivos/{{f.id}}?ver=1" target="_blank" rel="noopener" aria-label="Abrir {{f.filename}}">Abrir</a><a href="/incidencias/{{item.id}}/archivos/{{f.id}}" download aria-label="Descargar {{f.filename}}">Descargar</a></li>{% endfor %}</ul>{% endmacro %}
 {% if permissions.get('admin_catalogs',false) and triage_diagnostic|default({}) and triage_diagnostic.is_mail %}<section class="card" id="triage-diagnostic"><h2>Diagnóstico de clasificación automática</h2><p>Motor {{triage_diagnostic.version}} · IA {{'habilitada' if triage_diagnostic.ai_enabled else 'desactivada'}}</p><h3>Resultado registrado al recibir el correo</h3><p class="prose">{{triage_diagnostic.recorded}}</p><h3>Evaluación local actual (buzón general)</h3><dl><dt>Área sugerida</dt><dd>{{triage_diagnostic.area|default('',true) or 'Sin área inequívoca'}}</dd><dt>Clasificación sugerida</dt><dd>{{triage_diagnostic.classification|default('',true) or 'Pendiente'}}</dd><dt>Motivo</dt><dd>{{triage_diagnostic.reason|default('No disponible',true)}}</dd></dl><p>Esta evaluación no modifica el ticket ni consulta servicios externos. El buzón específico y la configuración vigente al recibir el correo pueden diferir.</p></section>{% endif %}
-<section class="card issue-history"><div class="issue-history-heading"><h2>Historial de la incidencia</h2><p>Más reciente primero</p></div>{% for e in history %}<article class="row"><small>{{e.stamp|fecha}} · {{e.name}}{{" · Nota interna" if e.private}}</small><p class="prose">{{e.body}}</p>{% set linked=(event_files|default({})).get(e.id,[]) %}{% if linked and permissions.get("download",true) %}{{history_attachments(linked)}}{% endif %}</article>{% else %}<p>Sin movimientos registrados.</p>{% endfor %}{% if unlinked_files|default([]) and permissions.get("download",true) %}<article class="row"><h3>Adjuntos históricos</h3><small>Archivos anteriores sin vínculo exacto con un movimiento.</small>{{history_attachments(unlinked_files)}}</article>{% endif %}</section>
+<section class="card issue-history sdesk-history" aria-labelledby="issue-history-title">
+  <div class="issue-history-heading sdesk-history-head">
+    <div class="sdesk-history-title-wrap">
+      <h2 id="issue-history-title">Historial de la incidencia</h2>
+      <span class="sdesk-history-count">{{history|length}} {{'movimiento' if history|length==1 else 'movimientos'}}</span>
+      <span class="sdesk-history-order">Más reciente primero</span>
+    </div>
+    {% if history %}
+    <div class="sdesk-tl-filters" role="group" aria-label="Filtrar historial">
+      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="all" checked><span>Todo</span></label>
+      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="reply"><span>Respuestas</span></label>
+      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="internal"><span>Notas internas</span></label>
+    </div>
+    {% endif %}
+  </div>
+  {% if history %}
+  <ol class="sdesk-timeline">
+    {% for e in history %}
+      {% set is_system = (not e.private) and (e.body|trim == 'Incidencia registrada.') %}
+      {% set kind = 'system' if is_system else ('internal' if e.private else 'reply') %}
+      <li class="sdesk-tl-item is-{{kind}}" data-kind="{{kind}}">
+        <span class="sdesk-tl-node" aria-hidden="true"></span>
+        <article class="sdesk-tl-card">
+          <div class="sdesk-tl-header">
+            <div class="sdesk-tl-head-main">
+              <strong class="sdesk-tl-name">{{e.display_name}}</strong>
+              {% if e.display_email %}<span class="sdesk-tl-email">{{e.display_email}}</span>{% endif %}
+              <span class="sdesk-tl-sep" aria-hidden="true">·</span>
+              <time class="sdesk-tl-time">{{e.stamp|fecha}}</time>
+              {% if e.private %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><span class="sdesk-tl-meta">Nota interna</span>{% endif %}
+            </div>
+            {% if e.cc_list %}
+            <div class="sdesk-tl-cc-row">
+              <span class="sdesk-tl-cc-label">CC:</span>
+              <span class="sdesk-tl-cc-inline">{% for rec in e.cc_list[:3] %}<span class="sdesk-tl-cc-chip" title="{{rec.email or rec.label}}">{{rec.email or rec.label}}</span>{% endfor %}</span>
+              {% if e.cc_list|length > 3 %}
+              <details class="sdesk-tl-cc-menu">
+                <summary class="sdesk-tl-cc-toggle">+{{e.cc_list|length - 3}} más</summary>
+                <ul class="sdesk-tl-cc-list" aria-label="Todos los correos en copia">
+                  {% for rec in e.cc_list %}
+                  <li><span class="sdesk-tl-cc-mail">{{rec.email or rec.label}}</span></li>
+                  {% endfor %}
+                </ul>
+              </details>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+          <div class="sdesk-tl-content">
+            {% if not is_system %}
+            <p class="prose sdesk-tl-body">{{e.clean_body}}</p>
+            {% if e.quoted_body %}
+            <details class="sdesk-tl-quoted">
+              <summary>Ver hilo de correo anterior</summary>
+              <div class="prose sdesk-tl-quoted-body">{{e.quoted_body}}</div>
+            </details>
+            {% endif %}
+            {% else %}
+            <p class="sdesk-tl-system-note">Incidencia registrada.</p>
+            {% endif %}
+            {% set linked=(event_files|default({})).get(e.id,[]) %}
+            {% if linked and permissions.get("download",true) %}{{history_attachments(linked)}}{% endif %}
+          </div>
+        </article>
+      </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="sdesk-history-empty">Sin movimientos registrados.</p>
+  {% endif %}
+  {% if unlinked_files|default([]) and permissions.get("download",true) %}<article class="sdesk-tl-unlinked"><h3>Adjuntos históricos</h3><small>Archivos anteriores sin vínculo exacto con un movimiento.</small>{{history_attachments(unlinked_files)}}</article>{% endif %}
+</section>
 {% endblock %}

@@ -2069,3 +2069,416 @@ dialog#incident-delete-dialog .sdesk-delete-foot {
   background: rgba(22, 163, 74, .14) !important;
   opacity: 1;
 }
+
+/* 23. Ancho fluido en <main> (evita espacio blanco a la derecha al reducir zoom) */
+.layout > main {
+  inline-size: 100% !important;
+  max-inline-size: none !important;
+  min-inline-size: 0 !important;
+  padding: 18px 24px 28px !important;
+  box-sizing: border-box !important;
+}
+
+/* 24. Historial de la incidencia estilo línea de tiempo (SDESK) */
+.sdesk-history {
+  padding: 18px 20px !important;
+  background: var(--sd-surface) !important;
+}
+
+.sdesk-history-head {
+  display: flex !important;
+  align-items: safe center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 10px 16px !important;
+  padding-block-end: 12px !important;
+  margin-block-end: 16px !important;
+  border-bottom: 1px solid var(--sd-border) !important;
+}
+
+.sdesk-history-title-wrap {
+  display: flex;
+  align-items: safe center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.sdesk-history-title-wrap h2 {
+  margin: 0 !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-history-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sd-surface-2);
+  border: 1px solid var(--sd-border);
+  color: var(--sd-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sdesk-history-order {
+  font-size: 12px;
+  color: var(--sd-muted);
+}
+
+.sdesk-tl-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--sd-surface-2);
+  border: 1px solid var(--sd-border);
+}
+
+.sdesk-tl-filter {
+  margin: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  cursor: pointer;
+}
+
+.sdesk-tl-filter input {
+  position: absolute;
+  opacity: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  pointer-events: none;
+}
+
+.sdesk-tl-filter span {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sd-muted);
+  transition: background .12s, color .12s;
+}
+
+.sdesk-tl-filter:has(input:checked) span {
+  background: var(--sd-surface);
+  color: var(--sd-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+
+.sdesk-tl-filter:has(input:focus-visible) span {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 1px;
+}
+
+.sdesk-history:has(input[name="tl-filter"][value="reply"]:checked) .sdesk-tl-item:not(.is-reply) {
+  display: none !important;
+}
+
+.sdesk-history:has(input[name="tl-filter"][value="internal"]:checked) .sdesk-tl-item:not(.is-internal) {
+  display: none !important;
+}
+
+.sdesk-timeline {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 0 0 22px !important;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sdesk-timeline::before {
+  content: "";
+  position: absolute;
+  inset-block: 10px 10px;
+  inset-inline-start: 7px;
+  inline-size: 2px;
+  background: var(--sd-border);
+  border-radius: 2px;
+}
+
+.sdesk-tl-item {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.sdesk-tl-node {
+  position: absolute;
+  inset-inline-start: -20px;
+  inset-block-start: 14px;
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 999px;
+  background: #94a3b8;
+  border: 2px solid var(--sd-surface);
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+
+.sdesk-tl-card {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  border-radius: 10px;
+  padding: 0;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+}
+
+.sdesk-tl-header {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--sd-border);
+  min-block-size: 0;
+}
+
+.sdesk-tl-head-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+
+.sdesk-tl-email {
+  font-size: 12px;
+  color: var(--sd-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.sdesk-tl-cc-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 11.5px;
+  color: var(--sd-muted);
+}
+
+.sdesk-tl-cc-label {
+  font-weight: 600;
+  color: var(--sd-muted);
+}
+
+.sdesk-tl-cc-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.sdesk-tl-cc-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  color: var(--sd-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  max-inline-size: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sdesk-tl-cc-menu {
+  display: inline-block;
+  position: relative;
+}
+
+.sdesk-tl-cc-toggle {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sd-border-strong);
+  background: var(--sd-surface);
+  color: var(--sd-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sdesk-tl-cc-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.sdesk-tl-cc-toggle:hover {
+  background: var(--sd-surface-2);
+}
+
+.sdesk-tl-cc-menu[open] .sdesk-tl-cc-toggle {
+  background: var(--sd-surface-2);
+}
+
+.sdesk-tl-cc-list {
+  list-style: none !important;
+  margin: 6px 0 0 !important;
+  padding: 6px 8px !important;
+  border-radius: 8px;
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-block-size: 180px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.sdesk-tl-cc-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.sdesk-tl-cc-name {
+  font-weight: 500;
+  color: var(--sd-text);
+}
+
+.sdesk-tl-cc-mail {
+  font-size: 11.5px;
+  color: var(--sd-muted);
+  overflow-wrap: anywhere;
+}
+
+.sdesk-tl-quoted {
+  margin-block-start: 4px;
+  border-top: 1px dashed var(--sd-border);
+  padding-block-start: 8px;
+}
+
+.sdesk-tl-quoted > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sd-border);
+  background: var(--sd-bg);
+  color: var(--sd-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sdesk-tl-quoted > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sdesk-tl-quoted > summary::before {
+  content: "▸";
+  font-size: 10px;
+  transition: transform .12s;
+}
+
+.sdesk-tl-quoted[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.sdesk-tl-quoted > summary:hover {
+  color: var(--sd-text);
+  background: var(--sd-surface-2);
+}
+
+.sdesk-tl-quoted-body {
+  margin-block-start: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sd-bg);
+  border: 1px solid var(--sd-border);
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  color: var(--sd-muted) !important;
+}
+
+.sdesk-tl-content {
+  padding: 11px 14px;
+  background: var(--sd-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sdesk-tl-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sd-text);
+}
+
+.sdesk-tl-sep {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.sdesk-tl-time,
+.sdesk-tl-meta {
+  font-size: 12px;
+  color: var(--sd-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sdesk-tl-body {
+  margin: 0 !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-tl-system-note {
+  margin: 0 !important;
+  font-size: 12.5px !important;
+  color: var(--sd-muted) !important;
+}
+
+.sdesk-history .history-attachments {
+  list-style: none !important;
+  margin: 4px 0 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+.sdesk-history .history-attachments li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--sd-surface-2);
+  border: 1px solid var(--sd-border);
+  font-size: 12px;
+}
+
+.sdesk-history-empty {
+  margin: 0;
+  padding: 16px 0 4px;
+  font-size: 13px;
+  color: var(--sd-muted);
+}
+
+.sdesk-tl-unlinked {
+  margin-block-start: 14px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--sd-border);
+}
