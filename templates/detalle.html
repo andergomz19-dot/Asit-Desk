@@ -39,7 +39,7 @@
             {% if msg.date_label %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><time class="sdesk-tl-time">{{msg.date_label}}</time>{% endif %}
             {% if msg.cc_list %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><span class="sdesk-tl-meta">{{msg.cc_list|length}} {{'copia' if msg.cc_list|length==1 else 'copias'}}</span>{% endif %}
           </div>
-          <span class="sdesk-tl-chevron" aria-hidden="true">{{art('chevron-down')}}</span>
+          <span class="sdesk-tl-chevron" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
         </summary>
         {% if msg.cc_list %}
         <div class="sdesk-tl-cc-bar">
@@ -71,7 +71,24 @@
   <p class="prose">{{request_thread[0].body if request_thread|default([]) else (item.impact or 'No se registró una descripción.')}}</p>
   {% endif %}
 </section>
-{% if attached and permissions.get('download',true) %}<section class="card"><h2>Archivos adjuntos</h2><ul>{% for file in attached %}<li><a href="/incidencias/{{item.id}}/archivos/{{file.id}}" download>{{file.filename}}</a></li>{% endfor %}</ul></section>{% endif %}
+{% if attached and permissions.get('download',true) %}
+<details class="card sdesk-attachments-bar">
+  <summary class="sdesk-attachments-summary">
+    <span class="sdesk-attachments-title">{{art('paperclip')}}<span>Archivos adjuntos</span><span class="sdesk-history-count">{{attached|length}}</span></span>
+    <span class="sdesk-tl-chevron" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+  </summary>
+  <ul class="sdesk-attachments-list">
+    {% for file in attached %}
+    <li>
+      <a class="sdesk-attach-chip" href="/incidencias/{{item.id}}/archivos/{{file.id}}" download title="{{file.filename}}">
+        {{art('paperclip')}}
+        <span class="sdesk-attach-name">{{file.filename}}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
 </div>
 {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form">{{token()}}
 <input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
@@ -122,13 +139,6 @@
       <span class="sdesk-history-count">{{history|length}} {{'movimiento' if history|length==1 else 'movimientos'}}</span>
       <span class="sdesk-history-order">Más reciente primero</span>
     </div>
-    {% if history %}
-    <div class="sdesk-tl-filters" role="group" aria-label="Filtrar historial">
-      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="all" checked><span>Todo</span></label>
-      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="reply"><span>Respuestas</span></label>
-      <label class="sdesk-tl-filter"><input type="radio" name="tl-filter" value="internal"><span>Notas internas</span></label>
-    </div>
-    {% endif %}
   </div>
   {% if history %}
   <ol class="sdesk-timeline">

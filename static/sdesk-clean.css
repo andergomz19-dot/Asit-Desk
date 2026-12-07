@@ -2128,61 +2128,6 @@ dialog#incident-delete-dialog .sdesk-delete-foot {
   color: var(--sd-muted);
 }
 
-.sdesk-tl-filters {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--sd-surface-2);
-  border: 1px solid var(--sd-border);
-}
-
-.sdesk-tl-filter {
-  margin: 0 !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  cursor: pointer;
-}
-
-.sdesk-tl-filter input {
-  position: absolute;
-  opacity: 0;
-  inline-size: 1px;
-  block-size: 1px;
-  pointer-events: none;
-}
-
-.sdesk-tl-filter span {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--sd-muted);
-  transition: background .12s, color .12s;
-}
-
-.sdesk-tl-filter:has(input:checked) span {
-  background: var(--sd-surface);
-  color: var(--sd-text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
-}
-
-.sdesk-tl-filter:has(input:focus-visible) span {
-  outline: 2px solid var(--sd-accent);
-  outline-offset: 1px;
-}
-
-.sdesk-history:has(input[name="tl-filter"][value="reply"]:checked) .sdesk-tl-item:not(.is-reply) {
-  display: none !important;
-}
-
-.sdesk-history:has(input[name="tl-filter"][value="internal"]:checked) .sdesk-tl-item:not(.is-internal) {
-  display: none !important;
-}
-
 .sdesk-timeline {
   list-style: none !important;
   margin: 0 !important;
@@ -2588,4 +2533,108 @@ dialog#incident-delete-dialog .sdesk-delete-foot {
 .sdesk-request-timeline .sdesk-tl-item.is-primary-request .sdesk-tl-body {
   font-size: 14px !important;
   line-height: 1.65 !important;
+}
+
+/* 26. Barra plegable compacta de Archivos adjuntos */
+.issue-request-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+details.card.sdesk-attachments-bar {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 10px !important;
+  background: var(--sd-surface) !important;
+  overflow: clip;
+}
+
+.sdesk-attachments-summary {
+  list-style: none !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--sd-surface);
+  transition: background .12s;
+}
+
+.sdesk-attachments-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sdesk-attachments-summary:hover {
+  background: #f8fafc;
+}
+
+details.sdesk-attachments-bar[open] > .sdesk-attachments-summary {
+  background: #f8fafc;
+  border-bottom: 1px solid var(--sd-border);
+}
+
+details.sdesk-attachments-bar[open] > .sdesk-attachments-summary .sdesk-tl-chevron {
+  transform: rotate(0deg);
+}
+
+.sdesk-attachments-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sd-text);
+}
+
+.sdesk-attachments-title svg {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--sd-muted);
+}
+
+.sdesk-attachments-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 10px 14px !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+.sdesk-attach-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  max-inline-size: 260px;
+  padding: 5px 10px !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--sd-border) !important;
+  background: var(--sd-bg) !important;
+  color: var(--sd-text) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  transition: background .12s, border-color .12s;
+}
+
+.sdesk-attach-chip:hover {
+  background: var(--sd-surface-2) !important;
+  border-color: var(--sd-border-strong) !important;
+}
+
+.sdesk-attach-chip svg {
+  inline-size: 13px;
+  block-size: 13px;
+  color: var(--sd-muted);
+  flex-shrink: 0;
+}
+
+.sdesk-attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
