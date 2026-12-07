@@ -549,7 +549,7 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path=="/api/admin/incidencias/eliminar-seleccion" else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))
@@ -757,6 +757,44 @@ def portal(db, env, append_header):
         folios=issue_lifecycle.delete_many(db,uid,form,now,PG,Notice)
         env["desk.action"]="Eliminación masiva de "+str(len(folios))+" incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"deleted":len(folios),"folios":folios}).encode()
+    if path=="/api/admin/incidencias/estado-seleccion":
+        if not (permissions.get("admin_bulk",False) or permissions.get("admin_status",False) or admin):
+            raise Notice("No tienes permiso para cambiar el estado en lote.",403)
+        if method!="POST":
+            raise Notice("Método no disponible.",405)
+        target=form.get("target","")
+        if target not in ("Resuelta","Cerrada"):
+            raise Notice("Estado destino inválido.")
+        sel=form.get("selection")
+        if not isinstance(sel,list) or not 1<=len(sel)<=2000:
+            raise Notice("Selecciona al menos una incidencia.")
+        note=(form.get("note") or "").strip()[:1000]
+        ids=[]
+        for item_sel in sel:
+            if isinstance(item_sel,dict) and str(item_sel.get("id","")).isdigit():
+                ids.append(int(item_sel["id"]))
+        ids=list(dict.fromkeys(ids))
+        if not ids:
+            raise Notice("Selección inválida.")
+        updated_ids=[]
+        for iid in ids:
+            row=db.one("SELECT id,state,updated FROM issues WHERE id=?",iid)
+            if not row:
+                continue
+            old_state=row["state"]
+            new_ts=max(now,(row["updated"] or 0)+1)
+            db.run("UPDATE issues SET state=?,updated=? WHERE id=?",target,new_ts,iid)
+            db.run("UPDATE issue_sla SET sla_completed_at=COALESCE(sla_completed_at,?),resolved_at=COALESCE(resolved_at,?) WHERE issue=?",now,now,iid)
+            triage.resolution(db,iid,uid,target)
+            body=f"Estado: {old_state} → {target} (acción masiva sin correo)"
+            if note:
+                body+="\nNota de cierre: "+note
+            ev=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,body,now)
+            if ev:
+                db.run("INSERT INTO internal_events VALUES(?)",ev["id"])
+            updated_ids.append(iid)
+        env["desk.action"]=f"Cambio masivo a {target} de {len(updated_ids)} incidencias"
+        return 200,[("Content-Type","application/json")],json.dumps({"updated":len(updated_ids),"ids":updated_ids,"target":target}).encode()
     access_policy.check_module(permissions,path,Notice)
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
