@@ -386,6 +386,7 @@ def main():
         desk.maildesk.receive(db,legacy_message)
         legacy=db.one("SELECT id FROM issues WHERE title=?",legacy_message["subject"])["id"]
         db.run("DELETE FROM mail_attachment_scans WHERE message=?",legacy_message["id"])
+        db.run("DELETE FROM mail_attachment_scans_v2 WHERE message=?",legacy_message["id"])
         db.conn.commit()
         original_graph=desk.maildesk.graph
         def attachment_graph(url,token):
@@ -407,6 +408,31 @@ def main():
         lv=db.one("SELECT updated FROM issues WHERE id=?",legacy)["updated"]
         call("/incidencias/"+str(legacy)+"/eliminar",data=dict(version=lv,confirmacion=f"{legacy:05d}",motivo="Prueba recuperación"),status=303)
         assert not db.one("SELECT issue FROM mail_attachment_scans WHERE issue=?",legacy)
+        # Inline-only Outlook messages have hasAttachments=false; store a
+        # byte-verified image, and backfill a previously scanned message.
+        from unittest.mock import patch
+        png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSxkAAAAASUVORK5CYII=")
+        inline_message=dict(incoming_file,id="inline-only",conversationId="inline-thread",subject="Imagen pegada",hasAttachments=False)
+        def inline_graph(url,token):
+            if "/attachments?" in url:return {"value":[{"id":"inline-png","name":"captura.png","size":len(png),"isInline":True,"@odata.type":"#microsoft.graph.fileAttachment"}]}
+            if url.endswith("/attachments/inline-png"):return {"contentBytes":base64.b64encode(png).decode(),"isInline":True,"contentId":"captura"}
+            return inline_message
+        with patch.object(desk.maildesk,"graph",side_effect=inline_graph):
+            files,skipped=desk.maildesk.fetch_attachments(inline_message["id"],"fake")
+            assert files==[("captura.png",png,True)] and not skipped
+            desk.maildesk.receive(db,inline_message,files,skipped)
+            inline_id=db.one("SELECT id FROM issues WHERE title=?","Imagen pegada")["id"]
+            db.conn.commit()
+            fid=db.one("SELECT f.id FROM issue_files f JOIN mail_inline_images m ON m.file=f.id WHERE f.issue=?",inline_id)["id"]
+            assert b"Im" in call("/incidencias/"+str(inline_id))[0]
+            assert ('src="/incidencias/'+str(inline_id)+'/archivos/'+str(fid)+'?ver=1"').encode() in call("/incidencias/"+str(inline_id))[0]
+            assert call("/incidencias/"+str(inline_id)+"/archivos/"+str(fid)+"?ver=1")[0]==png
+            # Historical repair must not create duplicate files.
+            db.run("DELETE FROM mail_attachment_scans_v2 WHERE message=?",inline_message["id"])
+            db.conn.commit()
+            desk.maildesk.recover_inline_history(db,"fake")
+            desk.maildesk.recover_inline_history(db,"fake")
+            assert db.one("SELECT COUNT(*) AS n FROM issue_files WHERE issue=?",inline_id)["n"]==1
         # The closure catalogue must be derived from the ticket and live IAM.
         db.run("INSERT INTO projects(name,description,owner) VALUES('PEMEX','',1),('Nacional Financiera','',1)")
         db.run("INSERT INTO closure_options(code,category,name,normalized,active) VALUES('obsolete-area','area','Área obsoleta','área obsoleta',1)")
@@ -446,10 +472,10 @@ def main():
         detail="/incidencias/"+str(rid)
         lookup=detail+"/cc-sugerencias?q="
         raw,headers=call(lookup+"cc-test")
-        assert json.loads(raw)=={"suggestions":[{"name":"Técnico válido","email":f"cc-test-{tech}@example.test"}],"corporate":False}
+        assert json.loads(raw)=={"suggestions":[{"name":"Técnico válido","email":f"cc-test-{tech}@example.test"}],"corporate":False,"directory_status":"unconnected"}
         assert "no-store" in headers["Cache-Control"]
-        assert json.loads(call(lookup+"c")[0])=={"suggestions":[],"corporate":False}
-        assert json.loads(call(lookup+"%25%25")[0])=={"suggestions":[],"corporate":False}
+        assert json.loads(call(lookup+"c")[0])=={"suggestions":[],"corporate":False,"directory_status":"query"}
+        assert json.loads(call(lookup+"%25%25")[0])=={"suggestions":[],"corporate":False,"directory_status":"query"}
         call(lookup+"cc-test",cookie="requester",status=403)
         version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
         reply=dict(version=version,state="Resuelta",body="Respuesta CC sin historial",action="send")
@@ -506,8 +532,12 @@ def main():
         desk.maildesk.receive(db,message)
         assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==before
         with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",return_value={"value":[{"displayName":"Contacto corporativo","mail":"corp@example.test"}]}):
-            suggestions,corp=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
-            assert corp and suggestions[0]["email"]=="corp@example.test"
+            suggestions,corp,directory_status=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
+            assert corp and directory_status=="available" and suggestions[0]["email"]=="corp@example.test"
+        from urllib.error import HTTPError
+        with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",side_effect=HTTPError("https://graph.microsoft.com/v1.0/users",403,"Forbidden",{},None)):
+            suggestions,corp,directory_status=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
+            assert not corp and directory_status=="consent_required"
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")

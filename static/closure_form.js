@@ -176,7 +176,10 @@
         if (pending === request && document.activeElement === input) {
           const existing=new Set(input.value.split(",").slice(0,-1).map(x=>x.trim().toLowerCase()));
           display(data.suggestions.filter(row => row && typeof row.email === 'string' && !existing.has(row.email.toLowerCase())));
-          if(data.corporate===false)status.textContent+=" Directorio corporativo no disponible; sugerencias locales.";
+          if(data.corporate===false){
+            const reasons={consent_required:"Microsoft requiere autorización del directorio (User.ReadBasic.All). Solicita al administrador reconectar Outlook.",unconnected:"El buzón general no está conectado a Microsoft.",unavailable:"Microsoft no respondió correctamente. Intenta de nuevo."};
+            status.textContent+=" "+(reasons[data.directory_status]||"Directorio corporativo no disponible.")+" Se muestran sugerencias locales.";
+          }
         }
       } catch (error) {
         if (pending === request && document.activeElement === input) {

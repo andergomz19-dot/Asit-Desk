@@ -37,6 +37,8 @@ def install(db, ident):
         "mail_global_seen(identity TEXT PRIMARY KEY, issue INTEGER REFERENCES issues(id) ON DELETE SET NULL, mailbox TEXT NOT NULL)",
         "mail_requester_names(issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, name TEXT NOT NULL)",
         "mail_attachment_scans(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id))",
+        "mail_attachment_scans_v2(message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE)",
+        "mail_inline_images(file INTEGER PRIMARY KEY REFERENCES issue_files(id) ON DELETE CASCADE)",
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
         "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
@@ -160,15 +162,21 @@ def remove_follower(db,iid,address):
 def directory_suggestions(db,project,area,query,recipient,actor):
     local=copy_suggestions(db,project,area,query,recipient,actor)
     query=query.strip()
-    if not 2<=len(query)<=80 or not any(ch.isalnum() for ch in query):return local,False
+    if not 2<=len(query)<=80 or not any(ch.isalnum() for ch in query):return local,False,"query"
     account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",MAILBOX)
-    if not account:return local,False
+    if not account:return local,False,"unconnected"
     try:
         # Request only the delegated basic profile scope. Do not replace the
         # mailbox worker's refresh token from a concurrent HTTP request.
-        auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"],scope="https://graph.microsoft.com/User.ReadBasic.All")
+        try:
+            auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"],scope="https://graph.microsoft.com/User.ReadBasic.All")
+        except HTTPError as exc:
+            if exc.code not in (400,401,403):raise
+            # Existing sessions may already have granted Graph scopes.
+            auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"])
         literal=query.replace("'","''")
-        params={"$select":"displayName,mail","$top":"20","$filter":f"startswith(displayName,'{literal}') or startswith(mail,'{literal}')"}
+        fields=("displayName","givenName","surname","mail","userPrincipalName")
+        params={"$select":"displayName,mail","$top":"30","$filter":" or ".join(f"startswith({field},'{literal}')" for field in fields)}
         data=graph("https://graph.microsoft.com/v1.0/users?"+urlencode(params),auth["access_token"])
         found=[]
         seen=set()
@@ -179,9 +187,11 @@ def directory_suggestions(db,project,area,query,recipient,actor):
                 seen.add(email.casefold())
         for row in local:
             if row["email"].casefold() not in seen:found.append(row)
-        return found[:20],True
+        return found[:20],True,"available"
+    except HTTPError as exc:
+        return local,False,"consent_required" if exc.code in (400,401,403) else "unavailable"
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
-        return local,False
+        return local,False,"unavailable"
 
 def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email=""):
     """One transactional notification per effective operation, never for a draft."""
@@ -562,8 +572,8 @@ def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-c
         data = response.read()
         return json.loads(data) if data else {}
 
-MAX_INBOUND_FILES=5
-MAX_INBOUND_BYTES=5*1024*1024
+MAX_INBOUND_FILES=25
+MAX_INBOUND_BYTES=20*1024*1024
 
 def fetch_attachments(message_id,token,graph_root=GRAPH):
     """Retrieve actual file bytes from Graph, not attachment names in HTML."""
@@ -574,8 +584,6 @@ def fetch_attachments(message_id,token,graph_root=GRAPH):
     for _ in range(10):
         page=graph(url,token)
         for item in page.get("value",[]):
-            if item.get("isInline"):
-                continue
             name="".join(ch for ch in str(item.get("name") or "archivo") if ch.isprintable()).replace("/", "_").replace("\\", "_")[:180] or "archivo"
             if item.get("@odata.type")!="#microsoft.graph.fileAttachment":
                 skipped.append(name+" (tipo no admitido)")
@@ -595,7 +603,12 @@ def fetch_attachments(message_id,token,graph_root=GRAPH):
             if len(data)>MAX_INBOUND_BYTES-total:
                 skipped.append(name+" (límite de tamaño)")
                 continue
-            files.append((name,data))
+            inline=bool(item.get("isInline") or detail.get("isInline") or detail.get("contentId"))
+            # Only byte-verified passive image types can be displayed in the portal.
+            if inline and image_mime(data):
+                files.append((name,data,True))
+            else:
+                files.append((name,data))
             total+=len(data)
         url=page.get("@odata.nextLink")
         if not url:
@@ -603,20 +616,42 @@ def fetch_attachments(message_id,token,graph_root=GRAPH):
     skipped.append("Listado de adjuntos excedió el límite de páginas")
     return files,skipped
 
-def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None):
-    if not db.run("INSERT INTO mail_attachment_scans(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid).rowcount:
+def image_mime(data):
+    return next((mime for signature,mime in ((b"\x89PNG\r\n\x1a\n","image/png"),
+        (b"\xff\xd8\xff","image/jpeg"),(b"GIF87a","image/gif"),(b"GIF89a","image/gif")) if data.startswith(signature)),None)
+
+def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,backfill=False):
+    if not db.run("INSERT INTO mail_attachment_scans_v2(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid).rowcount:
         return
+    db.run("INSERT INTO mail_attachment_scans(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid)
+    if backfill:
+        # Older versions lacked per-attachment IDs. Do not duplicate identical
+        # bytes and filenames already retained for the same issue.
+        existing={(r["filename"],hashlib.sha256(bytes(r["content"])).digest()):r["id"] for r in db.rows(
+            "SELECT id,filename,content FROM issue_files WHERE issue=? AND id NOT IN (SELECT file FROM internal_files)",iid)}
+        missing=[]
+        for entry in files:
+            filename,data=entry[:2]
+            fid=existing.get((filename,hashlib.sha256(data).digest()))
+            if fid is not None:
+                if len(entry)>2 and entry[2]:
+                    db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",fid)
+            else:missing.append(entry)
+        files=missing
     if files:
         if chat_id is None:
             chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                            iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
         file_ids=[]
-        for filename,data in files:
+        for entry in files:
+            filename,data=entry[:2]
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
+            if len(entry)>2 and entry[2]:
+                db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",fid)
             db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
             file_ids.append(fid)
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
-               "Archivos recibidos por correo: "+", ".join(n for n,_ in files),now)["id"]
+               "Archivos recibidos por correo: "+", ".join(entry[0] for entry in files),now)["id"]
         from workflow import link_event_files
         link_event_files(db,event,file_ids)
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
@@ -638,15 +673,42 @@ def recover_attachments(db,token,mailbox=MAILBOX,graph_root=GRAPH):
             sender=(message.get("from") or {}).get("emailAddress",{}).get("address","").strip().lower()
             if sender!=row["address"].strip().lower() or mailbox+":"+(message.get("conversationId") or message["id"])!=row["conversation"]:
                 files,skipped=[],["No se pudo comprobar la correspondencia del mensaje original"]
-            elif message.get("hasAttachments"):
-                files,skipped=fetch_attachments(row["message"],token) if mailbox==MAILBOX else fetch_attachments(row["message"],token,graph_root)
             else:
-                files,skipped=[],[]
+                # Graph hasAttachments is false for inline-only messages.
+                files,skipped=fetch_attachments(row["message"],token) if mailbox==MAILBOX else fetch_attachments(row["message"],token,graph_root)
         except HTTPError as exc:
             if exc.code!=404:
                 raise
             files,skipped=[],["Mensaje o adjunto original no disponible en Outlook"]
         store_attachments(db,row["issue"],message_key(mailbox,row["message"]),files,skipped,row["reporter"],int(time.time()))
+        db.conn.commit()
+
+def recover_inline_history(db,token,mailbox=MAILBOX,graph_root=GRAPH):
+    """Recheck previously scanned inbound messages in bounded batches."""
+    prefix=mailbox+":"
+    # Original general mailbox message keys are unprefixed; other mailboxes
+    # use a mailbox prefix. Never fetch a different mailbox's messages.
+    match="s.message NOT LIKE '%:%'" if mailbox==MAILBOX else "substr(s.message,1,?)=?"
+    args=() if mailbox==MAILBOX else (len(prefix),prefix)
+    rows=db.rows("""SELECT s.message,s.issue,t.address,o.conversation,i.reporter
+        FROM mail_attachment_scans s JOIN issues i ON i.id=s.issue
+        JOIN mail_threads t ON t.issue=s.issue JOIN outlook_threads o ON o.issue=s.issue
+        LEFT JOIN mail_attachment_scans_v2 v ON v.message=s.message
+        WHERE v.message IS NULL AND """+match+""" AND substr(o.conversation,1,?)=?
+        ORDER BY s.issue DESC,s.message LIMIT 10""",*args,len(prefix),prefix)
+    for row in rows:
+        mid=row["message"] if mailbox==MAILBOX else row["message"][len(prefix):]
+        try:
+            message=graph(graph_root+"/messages/"+quote(mid,safe="")+"?$select=id,conversationId,from,hasAttachments",token)
+            sender=(message.get("from") or {}).get("emailAddress",{}).get("address","").strip().lower()
+            if sender!=row["address"].strip().lower() or prefix+(message.get("conversationId") or message.get("id",""))!=row["conversation"]:
+                files,skipped=[],["No se pudo verificar el correo histórico"]
+            else:
+                files,skipped=fetch_attachments(mid,token,graph_root)
+        except HTTPError as exc:
+            if exc.code!=404:raise
+            files,skipped=[],["Correo histórico no disponible en Outlook"]
+        store_attachments(db,row["issue"],row["message"],files,skipped,row["reporter"],int(time.time()),backfill=True)
         db.conn.commit()
 
 def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
@@ -679,7 +741,9 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
                 if exc.code == 404:
                     continue
                 raise
-            files,skipped=(fetch_attachments(message["id"],token) if mailbox==MAILBOX else fetch_attachments(message["id"],token,graph_root)) if message.get("hasAttachments") else ([],[])
+            # Inline-only emails report hasAttachments=false. Enumerate the
+            # actual attachment collection instead of trusting that flag.
+            files,skipped=fetch_attachments(message["id"],token) if mailbox==MAILBOX else fetch_attachments(message["id"],token,graph_root)
             if mailbox==MAILBOX:
                 receive(db,message,files,skipped)
             else:
@@ -693,6 +757,7 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         recover_attachments(db,token)
     else:
         recover_attachments(db,token,mailbox,graph_root)
+    recover_inline_history(db,token,mailbox,graph_root)
     for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio,c.address AS copy_address,fd.tag AS follower_tag FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
             LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id

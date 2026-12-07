@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block content %}
 <h1>Buzones de correo por área</h1>
 <section class="card"><p>El buzón general mantiene su flujo habitual. Cada buzón de área recibe solicitudes para su departamento y responde desde la cuenta original.</p>
+<p><strong>Directorio corporativo CC:</strong> el buzón general necesita el permiso delegado de Microsoft Graph <code>User.ReadBasic.All</code>. Configúralo en Entra y pulsa Reconectar en el buzón general para otorgar consentimiento. La conexión anterior se conserva si no se completa la autorización.</p>
 <p>URI de redirección de Microsoft Entra: <code>{{callback}}</code></p>
 <div style="overflow-x:auto"><table><thead><tr><th>Departamento</th><th>Buzón</th><th>Tipo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
 {% for b in accounts %}<tr><td>{{b.area or 'Mesa de servicio general'}}</td><td>{{b.mailbox}}</td><td>{{'Compartido' if b.mode=='shared' else 'Cuenta propia'}}</td>
