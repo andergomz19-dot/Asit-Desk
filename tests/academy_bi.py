@@ -111,6 +111,27 @@ def main():
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
         assert b"Reportes BI" in call("/reportes?"+params)[0]
+        prefs="/api/reportes/preferencias"
+        original=api(prefs)["settings"]
+        assert original==data["dashboard"]["settings"]
+        assert sum(data["visual_charts"]["priorities"]["values"])==2
+        assert sum(data["visual_charts"]["workload"]["values"])==1
+        assert sum(data["visual_charts"]["operational"]["values"])==2
+        import copy
+        personal=copy.deepcopy(original)
+        personal["theme"]="dark";personal["palette"]="aurora";personal["motion"]=False
+        personal["widgets"][0]["type"]="bar";personal["widgets"][0]["width"]="full"
+        personal["widgets"][1]["visible"]=False
+        personal["widgets"].reverse()
+        personal["kpis"]=["total","compliance"]
+        assert api(prefs,method="POST",payload={"settings":personal})["settings"]==personal
+        assert api(prefs)["settings"]==personal
+        assert api(data_path+"?"+params)["dashboard"]["settings"]==personal
+        assert api(prefs,cookie="denied")["settings"]==original
+        api(prefs,method="POST",payload={"settings":personal},csrf="wrong",expected=403)
+        api(prefs,method="POST",payload={"settings":dict(personal,kpis=["arbitrary"])},expected=400)
+        api(prefs,method="POST",payload={"settings":dict(personal,uid=uid)},expected=400)
+        assert api(prefs,method="POST",payload={"action":"reset"})["settings"]==original
         report_path="/reportes/exportar-excel-bi?"+params
         executive=load_workbook(io.BytesIO(call(report_path+"&entrega=ejecutivo")[0]))
         assert executive.sheetnames[0]=="Informe_Ejecutivo"
@@ -332,6 +353,8 @@ def main():
         db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'reports',0)",learner)
         db.conn.commit()
         api(data_path+"?"+params,expected=403)
+        api("/api/reportes/preferencias",expected=403)
+        api("/api/reportes/preferencias",method="POST",payload={"action":"reset"},expected=403)
         call("/reportes/exportar-excel-bi?"+params,expected=403)
         for fmt in ("ejecutivo","pdf","areas"):
             call("/reportes/exportar-excel-bi?"+params+"&entrega="+fmt,expected=403)

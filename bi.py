@@ -11,11 +11,12 @@ from openpyxl.utils import get_column_letter
 from clients import CLIENTS,project_client
 import sla_catalog
 import bi_explorer as explorer
+import bi_dashboard as dashboard
 
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
-ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name"}
+ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
 METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
 
@@ -209,7 +210,14 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         age_hours=r["age_hours"],assignment_hours=r["assignment_hours"],reopened=r["reopened"],
         updated=day(r["updated"]).isoformat(),sla_group=r["sla_group"],age_group=r["age_group"],month=r["month"])
         for r in sorted(detail_rows,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
-    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
+    visual_kpis=[]
+    for key in ("compliance","overdue","unassigned","median"):
+        val=explorer.measure(current,key);prior=explorer.measure(previous,key)
+        delta=None if val is None or prior is None or f["drill_date"] else round(val-prior,2)
+        visual_kpis.append(dict(key=key,label=explorer.MEASURES[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
+    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
+        dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
+        visual_charts=dashboard.aggregates(current),unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),

@@ -19,6 +19,7 @@ import sla_catalog
 import manual_catalog
 import academy
 import bi
+import bi_dashboard
 import manuals
 import operations
 import notifications
@@ -402,6 +403,7 @@ def initialize():
         security.install(db,PG,ident)
         superuser.install(db,PG)
         navigation.install(db)
+        bi_dashboard.install(db)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
         import catalog_reset
@@ -547,7 +549,7 @@ def portal(db, env, append_header):
     iam_api=path.startswith("/api/admin/")
     if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
             if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
@@ -1190,6 +1192,14 @@ def portal(db, env, append_header):
             db.run("INSERT INTO project_clients VALUES(?,?) ON CONFLICT DO NOTHING",pid,client_key)
         db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
         return redirect(path)
+    if path=="/api/reportes/preferencias":
+        access_policy.require(permissions,"reports",Notice)
+        if method=="GET":
+            return iam.reply({"settings":bi_dashboard.load(db,uid)})
+        if method=="POST":
+            env["desk.action"]="Personalización de Reportes BI"
+            return iam.reply({"settings":bi_dashboard.save(db,uid,form,Notice)})
+        raise Notice("Método no disponible.",405)
     if path in ("/api/reportes/bi-data","/reportes/exportar-excel-bi") and method=="GET":
         if path=="/reportes/exportar-excel-bi":
             fmt=parse_qs(env.get("QUERY_STRING","")).get("entrega",[""])[-1]
