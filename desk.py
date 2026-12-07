@@ -1397,6 +1397,8 @@ def portal(db, env, append_header):
         if method=="POST" and form.get("action")=="remove_cc":
             access_policy.require(permissions,"manage",Notice)
             access_policy.require(permissions,"respond",Notice)
+            if PG and not db.one("SELECT pg_try_advisory_xact_lock(71833421) AS acquired")["acquired"]:
+                raise Notice("El servicio de correo está sincronizando. Intenta retirar el seguidor nuevamente.",409)
             address=form.get("remove_address","").strip().casefold()
             if str(item["updated"])!=form.get("version"):raise Notice("La incidencia cambió. Recarga el detalle.",409)
             if not db.run("UPDATE issues SET updated=? WHERE id=? AND updated=?",max(now,item["updated"]+1),iid,item["updated"]).rowcount:raise Notice("La incidencia cambió.",409)

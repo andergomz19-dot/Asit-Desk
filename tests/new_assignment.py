@@ -130,7 +130,10 @@ def main():
         assert delete_path.encode() not in call(detail_path,cookie="tech")[0]
         assert b'id="delete-incident-selection"' in call("/incidencias",cookie="admin")[0]
         assert b'id="delete-incident-selection"' not in call("/incidencias",cookie="tech")[0]
-        assert b"Eliminar definitivamente" in call(delete_path)[0]
+        confirm_page=call(delete_path)[0]
+        assert b'Eliminar incidencia #' in confirm_page
+        assert b'name="confirmacion"' in confirm_page and b'name="version"' in confirm_page
+        assert b'name="motivo"' in confirm_page and b'type="submit"' in confirm_page
         call(delete_path,cookie="tech",status=403)
         call(delete_path,data=payload,cookie="tech",status=403)
         call(delete_path,data=payload,cookie="requester",status=403)

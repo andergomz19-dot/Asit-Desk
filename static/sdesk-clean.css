@@ -486,8 +486,10 @@ th[aria-sort] button[data-sort] > span {
   transform: translateY(-4px) scale(0.98);
 }
 
-#triage-preview.sdesk-hovercard:popover-open,
-#triage-preview.sdesk-hovercard.is-open {
+#triage-preview.sdesk-hovercard[hidden] { display: none !important; }
+
+#triage-preview.sdesk-hovercard:not([hidden]):popover-open,
+#triage-preview.sdesk-hovercard:not([hidden]).is-open {
   display: block !important;
   opacity: 1;
   transform: translateY(0) scale(1);

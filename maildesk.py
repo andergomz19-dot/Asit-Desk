@@ -40,7 +40,7 @@ def install(db, ident):
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
         "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
-        "mail_followers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE, added_by INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(issue,address))",
+        "mail_followers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE, added_by INTEGER REFERENCES users(id) ON DELETE SET NULL, PRIMARY KEY(issue,address))",
         "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)

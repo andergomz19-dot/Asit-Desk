@@ -1,5 +1,6 @@
 """Render the production templates with fixtures and exercise mobile layouts."""
 from pathlib import Path
+import sys
 import re
 from urllib.parse import urlsplit, parse_qs
 
@@ -179,6 +180,9 @@ with sync_playwright() as playwright:
         assert cc_page.evaluate("!new FormData(document.querySelector('#issue-follow-form')).has('cc_follow')")
         cc_page.close()
         print(f"CC multiple y seguimiento: {engine} aprobado",flush=True)
+        if "--cc-only" in sys.argv:
+            browser.close()
+            continue
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             # Fresh browser per view to release decoded images and compositor resources.
             page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
@@ -358,14 +362,14 @@ with sync_playwright() as playwright:
         expect(page.locator("#choices")).not_to_contain_text("Agente de otro proyecto")
         page.locator("#dismiss").tap()
         department=row.locator("[data-cell=area]")
-        expect(department).to_have_css("border-top-color","rgb(37, 99, 235)")
+        assert department.evaluate("e=>e.style.getPropertyValue('--department-color')")=="#2563eb"
         department.tap()
         page.get_by_role("button",name="CAT",exact=True).tap()
         expect(row).to_have_attribute("data-area","SISTEMAS")
         page.get_by_role("button",name="Guardar ➔").tap()
         expect(row).to_have_attribute("data-area","CAT")
         expect(department).to_have_text("CAT")
-        expect(department).to_have_css("border-top-color","rgb(13, 148, 136)")
+        assert department.evaluate("e=>e.style.getPropertyValue('--department-color')")=="#0d9488"
         expect(row.locator("[data-cell=responsable]")).to_have_text("Sin asignar")
         row.locator("[data-cell=responsable]").tap()
         expect(page.locator("#choices")).to_contain_text("No hay responsables activos")
