@@ -173,12 +173,12 @@ def executive_excel(data,area,now):
     if a["states"]:
         chart=BarChart();chart.type="bar";chart.title="Incidencias por estado";chart.x_axis.title="Incidencias";chart.legend=None
         chart.add_data(Reference(distributions,min_col=3,min_row=1,max_row=1+len(a["states"])),titles_from_data=True)
-        chart.set_categories(Reference(distributions,min_col=2,min_row=2,max_row=1+len(a["states"])));chart.width=16;chart.height=10
+        chart.set_categories(Reference(distributions,min_col=2,min_row=2,max_row=1+len(a["states"])));chart.width=14;chart.height=9.5
         ws.add_chart(chart,"A21")
     trend=wb["Tendencia_Diaria"]
     chart=LineChart();chart.title="Entradas y resoluciones";chart.y_axis.title="Incidencias"
     chart.add_data(Reference(trend,min_col=2,max_col=3,min_row=1,max_row=trend.max_row),titles_from_data=True)
-    chart.set_categories(Reference(trend,min_col=1,min_row=2,max_row=trend.max_row));chart.width=16;chart.height=10
+    chart.set_categories(Reference(trend,min_col=1,min_row=2,max_row=trend.max_row));chart.width=14;chart.height=9.5
     ws.add_chart(chart,"G21")
     merged(42,1,12,"Consulta Plan_de_Accion, Alertas_Prioritarias y Detalle_Tickets para dar seguimiento. Tendencias por fecha propia.",None,MUTED,10)
     ws.row_dimensions[42].height=28
@@ -234,8 +234,8 @@ def executive_pdf(data,area,now):
         maxv=max((n for _,n in vals),default=1) or 1
         result=[]
         for label,n in vals:
-            draw=Drawing(165,13);draw.add(Rect(0,3,158,7,fillColor=colors.HexColor("#"+LIGHT),strokeColor=None))
-            draw.add(Rect(0,3,158*n/maxv,7,fillColor=colors.HexColor("#"+TEAL),strokeColor=None))
+            draw=Drawing(150,13);draw.add(Rect(0,3,145,7,fillColor=colors.HexColor("#"+LIGHT),strokeColor=None))
+            draw.add(Rect(0,3,145*n/maxv,7,fillColor=colors.HexColor("#"+TEAL),strokeColor=None))
             result.append([p(compact(label,60),"BISmall"),draw,p(str(n),"BISmall")])
         if not result:result=[[p("Sin registros","BISmall"),p(""),p("0","BISmall")]]
         t=PDFTable(result,colWidths=[width-205,165,40],hAlign="LEFT")

@@ -133,6 +133,24 @@ def main():
                     assert area_book["Detalle_Tickets"].max_row==3
                     assert all(r[4].value==admin["department"] for r in area_book["Detalle_Tickets"].iter_rows(min_row=2))
                 else:assert z.read(name).startswith(b"%PDF-")
+        # Global supervisor export must split departments, and an agent cannot
+        # request another department by manually changing query parameters.
+        admin_archive,_=call(report_path+"&entrega=areas",cookie="admin")
+        all_titles=[]
+        with zipfile.ZipFile(io.BytesIO(admin_archive)) as z:
+            assert len(z.namelist())==4
+            for name in z.namelist():
+                if not name.endswith(".xlsx"):continue
+                report=load_workbook(io.BytesIO(z.read(name)))
+                rows=list(report["Detalle_Tickets"].iter_rows(min_row=2,values_only=True))
+                assert len({r[4] for r in rows})==1
+                assert rows[0][4]==report["Informe_Ejecutivo"]["A2"].value
+                all_titles.extend(r[1] for r in rows)
+            assert sorted(all_titles)==sorted(["=NO_EJECUTAR","Pendiente","Confidencial"])
+        call(report_path+"&entrega=areas&area="+__import__("urllib.parse",fromlist=["quote"]).quote("Sin área"),expected=400)
+        filtered=load_workbook(io.BytesIO(call(report_path+"&entrega=ejecutivo&estado=Resuelta")[0]))
+        assert filtered["Informe_Ejecutivo"]["A7"].value==1
+        assert filtered["Detalle_Tickets"].max_row==2
         call(report_path+"&entrega=areas",cookie="denied",expected=400)
         call(report_path+"&entrega=invalida",expected=400)
         cross=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count")

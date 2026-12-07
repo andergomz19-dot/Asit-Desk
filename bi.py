@@ -4,7 +4,7 @@ import re
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs,urlencode
 from openpyxl import Workbook
 from openpyxl.styles import Font,PatternFill
 from openpyxl.utils import get_column_letter
@@ -209,7 +209,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         age_hours=r["age_hours"],assignment_hours=r["assignment_hours"],reopened=r["reopened"],
         updated=day(r["updated"]).isoformat(),sla_group=r["sla_group"],age_group=r["age_group"],month=r["month"])
         for r in sorted(detail_rows,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
-    return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
+    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
