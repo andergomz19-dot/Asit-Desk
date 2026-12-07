@@ -225,7 +225,7 @@ with sync_playwright() as playwright:
         paste_capture = """({selector,size}) => {
           const target=document.querySelector(selector);
           const data=new DataTransfer();
-          const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLk8AAAAASUVORK5CYII='),c=>c.charCodeAt(0));
+          const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),c=>c.charCodeAt(0));
           data.items.add(new File([size ? new Uint8Array(size) : png], 'image.png', {type:'image/png'}));
           target.focus();
           target.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
