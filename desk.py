@@ -758,8 +758,8 @@ def portal(db, env, append_header):
         env["desk.action"]="Eliminación masiva de "+str(len(folios))+" incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"deleted":len(folios),"folios":folios}).encode()
     if path=="/api/admin/incidencias/estado-seleccion":
-        if not (permissions.get("admin_bulk",False) or permissions.get("admin_status",False) or admin):
-            raise Notice("No tienes permiso para cambiar el estado en lote.",403)
+        if not permissions.get("admin_bulk_status",False):
+            raise Notice("No tienes permiso para modificar estatus de bandeja masivo.",403)
         if method!="POST":
             raise Notice("Método no disponible.",405)
         target=form.get("target","")
