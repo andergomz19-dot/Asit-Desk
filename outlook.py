@@ -15,7 +15,7 @@ MAILBOX="helpdesk@amhi.mx"
 TENANT = os.getenv("MS_TENANT_ID") or "organizations"
 AUTH = f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/"
 CALLBACK=os.getenv("OUTLOOK_CALLBACK","https://asit-desk-production.up.railway.app/outlook/regreso")
-SCOPES="offline_access User.Read Mail.Read Mail.Send"
+SCOPES="offline_access User.Read Mail.Read Mail.Send User.ReadBasic.All"
 
 def token(**params):
     params.update(client_id=os.environ["MS_CLIENT_ID"],client_secret=os.environ["MS_CLIENT_SECRET"])

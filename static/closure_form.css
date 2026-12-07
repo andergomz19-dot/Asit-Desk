@@ -87,7 +87,10 @@
 .issue-history-heading{justify-content:space-between}
 .issue-history-heading :is(h2,p){margin:.15rem 0 .55rem}
 .issue-cc-field{display:grid;gap:.3rem;min-width:0}
-.issue-cc-field input{width:100%;min-width:0;box-sizing:border-box}
+.issue-cc-field input[type=email]{width:100%;min-width:0;box-sizing:border-box}
+.issue-cc-field label.issue-cc-follow{display:grid;gap:.25rem;margin:0;padding:.25rem 0;min-width:0}
+.issue-cc-field .issue-cc-follow select{width:100%;min-width:0;min-height:44px;max-width:100%;margin:0;font-size:16px}
+.issue-cc-field .issue-cc-follow span{color:var(--ink);font-size:.9rem;overflow-wrap:anywhere}
 .cc-suggestion-list{list-style:none;margin:0;padding:.25rem;border:1px solid var(--line);border-radius:.5rem;background:var(--paper);color:var(--ink);max-height:14rem;overflow:auto}
 .cc-suggestion-list[hidden],.cc-suggestion-status:empty{display:none}
 .cc-suggestion-option{display:block;box-sizing:border-box;width:100%;text-align:left;padding:.4rem .55rem;border-radius:.3rem;cursor:pointer;white-space:normal;overflow-wrap:anywhere}

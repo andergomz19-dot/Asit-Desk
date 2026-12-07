@@ -77,7 +77,10 @@ def main():
         closure.update(state="Cerrada",version=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"])
         close_detail(closure)
         assert sla_catalog.snapshot(db,iid)["sla_completed_at"]==frozen
-        assert b"data-sla" in call("/incidencias") and b"data-sla" in call("/incidencias/"+str(iid))
+        assert ('data-id="'+str(iid)+'"').encode() not in call("/incidencias")
+        archived=call("/incidencias?estado=__closed__")
+        assert ('data-id="'+str(iid)+'"').encode() in archived and b"data-sla" in archived
+        assert b"data-sla" in call("/incidencias/"+str(iid))
         assert b"Carga masiva de usuarios" in call("/usuarios")
         base="/api/admin/usuarios/"
         book=load_workbook(io.BytesIO(call(base+"layout-template?format=xlsx")))

@@ -124,9 +124,16 @@ def main():
         delete_path="/incidencias/"+str(iid)+"/eliminar"
         v=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
         payload=dict(version=v,confirmacion=f"{iid:05d}",motivo="Duplicado de prueba")
-        assert delete_path.encode() in call("/incidencias",cookie="admin")[0]
-        assert delete_path.encode() not in call("/incidencias",cookie="tech")[0]
-        assert b"Eliminar definitivamente" in call(delete_path)[0]
+        # Individual deletion moved to detail; the table exposes bulk actions.
+        detail_path="/incidencias/"+str(iid)
+        assert delete_path.encode() in call(detail_path,cookie="admin")[0]
+        assert delete_path.encode() not in call(detail_path,cookie="tech")[0]
+        assert b'id="delete-incident-selection"' in call("/incidencias",cookie="admin")[0]
+        assert b'id="delete-incident-selection"' not in call("/incidencias",cookie="tech")[0]
+        confirm_page=call(delete_path)[0]
+        assert b'Eliminar incidencia #' in confirm_page
+        assert b'name="confirmacion"' in confirm_page and b'name="version"' in confirm_page
+        assert b'name="motivo"' in confirm_page and b'type="submit"' in confirm_page
         call(delete_path,cookie="tech",status=403)
         call(delete_path,data=payload,cookie="tech",status=403)
         call(delete_path,data=payload,cookie="requester",status=403)
@@ -439,14 +446,14 @@ def main():
         detail="/incidencias/"+str(rid)
         lookup=detail+"/cc-sugerencias?q="
         raw,headers=call(lookup+"cc-test")
-        assert json.loads(raw)=={"suggestions":[{"name":"Técnico válido","email":f"cc-test-{tech}@example.test"}]}
+        assert json.loads(raw)=={"suggestions":[{"name":"Técnico válido","email":f"cc-test-{tech}@example.test"}],"corporate":False}
         assert "no-store" in headers["Cache-Control"]
-        assert json.loads(call(lookup+"c")[0])=={"suggestions":[]}
-        assert json.loads(call(lookup+"%25%25")[0])=={"suggestions":[]}
+        assert json.loads(call(lookup+"c")[0])=={"suggestions":[],"corporate":False}
+        assert json.loads(call(lookup+"%25%25")[0])=={"suggestions":[],"corporate":False}
         call(lookup+"cc-test",cookie="requester",status=403)
         version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
         reply=dict(version=version,state="Resuelta",body="Respuesta CC sin historial",action="send")
-        for invalid in ("PruEBa@example.test","dos@example.test,otro@example.test","incidencias.bi@amhi.mx","x@no_domain"):
+        for invalid in ("PruEBa@example.test","dos@example.test,correo-invalido","incidencias.bi@amhi.mx","x@no_domain"):
             call(detail,data=dict(reply,cc_email=invalid),status=400)
         for mode in (dict(action="draft"),dict(action="assign"),dict(mode="internal"),dict(body=""),dict(body="https://portal.asitdesk.com.mx/consultar#privado")):
             call(detail,data=reply|mode|{"cc_email":"copia@example.test"},status=400)
@@ -474,6 +481,33 @@ def main():
         main=[(url,m) for url,m in calls if m["toRecipients"]==[{"emailAddress":{"address":"prueba@example.test"}}] and reply["body"] in m["body"]["content"]]
         assert len(main)==1 and main[0][0].endswith("/reply") and "copia@example.test" not in str(main[0][1])
         assert not db.one("SELECT address FROM mail_out_copies")
+        # Multi-recipient follow-up and isolated reply token.
+        version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call(detail,data=dict(reply,version=version,cc_email="uno@example.test,dos@example.test,UNO@example.test",cc_follow="1"),status=303)
+        follow=desk.maildesk.followers(db,rid)
+        assert {x["address"] for x in follow}=={"uno@example.test","dos@example.test"}
+        assert len(db.rows("SELECT * FROM mail_follow_delivery"))==2
+        desk.maildesk.queue_update(db,rid,"En atención","Resuelta",body="Actualización pública")
+        assert len(db.rows("SELECT * FROM mail_follow_delivery"))==4
+        f=follow[0]
+        before=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
+        message=dict(id="cc-follow-reply",conversationId="other-thread",subject="RE: Copia [ASITCC:"+f["tag"]+"]",body={"content":"Comentario seguidor"},**{"from":{"emailAddress":{"address":f["address"]}}})
+        spoof=dict(message,id="cc-spoofed",**{"from":{"emailAddress":{"address":"ajeno@example.test"}}})
+        desk.maildesk.receive(db,spoof)
+        assert not db.one("SELECT id FROM issue_chat WHERE issue=? AND message=?",rid,"Comentario seguidor")
+        desk.maildesk.receive(db,message)
+        assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==before
+        assert db.one("SELECT id FROM issue_chat WHERE issue=? AND message=?",rid,"Comentario seguidor")
+        db.conn.commit()
+        version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call(detail,data={"action":"remove_cc","remove_address":f["address"],"version":version},status=303)
+        assert len(desk.maildesk.followers(db,rid))==1
+        message["id"]="cc-after-removal"
+        desk.maildesk.receive(db,message)
+        assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==before
+        with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",return_value={"value":[{"displayName":"Contacto corporativo","mail":"corp@example.test"}]}):
+            suggestions,corp=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
+            assert corp and suggestions[0]["email"]=="corp@example.test"
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")

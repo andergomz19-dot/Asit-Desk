@@ -59,7 +59,14 @@ def main():
         request("/incidencias/2",incident,status=400)
         request("/incidencias/1",incident,status=303)
         listing = request("/incidencias?clasificacion="+code)
-        assert '<tr  data-id="1"' in listing and '<tr hidden data-id="2"' in listing
+        # Server-side filtering must exclude nonmatching rows, not hide them
+        # in the DOM (pagination deliberately does not load the other records).
+        import re
+        assert re.search(r'<tr\s+data-id="1"',listing)
+        assert not re.search(r'<tr\s+(?:hidden\s+)?data-id="2"',listing)
+        assert "Mostrando 1–1 de 1 incidencias" in listing
+        unfiltered=request("/incidencias")
+        assert re.search(r'<tr\s+data-id="2"',unfiltered)
         assert f'data-kind="{code}"' in request("/?tab=programador",user=2)
         stamp = db.one("SELECT updated FROM issues WHERE id=1")["updated"]
         assigned_at=db.one("SELECT area_assigned_at FROM issue_sla WHERE issue=1")["area_assigned_at"]

@@ -40,6 +40,8 @@ def install(db, ident):
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
         "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
+        "mail_followers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE, added_by INTEGER REFERENCES users(id) ON DELETE SET NULL, PRIMARY KEY(issue,address))",
+        "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
 
@@ -128,6 +130,59 @@ def copy_suggestions(db, project, area, query, recipient, actor):
     return results
 
 
+def copy_addresses(db,raw,recipient):
+    values=[x.strip() for x in re.split(r"[,;\n]",raw) if x.strip()]
+    if len(values)>20:raise ValueError("Máximo 20 direcciones CC.")
+    result=[]
+    for value in values:
+        address=copy_address(db,value,recipient)
+        if not address:raise ValueError("Revisa las direcciones CC: deben ser válidas y distintas del solicitante y del soporte.")
+        if address.casefold() not in result:result.append(address.casefold())
+    return result
+
+def followers(db,iid):
+    return [dict(row) for row in db.rows("SELECT address,tag FROM mail_followers WHERE issue=? ORDER BY address",iid)]
+
+def add_followers(db,iid,addresses,actor):
+    existing={row["address"] for row in followers(db,iid)}
+    if len(existing|set(addresses))>20:raise ValueError("Máximo 20 seguidores por incidencia.")
+    for address in addresses:
+        db.run("INSERT INTO mail_followers(issue,address,tag,added_by) VALUES(?,?,?,?) ON CONFLICT(issue,address) DO NOTHING",iid,address,secrets.token_hex(16),actor)
+
+def remove_follower(db,iid,address):
+    # Cancel not-yet-delivered follower mail; never retract delivered messages.
+    db.run("""DELETE FROM mail_out WHERE issue=? AND id IN (
+        SELECT c.outgoing FROM mail_out_copies c JOIN mail_follow_delivery f ON f.outgoing=c.outgoing
+        LEFT JOIN outbox_delivery d ON d.outgoing=c.outgoing
+        WHERE c.address=? AND (d.outgoing IS NULL OR d.status='espera'))""",iid,address)
+    db.run("DELETE FROM mail_followers WHERE issue=? AND address=?",iid,address)
+
+def directory_suggestions(db,project,area,query,recipient,actor):
+    local=copy_suggestions(db,project,area,query,recipient,actor)
+    query=query.strip()
+    if not 2<=len(query)<=80 or not any(ch.isalnum() for ch in query):return local,False
+    account=db.one("SELECT refresh FROM outlook_auth WHERE mailbox=?",MAILBOX)
+    if not account:return local,False
+    try:
+        # Request only the delegated basic profile scope. Do not replace the
+        # mailbox worker's refresh token from a concurrent HTTP request.
+        auth=delegated_token(grant_type="refresh_token",refresh_token=account["refresh"],scope="https://graph.microsoft.com/User.ReadBasic.All")
+        literal=query.replace("'","''")
+        params={"$select":"displayName,mail","$top":"20","$filter":f"startswith(displayName,'{literal}') or startswith(mail,'{literal}')"}
+        data=graph("https://graph.microsoft.com/v1.0/users?"+urlencode(params),auth["access_token"])
+        found=[]
+        seen=set()
+        for row in data.get("value",[]):
+            email=copy_address(db,row.get("mail") or "",recipient)
+            if email and email.casefold() not in seen:
+                found.append({"name":display_requester_name(row.get("displayName")) or email,"email":email})
+                seen.add(email.casefold())
+        for row in local:
+            if row["email"].casefold() not in seen:found.append(row)
+        return found[:20],True
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        return local,False
+
 def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email=""):
     """One transactional notification per effective operation, never for a draft."""
     changes=[str(x) for x in changes if x]
@@ -156,16 +211,25 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
     for fid in file_ids:
         db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
-    if cc_email:
-        # Never expose Graph's quoted thread, prior attachments or private tracking link
-        # to a new recipient. Deliver only this explicitly composed public response.
-        copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\n"
-        if body:
-            copy_body+="\n"+body+"\n"
-        if file_ids:
-            copy_body+="\nSe incluyen los archivos adjuntos de esta respuesta.\n"
+    # Each follower gets a separate new message, never the requester's quoted
+    # Outlook thread or private public-access URL. Internal notes are not shared.
+    targets={row["address"]:row["tag"] for row in followers(db,iid)}
+    for address_copy in copy_addresses(db,cc_email,address) if cc_email else ():
+        targets.setdefault(address_copy,None)
+    safe_body=body if not re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I) else ""
+    for address_copy,tag in targets.items():
+        if not copy_address(db,address_copy,address):continue
+        if not (old!=new or changes or safe_body or file_ids or cc_email):continue
+        copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\nEstado actual: {new}\n"
+        if old!=new:copy_body+=f"Estado anterior: {old}\n"
+        if safe_body:copy_body+="\n"+safe_body+"\n"
+        elif body:copy_body+="\nSe registró una respuesta.\n"
+        if changes and not safe_body:copy_body+="\nSe actualizó la solicitud.\n"
+        if file_ids:copy_body+="\nSe incluyen los archivos adjuntos de esta respuesta.\n"
+        if tag:copy_body+="\nRecibes este correo por el seguimiento autorizado de esta incidencia. Puedes responder a este mensaje para agregar un comentario al mismo folio.\n"
         copy_id=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,copy_body)["id"]
-        db.run("INSERT INTO mail_out_copies(outgoing,address) VALUES(?,?)",copy_id,cc_email)
+        db.run("INSERT INTO mail_out_copies(outgoing,address) VALUES(?,?)",copy_id,address_copy)
+        if tag:db.run("INSERT INTO mail_follow_delivery VALUES(?,?)",copy_id,tag)
         for fid in file_ids:
             db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",copy_id,fid)
     return outgoing
@@ -392,6 +456,21 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             if existing and existing["issue"] is not None and (from_bi or mailbox.casefold()==BI_FORWARDER):
                 prefer_bi_duplicate(db,existing["issue"],uid,now)
             return
+    # Only a still-authorized address with its unguessable per-ticket reply tag
+    # can append a follower reply. Never treat unmatched CC replies as new tickets.
+    tag_match=re.search(r"\[ASITCC:([0-9a-f]{32})\]",subject,re.I)
+    if tag_match:
+        follower=db.one("SELECT f.issue,i.state FROM mail_followers f JOIN issues i ON i.id=f.issue WHERE f.tag=? AND f.address=?",tag_match[1].lower(),address)
+        if not follower or automatic:return
+        iid=follower["issue"]
+        if identity:db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
+        chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,"Seguidor · "+address,body,now)["id"]
+        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"De: "+address+"\nComentario de seguimiento CC:\n"+body,now)
+        store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id)
+        db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+        # Do not reopen, change the original thread, or broadcast quoted content.
+        queue_update(db,iid,follower["state"],follower["state"],["Se recibió un comentario de seguimiento."])
+        return
     conversation = mailbox + ":" + (message.get("conversationId") or message["id"])
     thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
         WHERE o.conversation=? AND t.address=?""",conversation,address)
@@ -614,12 +693,15 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         recover_attachments(db,token)
     else:
         recover_attachments(db,token,mailbox,graph_root)
-    for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio,c.address AS copy_address FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
+    for item in db.rows("""SELECT o.*,t.address,m.message,i.title,f.folio,c.address AS copy_address,fd.tag AS follower_tag FROM mail_out o JOIN mail_threads t ON t.issue=o.issue
             JOIN issues i ON i.id=o.issue LEFT JOIN issue_folios f ON f.issue=i.id
             LEFT JOIN outlook_threads m ON m.issue=o.issue LEFT JOIN outbox_delivery d ON d.outgoing=o.id
             LEFT JOIN mail_out_copies c ON c.outgoing=o.id
+            LEFT JOIN mail_follow_delivery fd ON fd.outgoing=o.id
             WHERE ((m.issue IS NULL AND ?=1) OR substr(m.conversation,1,?)=?) AND (d.outgoing IS NULL OR (d.status='espera' AND d.retry_at<=?))
             ORDER BY o.id LIMIT 50""", int(mailbox==MAILBOX),len(prefix),prefix,int(time.time())):
+        if item["follower_tag"] and not db.one("SELECT issue FROM mail_followers WHERE issue=? AND address=? AND tag=?",item["issue"],item["copy_address"],item["follower_tag"]):
+            db.run("DELETE FROM mail_out WHERE id=?",item["id"]);db.conn.commit();continue
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
         reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
@@ -636,6 +718,7 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         try:
             if item["copy_address"]:
                 reply["subject"]="ASIT DESK · Copia de respuesta "+(item["folio"] or f"{item['issue']:05d}")
+                if item["follower_tag"]:reply["subject"]+=" [ASITCC:"+item["follower_tag"]+"]"
                 graph(graph_root+"/sendMail",token,{"message":reply,"saveToSentItems":True})
             elif item["message"]:
                 graph(graph_root+"/messages/"+quote(item["message"],safe="")+"/reply",token,{"message":reply})
