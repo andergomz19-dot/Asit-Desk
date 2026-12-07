@@ -168,7 +168,7 @@ with sync_playwright() as playwright:
         cc=cc_page.locator("#issue-cc-email")
         expect(cc).to_be_visible()
         assert cc.evaluate("e=>e.multiple")
-        expect(cc_page.locator("[name=cc_follow]")).to_be_checked()
+        expect(cc_page.locator("[name=cc_follow]")).to_have_value("1")
         cc.fill("cc")
         expect(cc_page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
         cc.press("ArrowDown");cc.press("Enter")
@@ -176,12 +176,16 @@ with sync_playwright() as playwright:
         cc.fill("cc.prueba@example.test,otro@example.test")
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
-        # Activate the accessible touch target as a real user would.
-        cc_page.locator("label[for=issue-cc-follow]").tap()
-        expect(cc_page.locator("[name=cc_follow]")).not_to_be_checked()
-        assert cc_page.evaluate("!new FormData(document.querySelector('#issue-follow-form')).has('cc_follow')")
-        cc_page.locator("label[for=issue-cc-follow]").tap()
-        expect(cc_page.locator("[name=cc_follow]")).to_be_checked()
+        # Native select avoids iOS checkbox activation quirks; validate the real submitted values.
+        follow=cc_page.get_by_label("Seguimiento CC")
+        expect(follow).to_be_visible()
+        expect(follow).to_be_enabled()
+        follow.select_option("0")
+        expect(follow).to_have_value("0")
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_follow')")=="0"
+        follow.select_option("1")
+        expect(follow).to_have_value("1")
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_follow')")=="1"
         cc_page.close()
         print(f"CC multiple y seguimiento: {engine} aprobado",flush=True)
         if "--cc-only" in sys.argv:
@@ -424,7 +428,7 @@ with sync_playwright() as playwright:
         cc=page.locator("#issue-cc-email")
         expect(cc).to_have_attribute("type","email")
         assert cc.evaluate("e=>e.multiple")
-        expect(page.locator("[name=cc_follow]")).to_be_checked()
+        expect(page.locator("[name=cc_follow]")).to_have_value("1")
         expect(cc).to_have_attribute("data-cc-url","/incidencias/9/cc-sugerencias")
         cc.fill("cc")
         expect(page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
@@ -656,7 +660,14 @@ with sync_playwright() as playwright:
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top)<2")
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
         util=rail.locator(".module-menu-utilities")
-        assert util.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.closest('nav').getBoundingClientRect().bottom)<12")
+        # The rail has intentional bottom padding. Verify alignment to the
+        # content box, not an arbitrary distance from the border box.
+        rail_position=util.evaluate("""e=>{
+            const nav=e.closest('nav'),s=getComputedStyle(nav);
+            return {gap:nav.getBoundingClientRect().bottom-e.getBoundingClientRect().bottom,
+                padding:parseFloat(s.paddingBottom)+parseFloat(s.borderBottomWidth)};
+        }""")
+        assert abs(rail_position["gap"]-rail_position["padding"])<2,rail_position
         assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("a[aria-label='Configuraciones']").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
         expect(util.locator(".notice-bell")).to_be_in_viewport()
         util.locator(".notice-bell").click()

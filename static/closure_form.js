@@ -159,7 +159,9 @@
   function search() {
     close();
     const query = input.value.split(",").pop().trim();
-    if (query.length < 2 || query.length > 100) return;
+    // A complete SMTP address needs no lookup. Avoid asynchronous layout
+    // changes under the next touch target (especially on iOS).
+    if (query.length < 2 || query.length > 100 || /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(query)) return;
     timer = window.setTimeout(async () => {
       const request = new AbortController();
       pending = request;
