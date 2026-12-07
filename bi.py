@@ -4,7 +4,7 @@ import re
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs,urlencode
 from openpyxl import Workbook
 from openpyxl.styles import Font,PatternFill
 from openpyxl.utils import get_column_letter
@@ -155,9 +155,9 @@ def ranking(rows):
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
     return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
-def dataset(db,uid,admin,env,now,notice):
+def dataset(db,uid,admin,env,now,notice,record_cache=None):
     f,start,end=filters(env,now,notice)
-    all_rows=records(db,uid,admin,now)
+    all_rows=records(db,uid,admin,now) if record_cache is None else record_cache
     # Report filter choices are active configured staff, never administrators.
     # Preserve historic attribution in unfiltered data; do not rewrite old closures.
     import routing_policy
@@ -209,7 +209,7 @@ def dataset(db,uid,admin,env,now,notice):
         age_hours=r["age_hours"],assignment_hours=r["assignment_hours"],reopened=r["reopened"],
         updated=day(r["updated"]).isoformat(),sla_group=r["sla_group"],age_group=r["age_group"],month=r["month"])
         for r in sorted(detail_rows,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
-    return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
+    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
@@ -221,7 +221,7 @@ def dataset(db,uid,admin,env,now,notice):
                 without_sla=sum(r["tone"]=="neutral" for r in current),
                 without_resolution_date=sum(r["state"] in TERMINAL and r["resolved"] is None for r in current))))
 
-def workbook(data):
+def workbook(data,as_object=False):
     wb=Workbook();ws=wb.active;ws.title="Resumen_Ejecutivo_BI"
     def fill(sheet,headers,rows):
         sheet.append(headers)
@@ -260,4 +260,5 @@ def workbook(data):
     fill(wb.create_sheet("Tendencia_Diaria"),("Fecha","Creadas","Resueltas"),list(zip(trend["labels"],trend["created"],trend["resolved"])))
     fill(wb.create_sheet("Calidad_Datos"),("Control","Cantidad"),list(exp["quality"].items())+
         [("Sin creación registrada (alcance filtrado)",data["unknown_creation"]),("Sin MTTR",data["unknown_mttr"])])
+    if as_object:return wb
     out=io.BytesIO();wb.save(out);return out.getvalue()

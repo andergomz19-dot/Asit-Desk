@@ -599,6 +599,8 @@ with sync_playwright() as playwright:
         page.goto("https://desk.test/reportes")
         expect(page.locator("#bi-title svg")).to_be_visible()
         expect(page.locator("#bi-chart-states")).to_be_visible()
+        for fmt in ("ejecutivo","pdf","areas"):
+            expect(page.locator('[data-bi-delivery="'+fmt+'"]')).to_have_attribute("href",re.compile("entrega="+fmt))
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
         page.locator("#bi-filter-open").tap()
