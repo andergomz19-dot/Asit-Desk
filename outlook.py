@@ -15,7 +15,7 @@ MAILBOX="helpdesk@amhi.mx"
 TENANT = os.getenv("MS_TENANT_ID") or "organizations"
 AUTH = f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/"
 CALLBACK=os.getenv("OUTLOOK_CALLBACK","https://asit-desk-production.up.railway.app/outlook/regreso")
-SCOPES="offline_access User.Read Mail.Read Mail.Send"
+SCOPES="offline_access User.Read Mail.Read Mail.Send User.ReadBasic.All"
 
 def token(**params):
     params.update(client_id=os.environ["MS_CLIENT_ID"],client_secret=os.environ["MS_CLIENT_SECRET"])
@@ -114,7 +114,8 @@ def route(db,path,method,session,params,ctx,page,redirect,notice,graph,form=None
         shared=target["mode"]=="shared"
         return redirect(AUTH+"authorize?"+urlencode(dict(client_id=os.environ["MS_CLIENT_ID"],redirect_uri=CALLBACK,
             response_type="code",scope=SHARED_SCOPES if shared else SCOPES,state=state,code_challenge=challenge,
-            code_challenge_method="S256",login_hint=MAILBOX if shared else mailbox)))
+            code_challenge_method="S256",login_hint=MAILBOX if shared else mailbox,
+            **({"prompt":"consent"} if mailbox==MAILBOX else {}))))
     row=db.one("SELECT * FROM outlook_states WHERE session=?",session)
     if method!="GET" or not row or row["expires"]<time.time() or row["state"]!=params.get("state",[""])[0] or not params.get("code"):
         raise notice("Autorización incompleta. Abre Outlook y vuelve a conectar.")
