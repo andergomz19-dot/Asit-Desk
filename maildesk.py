@@ -105,7 +105,7 @@ def _norm_header(text):
 
 
 def _extract_contacts_from_rows(db, raw_rows):
-    EMAIL_HEADERS={"correo","email","e mail","e mail address","email address","correo electronico","direccion de correo","mail","smtp","e mail 1 value"}
+    EMAIL_HEADERS={"correo","email","e mail","e mail address","email address","correo electronico","direccion de correo","mail","smtp","e mail 1 value","user principal name","nombre principal de usuario","upn"}
     NAME_HEADERS={"nombre","name","display name","nombre completo","nombre para mostrar","contacto","full name"}
     FIRST_HEADERS={"first name","nombre s","nombres","given name"}
     LAST_HEADERS={"last name","apellido","apellidos","surname","family name"}
