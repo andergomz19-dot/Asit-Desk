@@ -420,6 +420,31 @@
     $('#delete-incident-selection').disabled=n>2000||deletionUncertain;
     $('#delete-incident-selection').title=n>2000?'Filtra hasta 2000 incidencias por operación':'Eliminar solo las incidencias marcadas';
   }
+  const toastEl = $('#sdesk-toast'), toastMsg = $('#sdesk-toast-msg'), toastClose = $('#sdesk-toast-close');
+  let toastTimer = null;
+  function hideToast() {
+    if (!toastEl) return;
+    toastEl.classList.remove('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 180);
+  }
+  function showToast(message) {
+    if (!toastEl || !toastMsg) return;
+    clearTimeout(toastTimer);
+    toastMsg.textContent = message;
+    toastEl.hidden = false;
+    void toastEl.offsetWidth;
+    toastEl.classList.add('is-visible');
+    toastTimer = setTimeout(hideToast, 4500);
+  }
+  if (toastClose) toastClose.onclick = hideToast;
+  const deletedParam = Number(new URLSearchParams(window.location.search).get('eliminadas') || 0);
+  if (deletedParam > 0) {
+    showToast(deletedParam === 1 ? 'Se eliminó 1 incidencia correctamente.' : 'Se eliminaron ' + deletedParam + ' incidencias correctamente.');
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('eliminadas');
+    window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  }
   if(selectAll){
     selectAll.addEventListener('change',()=>{
       for(const row of rows)row.querySelector('.incident-row-check').checked=!row.hidden&&selectAll.checked;
@@ -427,22 +452,18 @@
     });
     tbody.addEventListener('change',event=>{if(event.target.matches('.incident-row-check'))syncSelection();});
     $('#clear-incident-selection').onclick=()=>{for(const row of rows)row.querySelector('.incident-row-check').checked=false;syncSelection();};
-    const reason=$('#incident-delete-reason'), submit=$('#confirm-incident-delete'), error=$('#incident-delete-error');
+    const submit=$('#confirm-incident-delete'), error=$('#incident-delete-error');
     function validateDeletion(){
-      submit.disabled=deleting||deletionUncertain||!deletionSnapshot.length||!reason.value.trim();
+      submit.disabled=deleting||deletionUncertain||!deletionSnapshot.length;
     }
     $('#delete-incident-selection').onclick=()=>{
       if(deleting||deletionUncertain)return;
       deletionSnapshot=checkedRows().map(r=>({id:Number(r.dataset.id),version:Number(r.dataset.version),folio:r.dataset.ticket,state:r.dataset.estatus}));
       if(!deletionSnapshot.length||deletionSnapshot.length>2000)return;
-      const counts=new Map();
-      for(const e of deletionSnapshot)counts.set(e.state,(counts.get(e.state)||0)+1);
-      const labelWord = deletionSnapshot.length===1 ? 'incidencia seleccionada' : 'incidencias seleccionadas';
-      $('#incident-delete-summary').textContent=deletionSnapshot.length+' '+labelWord+': '+[...counts].map(([state,n])=>n+' '+state).join(' · ');
-      $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li',e.folio+' · '+e.state)));
-      reason.value='';error.textContent='';validateDeletion();deleteDialog.showModal();
+      $('#incident-delete-summary').textContent='Incidencias seleccionadas: '+deletionSnapshot.length;
+      $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio)));
+      error.textContent='';validateDeletion();deleteDialog.showModal();
     };
-    reason.addEventListener('input',validateDeletion);
     const cancel=()=>{if(!deleting)deleteDialog.close();};
     $('#cancel-incident-delete').onclick=cancel;$('#cancel-incident-delete-bottom').onclick=cancel;
     deleteDialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});
@@ -450,7 +471,7 @@
       event.preventDefault();validateDeletion();if(submit.disabled)return;
       deleting=true;validateDeletion();error.textContent='Eliminando…';
       try{
-        const response=await fetch('/api/admin/incidencias/eliminar-seleccion',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},body:JSON.stringify({selection:deletionSnapshot,reason:reason.value.trim(),confirmation:'ELIMINAR '+deletionSnapshot.length})});
+        const response=await fetch('/api/admin/incidencias/eliminar-seleccion',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},body:JSON.stringify({selection:deletionSnapshot,reason:'Eliminación desde bandeja',confirmation:'ELIMINAR '+deletionSnapshot.length})});
         const result=await response.json();
         if(!response.ok){
           if(response.status>=500)throw new Error('No se pudo verificar el resultado.');
@@ -460,7 +481,9 @@
         const ids=new Set(deletionSnapshot.map(e=>e.id));
         for(let i=rows.length-1;i>=0;i--)if(ids.has(Number(rows[i].dataset.id))){rows[i].remove();rows.splice(i,1);}
         deleteDialog.close();deletionSnapshot=[];apply();
-        feedback.textContent=result.deleted+' incidencias eliminadas correctamente.';
+        const msg = result.deleted===1 ? 'Se eliminó 1 incidencia correctamente.' : 'Se eliminaron '+result.deleted+' incidencias correctamente.';
+        feedback.textContent='';
+        showToast(msg);
       }catch(err){
         deletionUncertain=true;
         error.textContent='No se pudo verificar el resultado. Recarga la bandeja antes de volver a intentar.';

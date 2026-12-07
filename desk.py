@@ -1067,7 +1067,7 @@ def portal(db, env, append_header):
         folio=issue_lifecycle.delete(db,iid,uid,form.get("version",""),form.get("confirmacion",""),
                                      value(form,"motivo",500),now,PG,Notice)
         env["desk.action"]="Eliminación de incidencia "+folio
-        return redirect("/incidencias")
+        return redirect("/incidencias?eliminadas=1")
     quick = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/quick-update",path)
     if quick and method=="POST":
         if not permissions["manage"]:
