@@ -1651,8 +1651,22 @@ def portal(db, env, append_header):
                     client,project,kind,area,assignee=maildesk.classify_mail(db,item["title"],item["impact"],intake["project"],explanation,allow_ai=False)
                     details.update(reason=explanation.get("reason",""),area=area or "",classification=kind["name"] if kind else "",project_pending=explanation.get("project_pending",False))
         attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
-        inline_images=db.rows("""SELECT f.id,f.filename FROM issue_files f JOIN mail_inline_images m ON m.file=f.id
+        raw_inline=db.rows("""SELECT f.id,f.filename,f.content FROM issue_files f JOIN mail_inline_images m ON m.file=f.id
             WHERE f.issue=? AND (?=1 OR f.id NOT IN(SELECT file FROM internal_files)) ORDER BY f.id""",iid,int(manage))
+        inline_all=[]
+        for r in raw_inline:
+            is_sig=bool(re.search(r"firma|signature|logo|footer|pie|banner",r["filename"] or "",re.I))
+            if not is_sig and r["content"]:
+                try:
+                    import io as _io
+                    from PIL import Image as _PILImage
+                    with _PILImage.open(_io.BytesIO(bytes(r["content"]))) as _im:
+                        w,h=_im.size
+                        if h>0 and ((w/h>=2.25 and h<=650) or (w<=120 and h<=120)):
+                            is_sig=True
+                except Exception:
+                    pass
+            inline_all.append({"id":r["id"],"filename":r["filename"],"is_signature":is_sig})
         event_files=workflow.history_files(db,iid,manage)
         linked_ids={f["id"] for group in event_files.values() for f in group}
         ctx.update(event_files=event_files,unlinked_files=[f for f in attached if f["id"] not in linked_ids])
@@ -1696,6 +1710,25 @@ def portal(db, env, append_header):
         cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
                           and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
         request_thread=_parse_request_thread(item["impact"],requester_name,requester_email,views.filters["fecha"](item["updated"]))
+        inline_by_id={img["id"]:img for img in inline_all}
+        placed_inline=set()
+        for msg in request_thread:
+            parts=re.split(r"\[\[IMG:(\d+)\]\]",msg.get("body") or "")
+            segs=[]
+            for idx,chunk in enumerate(parts):
+                if idx%2==0:
+                    cleaned=chunk.strip("\n")
+                    if cleaned:
+                        segs.append({"kind":"text","text":cleaned})
+                else:
+                    fid=int(chunk)
+                    img=inline_by_id.get(fid)
+                    if img:
+                        segs.append({"kind":"image","image":img})
+                        placed_inline.add(fid)
+            msg["segments"]=segs
+        # Unplaced inline images: content photos first, email signatures always at the bottom.
+        inline_images=sorted([img for img in inline_all if img["id"] not in placed_inline],key=lambda x:(1 if x["is_signature"] else 0,x["id"]))
         return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
