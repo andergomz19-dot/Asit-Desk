@@ -90,6 +90,7 @@
     const ordered = [...rows];
     if (sortKey) ordered.sort((a,b) => {
       if (sortKey==='prioridad') return direction*(a.dataset.priorityWeight-b.dataset.priorityWeight);
+      if (sortKey==='elapsed') return direction*((Number(b.dataset.createdTs)||0)-(Number(a.dataset.createdTs)||0));
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
@@ -490,6 +491,33 @@
       }finally{deleting=false;validateDeletion();syncSelection();}
     });
   }
-  setInterval(()=>{if(!document.hidden) refresh();},30000);
+  function formatElapsed(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return d + 'd ' + h + 'h';
+    if (h > 0) return h + 'h ' + m + 'm';
+    return m > 0 ? (m + 'm') : '<1m';
+  }
+  function updateElapsed() {
+    const nowSec = Date.now() / 1000;
+    for (const row of rows) {
+      const el = row.querySelector('[data-elapsed-ts]');
+      if (!el) continue;
+      const ts = Number(el.dataset.elapsedTs);
+      if (!ts) continue;
+      const diff = Math.max(0, nowSec - ts);
+      el.textContent = formatElapsed(diff);
+      const closed = ['Resuelta', 'Cerrada'].includes(row.dataset.estatus);
+      el.classList.remove('is-fresh', 'is-warn', 'is-old', 'is-closed');
+      if (closed) el.classList.add('is-closed');
+      else if (diff >= 3 * 86400) el.classList.add('is-old');
+      else if (diff >= 86400) el.classList.add('is-warn');
+      else el.classList.add('is-fresh');
+    }
+  }
+  updateElapsed();
+  setInterval(()=>{if(!document.hidden){ refresh(); updateElapsed(); }},30000);
   apply();
 })();
