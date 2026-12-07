@@ -286,13 +286,13 @@ if(bi){
    host.replaceChildren();
    const radial=['pie','doughnut'].includes(config.type),source=chartSource(key);
    if(!radial&&key!=='sla')return;
-   const colors=config.data.datasets[0].backgroundColor;
    if(radial){
      const numbers=config.data.datasets[0].data,total=numbers.reduce((s,n)=>s+Number(n),0);
      config.data.labels.forEach((label,i)=>{
        const n=Number(numbers[i]);if(!n)return;
        const item=button('',()=>selectChart(key,i,0));item.className='bi-value-chip';
        const dot=node('span',null,'bi-value-dot');dot.dataset.biColor=String(i%7);
+       if(key==='priorities')dot.dataset.biPriority=({'Crítica':'critical','Alta':'high','Media':'medium','Baja':'low'}[label]||'other');
        item.append(dot,node('span',label),node('strong',fmt(n)+' · '+fmt(total?n*100/total:0)+'%'));host.append(item);
      });
      if(!total)host.append(node('small','Sin incidencias para mostrar.'));

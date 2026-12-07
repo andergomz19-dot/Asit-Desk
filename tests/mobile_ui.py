@@ -643,6 +643,8 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-delivery-pdf")).to_have_text("Generar PDF")
         expect(page.locator("#bi-values-states")).to_contain_text("100%")
         page.wait_for_function("Chart.getChart(document.querySelector('#bi-chart-states')).$asitLabels?.includes('1')")
+        page.wait_for_function("Chart.getChart(document.querySelector('#bi-chart-trend')).$asitLabels?.includes('1')")
+        page.wait_for_function("Chart.getChart(document.querySelector('#bi-chart-priorities')).$asitLabels?.includes('1')")
         assert page.evaluate("getComputedStyle(document.querySelector('.bi-widget-head')).backgroundColor") in ("rgba(0, 0, 0, 0)","transparent")
         page.locator('[data-bi-quick="area"]').select_option("Sistemas")
         page.locator("#bi-quick-apply").tap()

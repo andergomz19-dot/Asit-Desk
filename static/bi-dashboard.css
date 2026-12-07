@@ -127,3 +127,5 @@
 .bi-dashboard[data-bi-palette=sunset] .bi-value-dot[data-bi-color="4"]{background:#10b981}
 .bi-dashboard[data-bi-palette=sunset] .bi-value-dot[data-bi-color="5"]{background:#6366f1}
 .bi-dashboard[data-bi-palette=sunset] .bi-value-dot[data-bi-color="6"]{background:#64748b}
+.bi-dashboard .bi-value-dot[data-bi-priority=critical]{background:#e11d48!important}.bi-dashboard .bi-value-dot[data-bi-priority=high]{background:#f59e0b!important}.bi-dashboard .bi-value-dot[data-bi-priority=medium]{background:#2563eb!important}.bi-dashboard .bi-value-dot[data-bi-priority=low]{background:#10b981!important}.bi-dashboard .bi-value-dot[data-bi-priority=other]{background:#64748b!important}
+.bi-dashboard[data-bi-density=compact] .bi-canvas{height:205px}

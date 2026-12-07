@@ -21,11 +21,12 @@
    for(const meta of chart.getSortedVisibleDatasetMetas()){
     const ds=chart.data.datasets[meta.index],n=ds.data.length,values=ds.data.map(Number);
     const total=radial?values.reduce((sum,v,i)=>sum+(chart.getDataVisibility(i)?v:0),0):0;
-    const max=Math.max(...values),min=Math.min(...values);
+    const max=Math.max(...values),min=Math.min(...values.filter(v=>v>0));
     meta.data.forEach((el,i)=>{
      const v=values[i];if(!Number.isFinite(v)||v<=0||el.hidden||!chart.getDataVisibility(i))return;
      const p=el.getProps(['x','y','base','width','height','startAngle','endAngle','innerRadius','outerRadius'],false);
      if(radial){
+      if(!total)return;
       const arc=Math.abs(p.endAngle-p.startAngle),r=(p.innerRadius+p.outerRadius)/2,angle=(p.startAngle+p.endAngle)/2;
       if(arc<.32)return;
       const label=format(v)+(total?' ('+format(v*100/total)+'%)':'');
