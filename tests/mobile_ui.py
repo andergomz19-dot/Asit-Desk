@@ -61,7 +61,6 @@ def serve(route):
         else:
             route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
     elif path in ("/reportes","/api/reportes/bi-data"):
-        from urllib.parse import parse_qs
         filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="")
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),

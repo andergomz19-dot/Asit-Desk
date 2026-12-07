@@ -124,8 +124,12 @@ def main():
         delete_path="/incidencias/"+str(iid)+"/eliminar"
         v=db.one("SELECT updated FROM issues WHERE id=?",iid)["updated"]
         payload=dict(version=v,confirmacion=f"{iid:05d}",motivo="Duplicado de prueba")
-        assert delete_path.encode() in call("/incidencias",cookie="admin")[0]
-        assert delete_path.encode() not in call("/incidencias",cookie="tech")[0]
+        # Individual deletion moved to detail; the table exposes bulk actions.
+        detail_path="/incidencias/"+str(iid)
+        assert delete_path.encode() in call(detail_path,cookie="admin")[0]
+        assert delete_path.encode() not in call(detail_path,cookie="tech")[0]
+        assert b'id="delete-incident-selection"' in call("/incidencias",cookie="admin")[0]
+        assert b'id="delete-incident-selection"' not in call("/incidencias",cookie="tech")[0]
         assert b"Eliminar definitivamente" in call(delete_path)[0]
         call(delete_path,cookie="tech",status=403)
         call(delete_path,data=payload,cookie="tech",status=403)
