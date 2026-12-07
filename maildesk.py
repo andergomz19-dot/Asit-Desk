@@ -617,7 +617,9 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if identity:db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",iid,"Seguidor · "+address,body,now)["id"]
         db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,uid,"De: "+address+"\nComentario de seguimiento CC:\n"+body,now)
-        store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,html_body=message.get("_html_body") if chat_id is None else None)
+        store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,
+                      html_body=message.get("_html_body") if chat_id is None else None,
+                      inline_cids=message.get("_inline_cids") if chat_id is None else None)
         db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
         # Do not reopen, change the original thread, or broadcast quoted content.
         queue_update(db,iid,follower["state"],follower["state"],["Se recibió un comentario de seguimiento."])
@@ -703,7 +705,9 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     if identity:
         db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
-    store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,html_body=message.get("_html_body") if chat_id is None else None)
+    store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,
+                      html_body=message.get("_html_body") if chat_id is None else None,
+                      inline_cids=message.get("_inline_cids") if chat_id is None else None)
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
@@ -716,7 +720,7 @@ def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-c
 MAX_INBOUND_FILES=25
 MAX_INBOUND_BYTES=20*1024*1024
 
-def fetch_attachments(message_id,token,graph_root=GRAPH):
+def fetch_attachments(message_id,token,graph_root=GRAPH,cids=None):
     """Retrieve actual file bytes from Graph, not attachment names in HTML."""
     root=graph_root+"/messages/"+quote(message_id,safe="")+"/attachments"
     url=root+"?$select=id,name,size,isInline&$top=50"
@@ -748,7 +752,9 @@ def fetch_attachments(message_id,token,graph_root=GRAPH):
             cid=str(detail.get("contentId") or "").strip("<> ").lower()
             # Only byte-verified passive image types can be displayed in the portal.
             if inline and image_mime(data):
-                files.append((name,data,True,cid))
+                files.append((name,data,True))
+                if cids is not None and cid:
+                    cids[(name,hashlib.sha256(data).digest())]=cid
             else:
                 files.append((name,data))
             total+=len(data)
@@ -812,11 +818,12 @@ def html_to_body_with_markers(html_text, cid_map):
     return text[:4000] if text else None
 
 
-def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,backfill=False,html_body=None):
+def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,backfill=False,html_body=None,inline_cids=None):
     if not db.run("INSERT INTO mail_attachment_scans_v2(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid).rowcount:
         return
     db.run("INSERT INTO mail_attachment_scans(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid)
     cid_map={}
+    cids=inline_cids or {}
     if backfill:
         # Older versions lacked per-attachment IDs. Do not duplicate identical
         # bytes and filenames already retained for the same issue.
@@ -825,12 +832,13 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,bac
         missing=[]
         for entry in files:
             filename,data=entry[:2]
-            fid=existing.get((filename,hashlib.sha256(data).digest()))
+            key=(filename,hashlib.sha256(data).digest())
+            fid=existing.get(key)
             if fid is not None:
                 if len(entry)>2 and entry[2]:
                     db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",fid)
-                    if len(entry)>3 and entry[3]:
-                        cid_map[entry[3]]=fid
+                    if key in cids:
+                        cid_map[cids[key]]=fid
             else:missing.append(entry)
         files=missing
     if files:
@@ -843,8 +851,9 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,bac
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
             if len(entry)>2 and entry[2]:
                 db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",fid)
-                if len(entry)>3 and entry[3]:
-                    cid_map[entry[3]]=fid
+                key=(filename,hashlib.sha256(data).digest())
+                if key in cids:
+                    cid_map[cids[key]]=fid
             db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
             file_ids.append(fid)
         event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
@@ -944,8 +953,10 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
                 raise
             # Inline-only emails report hasAttachments=false. Enumerate the
             # actual attachment collection instead of trusting that flag.
-            files,skipped=fetch_attachments(message["id"],token) if mailbox==MAILBOX else fetch_attachments(message["id"],token,graph_root)
-            if any(len(entry)>3 and entry[2] and entry[3] for entry in files):
+            inline_cids={}
+            files,skipped=fetch_attachments(message["id"],token,cids=inline_cids) if mailbox==MAILBOX else fetch_attachments(message["id"],token,graph_root,cids=inline_cids)
+            if inline_cids:
+                message["_inline_cids"]=inline_cids
                 try:
                     html_msg=graph(graph_root+"/messages/"+quote(message["id"],safe="")+"?$select=body",token,prefer='IdType="ImmutableId", outlook.body-content-type="html"')
                     if (html_msg.get("body") or {}).get("contentType","").lower()=="html":
