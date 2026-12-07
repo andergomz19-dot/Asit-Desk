@@ -6,8 +6,8 @@
 </a>
 <div class="module-menu-main">
 {% if not user.first_login %}
-{% set fallback=[dict(key='inicio',label='Inicio',url='/',icon='inicio'),dict(key='solicitudes',label='Incidencias',url='/incidencias',icon='incidencias'),dict(key='programador',label='Agenda',url='/?tab=programador',icon='calendar-days'),dict(key='reportes',label='Reportes',url='/reportes',icon='bi')] %}
-{% set short_labels={'inicio':'Inicio','solicitudes':'Tickets','programador':'Agenda','reportes':'Reportes'} %}
+{% set fallback=[dict(key='inicio',label='Inicio',url='/',icon='inicio'),dict(key='solicitudes',label='Incidencias',url='/incidencias',icon='incidencias'),dict(key='programador',label='Agenda',url='/?tab=programador',icon='calendar-days'),dict(key='reportes',label='Reportes BI',url='/reportes',icon='bi')] %}
+{% set short_labels={'inicio':'Inicio','solicitudes':'Tickets','programador':'Agenda','reportes':'Reportes BI'} %}
 {% for item in menu_items|default(fallback) if item.key != 'soluciones' and (item.key != 'reportes' or permissions.reports) %}
 {% set active=(path=='/' and (home_tab|default('panel'))==('panel' if item.url=='/' else item.url.split('tab=')[-1])) if item.url.startswith('/?') or item.url=='/' else (path==item.url or (path|default('')).startswith(item.url ~ '/')) %}
 <a href="{{item.url}}" data-menu-key="{{item.key}}" title="{{item.label}}" aria-label="{{item.label}}" {% if active %}aria-current="page"{% endif %}>{{svg(item.icon, 18)}}<span class="rail-label">{{short_labels.get(item.key, item.label)}}</span></a>

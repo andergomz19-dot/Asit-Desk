@@ -41,7 +41,7 @@ def serve(route):
     elif path == "/proyectos/7":
         route.fulfill(body=templates.get_template("proyecto.html").render(path=path,project=context["projects"][0],csrf="test",**context),content_type="text/html")
     elif path == "/menu-lateral":
-        options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("programador","Programador","calendar-days"),("reportes","Reportes","bi"),("soluciones","Soluciones","academy")]]
+        options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("programador","Programador","calendar-days"),("reportes","Reportes BI","bi"),("soluciones","Soluciones","academy")]]
         route.fulfill(body=templates.get_template("menu_lateral.html").render(path=path,menu_options=options,selected_menu=[o["key"] for o in options],csrf="test",**context),content_type="text/html")
     elif path == "/incidencias/nueva":
         directory=dict(areas=["Sistemas","Redes Farmacia"],users={"Sistemas":[dict(id="1",name="Ana Prueba",project="7",presence="offline"),dict(id="2",name="Otro proyecto",project="8",presence="online")]},labels=dict(offline="Desconectado",online="En línea"))
@@ -62,11 +62,13 @@ def serve(route):
         else:
             route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
     elif path in ("/reportes","/api/reportes/bi-data"):
-        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="")
+        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[])
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
+        data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto")}
+        data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         if path.startswith("/api/"):
             route.fulfill(json=data)
         else:
@@ -214,7 +216,7 @@ with sync_playwright() as playwright:
                 expect(entry).to_have_attribute("title", "Incidencias")
                 expect(entry).to_have_attribute("href", "/incidencias")
                 menu = entry.locator("xpath=ancestor::nav")
-                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Incidencias","Agenda","Reportes"]
+                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Incidencias","Agenda","Reportes BI"]
                 expect(entry.locator(".rail-label")).to_have_text("Tickets")
                 expect(entry.locator("svg")).to_be_visible()
                 expect(page.locator("[data-home-tabs]")).to_have_class("home-tabs icon-submenu")
@@ -622,6 +624,15 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-drill")).to_contain_text("Nueva")
         expect(page.locator("#bi-export")).to_have_attribute("href",__import__("re").compile("estado=Nueva"))
         expect(page.locator("#bi-tickets a")).to_have_attribute("href","/incidencias/9")
+        page.locator('#bi-pivot-table button').first.tap()
+        expect(page.locator('#bi-detail-scope')).to_contain_text('PEMEX')
+        expect(page.locator('#bi-export')).to_have_attribute("href",re.compile("pivot_a=PEMEX"))
+        page.locator('#bi-pivot-clear').tap()
+        expect(page.locator('#bi-pivot-clear')).to_be_hidden()
+        page.locator('#bi-ticket-search').fill('no existe')
+        expect(page.locator('#bi-tickets a')).to_have_count(0)
+        page.locator('#bi-ticket-search').fill('')
+        expect(page.locator('#bi-tickets a')).to_have_count(1)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         # Isolate desktop rendering from the long mobile session to release browser resources.
         page.close()

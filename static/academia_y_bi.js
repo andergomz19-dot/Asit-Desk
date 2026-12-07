@@ -147,13 +147,13 @@ const bi=document.querySelector('#bi');
 if(bi){
  const $=s=>bi.querySelector(s),all=s=>[...bi.querySelectorAll(s)];
  let data=JSON.parse($('#bi-data').textContent),filters={...data.filters},page=0,request=0,controller=null,charts={},printTheme=false;
- const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla']);
+ const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto']);
  const filterDialog=$('#bi-filter-dialog'),filterForm=$('#bi-filter-form'),filterOpen=$('#bi-filter-open');
  const values=v=>Array.isArray(v)?v:v?[v]:[];
  function queryParams(){const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))for(const x of values(v))q.append(k,x);return q;}
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
  const toneClass=t=>({green:'good',yellow:'warn',red:'bad'})[t]||'';
- const titles={estado:'Estado',cliente:'Cliente',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha'};
+ const titles={estado:'Estado',cliente:'Cliente al cierre',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha',cliente_operativo:'Cliente operativo',clasificacion:'Clasificación',solucion:'Solución',canal:'Canal',tipo:'Tipo de solicitud',resolutor:'Resolutor',antiguedad:'Antigüedad',proyecto:'Proyecto'};
  const names={green:'Verde',yellow:'Amarillo',red:'Rojo',neutral:'Sin SLA evaluable'};
  function syncFields(){
   for(const field of fields){const key=field.dataset.biFilter;if(field.type==='checkbox')field.checked=values(filters[key]).includes(field.value);else field.value=filters[key]||'';}
@@ -162,14 +162,14 @@ if(bi){
   syncFields();
   const count=[...multi].reduce((n,k)=>n+values(filters[k]).length,0);
   const countLabel=$('#bi-filter-count');countLabel.hidden=!count;countLabel.textContent=String(count);
-  $('#bi-period-label').textContent=filters.date_from+' — '+filters.date_to;
+  $('#bi-period-label').textContent=({created:'Creación',resolved:'Resolución',updated:'Actualización'}[filters.date_basis]||'Creación')+' · '+filters.date_from+' — '+filters.date_to;
   const q=queryParams();
   if($('#bi-export'))$('#bi-export').href=exportPath+'?'+q.toString();
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
-  for(const k of ['estado','cliente','area','responsable','prioridad','sla','drill_date'])for(const v of values(filters[k])){
+  for(const k of [...multi,'drill_date'])for(const v of values(filters[k])){
    const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
-   drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';load();}));
+   drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}));
   }
  }
  function kpis(){
@@ -192,21 +192,25 @@ if(bi){
   if(!data.ranking.length){const td=tbody.insertRow().insertCell();td.colSpan=5;td.textContent='Sin actividad atribuida en el periodo.';}
  }
  function tickets(){
-  const total=data.tickets.length,host=$('#bi-tickets');page=Math.max(0,Math.min(page,Math.ceil(total/size)-1));host.replaceChildren();
-  for(const r of data.tickets.slice(page*size,(page+1)*size)){
-   const tr=host.insertRow(),first=cell(tr,'');const a=node('a',r.folio);a.href='/incidencias/'+r.id;first.append(a,node('small',r.title));cell(tr,r.client).append(node('small',r.area));cell(tr,r.state).append(node('small',r.priority));cell(tr,r.sla,toneClass(r.tone));cell(tr,r.assigned);
+  const q=norm($('#bi-ticket-search').value),visible=data.tickets.filter(r=>norm(Object.values(r).join(' ')).includes(q));
+  const total=visible.length,host=$('#bi-tickets');page=Math.max(0,Math.min(page,Math.ceil(total/size)-1));host.replaceChildren();
+  for(const r of visible.slice(page*size,(page+1)*size)){
+   const tr=host.insertRow(),first=cell(tr,'');const a=node('a',r.folio);a.href='/incidencias/'+r.id;first.append(a,node('small',r.title));cell(tr,r.operational_client||r.client).append(node('small',r.area));cell(tr,r.state).append(node('small',r.priority));cell(tr,r.sla,toneClass(r.tone));cell(tr,r.assigned).append(node('small',r.resolved_by||'—'));cell(tr,r.classification||'—').append(node('small',r.channel||'—'));cell(tr,r.created||'—').append(node('small',r.resolved?'Resuelto: '+r.resolved+' · '+fmt(r.mttr)+' h':'Antigüedad: '+fmt(r.age_hours)+' h'));
   }
-  if(!total){const td=host.insertRow().insertCell();td.colSpan=5;td.textContent='No hay solicitudes con estos filtros.';}
-  $('#bi-ticket-count').textContent=total+' tickets · '+data.measured+' con SLA evaluable';
+  if(!total){const td=host.insertRow().insertCell();td.colSpan=7;td.textContent='No hay solicitudes con estos filtros.';}
+  $('#bi-ticket-count').textContent=total+' de '+data.tickets.length+' tickets · '+data.measured+' con SLA evaluable en la selección';
+  $('#bi-detail-scope').textContent=(filters.pivot_selected||filters.pivot_a||filters.pivot_b?'Selección de cruce: '+([filters.pivot_a,filters.pivot_b].filter(Boolean).join(' × ')||'Total del indicador'):'Todas las incidencias de la consulta')+(q?' · Búsqueda visual; Excel conserva la selección completa.':'');
   $('#bi-page').textContent=(total?page+1:0)+' / '+Math.ceil(total/size);
   $('#bi-prev').disabled=page===0;$('#bi-next').disabled=(page+1)*size>=total;
  }
+ $('#bi-ticket-search').addEventListener('input',()=>{page=0;tickets();});
  $('#bi-prev').onclick=()=>{page--;tickets();};$('#bi-next').onclick=()=>{page++;tickets();};
  function selectChart(key,i,j=0){
   const c=data.charts[key];
-  if(key==='states')filters.estado=c.labels[i];
-  else if(key==='clients')filters.cliente=c.ids[i];
-  else if(key==='sla'){filters.area=c.labels[i];filters.sla=['green','yellow','red','neutral'][j];}
+  filters.pivot_a=filters.pivot_b=filters.pivot_selected='';
+  if(key==='states')filters.estado=[c.labels[i]];
+  else if(key==='clients'){filters.cliente=[c.ids[i]];filters.date_basis='resolved';filters.drill_date=filters.drill_type='';}
+  else if(key==='sla'){filters.area=[c.labels[i]];filters.sla=[['green','yellow','red','neutral'][j]];}
   else if(key==='trend'){filters.drill_date=c.labels[i];filters.drill_type=j===1?'resolved':'created';}
   load();
  }
@@ -239,7 +243,41 @@ if(bi){
    charts[key]=new Chart($('#bi-chart-'+key),{...config,options});
   }
  }
- function render(){sync();kpis();ranking();tickets();graphs();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
+ function explorerView(){
+  const exp=data.explorer;if(!exp)return;
+  const matrix=exp.matrix,host=$('#bi-pivot-table');
+  for(const [id,k] of [['#bi-pivot-row','pivot_row'],['#bi-pivot-col','pivot_col'],['#bi-pivot-metric','pivot_metric']])$(id).value=filters[k];
+  host.replaceChildren();
+  $('#bi-pivot-status').textContent=matrix.limited?'El cruce supera 60 filas o 40 columnas. Reduce filtros o cambia dimensiones. No se han omitido grupos silenciosamente.':matrix.count+' incidencias · '+matrix.metric_label+' · Total: '+fmt(matrix.total);
+  $('#bi-pivot-clear').hidden=!(filters.pivot_a||filters.pivot_b||filters.pivot_selected);
+  if(!matrix.limited){
+    const table=node('table',null,'ab-table bi-cross-table'),head=table.createTHead().insertRow();
+    head.append(node('th',matrix.row_label+' / '+matrix.col_label));for(const y of matrix.columns)head.append(node('th',y));head.append(node('th','Total'));
+    const body=table.createTBody();
+    function drillCell(tr,value,count,a,b){
+      const td=tr.insertCell();
+      if(!count){td.textContent=fmt(value);return;}
+      const btn=button(fmt(value),()=>{filters.pivot_a=a;filters.pivot_b=b;filters.pivot_selected='1';load();});
+      btn.setAttribute('aria-label',[a,b].filter(Boolean).join(' / ')+': '+fmt(value)+' · '+count+' incidencias');
+      if(filters.pivot_selected&&filters.pivot_a===a&&filters.pivot_b===b)btn.setAttribute('aria-pressed','true');
+      td.append(btn,node('small',count+' folios'));
+    }
+    for(const r of matrix.rows){const tr=body.insertRow();tr.append(node('th',r.label));r.cells.forEach((v,i)=>drillCell(tr,v.value,v.count,r.label,matrix.columns[i]));drillCell(tr,r.total,r.count,r.label,'');}
+    const total=body.insertRow();total.append(node('th','Total'));matrix.column_totals.forEach((v,i)=>drillCell(total,v.value,v.count,'',matrix.columns[i]));drillCell(total,matrix.total,matrix.contributing_count??matrix.count,'','');
+    host.append(table);
+  }
+  const summary=$('#bi-ops-summary');summary.replaceChildren();
+  for(const item of exp.summary){const card=node('article',null,'bi-ops-item');card.append(node('span',item.label),node('strong',fmt(item.value)));summary.append(card);}
+  const quality=exp.quality;$('#bi-quality').textContent='Calidad de datos: '+quality.without_client+' sin cliente identificado · '+quality.without_classification+' sin clasificación · '+quality.without_sla+' sin SLA evaluable · '+quality.without_resolution_date+' cierres sin fecha registrada.';
+ }
+ function applyPivot(a,b,m){
+   if(a===b){$('#bi-pivot-status').textContent='Selecciona dimensiones diferentes para filas y columnas.';return;}
+   Object.assign(filters,{pivot_row:a,pivot_col:b,pivot_metric:m,pivot_a:'',pivot_b:'',pivot_selected:''});load();
+ }
+ $('#bi-pivot-apply').onclick=()=>applyPivot($('#bi-pivot-row').value,$('#bi-pivot-col').value,$('#bi-pivot-metric').value);
+ $('#bi-pivot-clear').onclick=()=>{filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
+ for(const b of all('[data-bi-preset]'))b.onclick=()=>applyPivot(...b.dataset.biPreset.split(','));
+ function render(){sync();kpis();ranking();tickets();graphs();explorerView();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
@@ -264,7 +302,7 @@ if(bi){
   if(!filterForm.reportValidity())return;
   for(const k of multi)filters[k]=fields.filter(f=>f.dataset.biFilter===k&&f.checked).map(f=>f.value);
   for(const f of fields)if(!multi.has(f.dataset.biFilter))filters[f.dataset.biFilter]=f.value;
-  filters.drill_date=filters.drill_type='';filterDialog.close();load();
+  filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';filterDialog.close();load();
  });
  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  function period(kind){
@@ -273,7 +311,7 @@ if(bi){
   fields.find(f=>f.dataset.biFilter==='date_from').value=iso(start);fields.find(f=>f.dataset.biFilter==='date_to').value=iso(end);
  }
  for(const b of all('[data-period]'))b.onclick=()=>period(b.dataset.period);
- $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;period('month');};
+ $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;else if(field.dataset.biFilter==='date_basis')field.value='created';period('month');};
  if($('#bi-print'))$('#bi-print').onclick=()=>window.print();
  window.addEventListener('beforeprint',()=>{printTheme=true;graphs();});window.addEventListener('afterprint',()=>{printTheme=false;graphs();});
  new MutationObserver(()=>graphs()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});

@@ -29,3 +29,9 @@
 .bi-filter-footer{flex-shrink:0;justify-content:flex-end;padding:.7rem 1rem;border-top:1px solid var(--ab-border);background:var(--ab-bg-card)}
 @media(max-width:550px){.bi-filter-grid{grid-template-columns:1fr}.bi-filter-body{padding:.65rem}.bi-filter-footer{padding:.5rem}.bi-filter-footer button{flex:1;font-size:.8rem}.bi-filter-shell .ab-dialog-head{padding:.65rem}.bi-filter-options{max-height:150px}}
 @media print{#bi-filter-dialog,#bi-drill{display:none!important}}
+
+/* BI cross-tab explorer */
+.bi-explorer,.bi-ops{margin:1rem 0}.bi-cross-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:.65rem;align-items:end;margin:.75rem 0}.bi-cross-controls label{margin:0}.bi-cross-table th,.bi-cross-table td{white-space:normal;min-width:90px;vertical-align:middle}.bi-cross-table th{background:var(--ab-bg-elevated)}.bi-cross-table td button{width:100%;font-variant-numeric:tabular-nums}.bi-cross-table td button[aria-pressed=true]{background:#2563eb;color:#fff}.bi-cross-table td small{display:block;text-align:center}.bi-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:.6rem}.bi-ops-item{display:grid;gap:.3rem;padding:.8rem;background:var(--ab-bg-elevated);border:1px solid var(--ab-border);border-radius:.5rem}.bi-ops-item strong{font-size:1.5rem;font-variant-numeric:tabular-nums}.bi-presets button{font-size:.85rem}.bi-page #bi-pivot-status{margin:.5rem 0;color:var(--ab-muted)}
+@media(max-width:800px){.bi-cross-controls{grid-template-columns:1fr 1fr}.bi-cross-controls button{width:100%}}
+@media(max-width:480px){.bi-cross-controls{grid-template-columns:1fr}}
+@media print{.bi-cross-controls,.bi-presets,#bi-pivot-clear,#bi-ticket-search{display:none!important}}

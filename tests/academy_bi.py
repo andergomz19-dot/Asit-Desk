@@ -106,11 +106,35 @@ def main():
         assert [r["id"] for r in api(data_path+"?"+query)["tickets"]]==[first]
         raw,_=call("/reportes/exportar-excel-bi?"+query)
         book=load_workbook(io.BytesIO(raw))
-        assert book.sheetnames==["Resumen_Ejecutivo_BI","Productividad_Tecnicos","Detalle_Tickets"]
+        assert book.sheetnames==["Resumen_Ejecutivo_BI","Productividad_Tecnicos","Detalle_Tickets","Cruce_BI","Indicadores_Operativos","Tendencia_Diaria","Calidad_Datos"]
         assert book["Detalle_Tickets"].max_row==2
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
-        assert b"Centro Ejecutivo BI" in call("/reportes?"+params)[0]
+        assert b"Reportes BI" in call("/reportes?"+params)[0]
+        cross=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count")
+        assert cross["explorer"]["matrix"]["total"]==2
+        assert sum(sum(c["count"] for c in r["cells"]) for r in cross["explorer"]["matrix"]["rows"])==2
+        selected=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count&pivot_b=Resuelta")
+        assert {r["id"] for r in selected["tickets"]}=={first}
+        assert selected["explorer"]["matrix"]["count"]==2
+        active=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=open&pivot_selected=1")
+        assert {r["id"] for r in active["tickets"]}=={second}
+        assert active["explorer"]["matrix"]["total"]==1
+        assert active["explorer"]["matrix"]["contributing_count"]==1
+        by_project=api(data_path+"?"+params+"&"+urlencode({"proyecto":"Cliente visible"}))
+        assert {r["id"] for r in by_project["tickets"]}=={first,second}
+        # Formula injection protection applies also to dynamic pivot headers.
+        import copy
+        forged=copy.deepcopy(cross)
+        forged["explorer"]["matrix"]["columns"][0]="=NO_EJECUTAR"
+        safe_book=load_workbook(io.BytesIO(desk.bi.workbook(forged)))
+        assert safe_book["Cruce_BI"]["B1"].data_type=="s"
+        selected_book=load_workbook(io.BytesIO(call("/reportes/exportar-excel-bi?"+params+"&pivot_row=area&pivot_col=state&pivot_b=Resuelta")[0]))
+        assert selected_book["Detalle_Tickets"].max_row==2
+        resolved_only=api(data_path+"?"+params+"&date_basis=resolved")
+        assert {r["id"] for r in resolved_only["tickets"]}=={first}
+        api(data_path+"?"+params+"&pivot_row=area&pivot_col=area",expected=400)
+        assert api(data_path+"?"+params+"&pivot_row=area&pivot_col=state",cookie="denied")["explorer"]["matrix"]["count"]==0
         # An unclassified or foreign-area ticket must not enter the agent BI even within a shared project.
         hidden=ticket(public,"Solicitud de otra área","Nueva","Media",None,now-300)
         db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Redes Farmacia')",hidden)
