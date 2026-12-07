@@ -2764,3 +2764,205 @@ details.sdesk-attachments-bar[open] > .sdesk-attachments-summary .sdesk-tl-chevr
   font-size: 10.5px;
   color: var(--sd-muted);
 }
+
+/* Pantalla de inicio de sesión limpia estilo SDESK (sin video, fondo arquitectónico profesional) */
+body:has(.sdesk-login-page) {
+  min-height: 100dvh;
+  margin: 0;
+  background-color: #f8fafc !important;
+  background-image:
+    radial-gradient(at 14% 12%, rgba(79, 70, 229, 0.11) 0px, transparent 48%),
+    radial-gradient(at 88% 85%, rgba(14, 165, 233, 0.09) 0px, transparent 50%),
+    radial-gradient(#cbd5e1 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 24px 24px !important;
+  background-attachment: fixed !important;
+}
+
+body:has(.sdesk-login-page) .guest-top {
+  position: fixed !important;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: transparent !important;
+  border-bottom: 0 !important;
+  padding: 16px 24px !important;
+  height: auto !important;
+}
+
+.login.sdesk-login-page {
+  min-height: 100dvh !important;
+  display: grid !important;
+  place-items: center !important;
+  grid-template-columns: 1fr !important;
+  padding: 72px 18px 28px !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+}
+
+.loginbox.sdesk-login-card {
+  width: min(420px, 100%) !important;
+  margin: 0 auto !important;
+  padding: 34px 32px 28px !important;
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, .08), 0 2px 8px rgba(15, 23, 42, .04) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+
+.sdesk-login-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.sdesk-login-mark {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 9px !important;
+}
+
+.sdesk-login-brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--sd-text);
+}
+
+.sdesk-login-card h1 {
+  margin: 0 0 4px !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-login-sub {
+  margin: 0 0 22px !important;
+  font-size: 13.5px !important;
+  color: var(--sd-muted) !important;
+}
+
+.sdesk-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sdesk-login-field {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  margin: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-login-field input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 10px 12px !important;
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 9px !important;
+  background: var(--sd-bg) !important;
+  color: var(--sd-text) !important;
+  font-size: 13.5px !important;
+  font-weight: 400 !important;
+  margin: 0 !important;
+  transition: border-color .14s, background .14s, box-shadow .14s !important;
+}
+
+.sdesk-login-field input:focus {
+  outline: none !important;
+  background: #ffffff !important;
+  border-color: var(--sd-accent) !important;
+  box-shadow: 0 0 0 3px var(--sd-accent-soft) !important;
+}
+
+.sdesk-login-check {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: var(--sd-muted) !important;
+  cursor: pointer;
+}
+
+.sdesk-login-check input {
+  width: 15px !important;
+  height: 15px !important;
+  margin: 0 !important;
+  accent-color: var(--sd-accent);
+}
+
+.sdesk-login-error {
+  margin: 0 !important;
+  padding: 9px 12px !important;
+  border-radius: 8px !important;
+  background: var(--sd-red-soft) !important;
+  border: 1px solid #fecaca !important;
+  color: var(--sd-red) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+.sdesk-login-submit {
+  width: 100% !important;
+  margin-top: 4px !important;
+  padding: 11px 16px !important;
+  border-radius: 9px !important;
+  border: 1px solid var(--sd-accent) !important;
+  background: var(--sd-accent) !important;
+  color: #ffffff !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: background .14s, border-color .14s !important;
+}
+
+.sdesk-login-submit:hover {
+  background: var(--sd-accent-hover) !important;
+  border-color: var(--sd-accent-hover) !important;
+}
+
+.sdesk-login-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sd-border);
+  font-size: 12.5px;
+  color: var(--sd-muted);
+}
+
+.sdesk-login-links a {
+  color: var(--sd-accent) !important;
+  text-decoration: none !important;
+  font-weight: 500 !important;
+}
+
+.sdesk-login-links a:hover {
+  text-decoration: underline !important;
+}
+
+.sdesk-login-foot {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11px !important;
+  color: #94a3b8 !important;
+}

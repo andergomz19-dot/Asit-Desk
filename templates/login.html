@@ -1,3 +1,32 @@
-{% extends "base.html" %}{% block title %}Inicio de sesión{% endblock %}{% block content %}
-<div class="login"><video class="login-film" muted loop playsinline preload="none" data-src="/static/bienvenida.mp4" aria-hidden="true"></video><section class="loginbox"><img class="asit-motion portal-mark" src="/static/asit-mark.webp" alt="ASIT DESK"><h1>Bienvenido</h1><p>Accede a tu espacio de trabajo.</p><form method="post">{{token()}}<label>Usuario / RFC<input name="rfc" maxlength="13" required autocomplete="username" placeholder="Ingresa tu RFC" autocapitalize="characters"></label><label>Contraseña<input id="password" type="password" name="password" required autocomplete="current-password" placeholder="Ingresa tu contraseña"></label><label class="check"><input type="checkbox" data-show> Mostrar contraseña</label>{% if error %}<p role="alert">{{error}}</p>{% endif %}<button class="primary">Iniciar sesión <span>→</span></button></form><p><a href="/reportar"><strong>Reportar una incidencia sin cuenta</strong></a></p><p><a href="/consultar">Consultar mi folio</a></p><small>Acceso exclusivo para personal autorizado · ASIT TECH</small></section><div class="cover"><div><p class="eyebrow">ASIT TECH</p><h2>Mesa de<br>servicio.</h2><p>Gestión de proyectos e incidencias</p><a class="video-link" href="/static/presentacion.mp4">▷ Ver presentación</a> <button type="button" class="video-link" data-motion hidden>Pausar fondo</button></div></div></div>
+{% extends "base.html" %}{% from "ui-icon.html" import svg %}{% block title %}Inicio de sesión{% endblock %}{% block content %}
+<div class="login sdesk-login-page">
+  <section class="loginbox sdesk-login-card" aria-labelledby="login-heading">
+    <div class="sdesk-login-logo">
+      <span class="sdesk-brand-mark sdesk-login-mark" aria-hidden="true">{{svg('layers', 20)}}</span>
+      <span class="sdesk-login-brand-name">ASIT DESK</span>
+    </div>
+    <h1 id="login-heading">Bienvenido</h1>
+    <p class="sdesk-login-sub">Accede a tu espacio de trabajo.</p>
+    <form method="post" class="sdesk-login-form">
+      {{token()}}
+      <label class="sdesk-login-field">
+        <span>Usuario / RFC</span>
+        <input name="rfc" maxlength="13" required autocomplete="username" placeholder="Ingresa tu RFC" autocapitalize="characters">
+      </label>
+      <label class="sdesk-login-field">
+        <span>Contraseña</span>
+        <input id="password" type="password" name="password" required autocomplete="current-password" placeholder="Ingresa tu contraseña">
+      </label>
+      <label class="check sdesk-login-check"><input type="checkbox" data-show><span>Mostrar contraseña</span></label>
+      {% if error %}<p class="sdesk-login-error" role="alert">{{error}}</p>{% endif %}
+      <button class="primary sdesk-login-submit" type="submit"><span>Iniciar sesión</span><span aria-hidden="true">→</span></button>
+    </form>
+    <div class="sdesk-login-links">
+      <a href="/reportar">Reportar una incidencia sin cuenta</a>
+      <span aria-hidden="true">·</span>
+      <a href="/consultar">Consultar mi folio</a>
+    </div>
+    <small class="sdesk-login-foot">Acceso exclusivo para personal autorizado · ASIT TECH</small>
+  </section>
+</div>
 {% endblock %}
