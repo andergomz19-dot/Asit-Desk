@@ -176,8 +176,12 @@ with sync_playwright() as playwright:
         cc.fill("cc.prueba@example.test,otro@example.test")
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
-        cc_page.locator("[name=cc_follow]").uncheck()
+        # Activate the accessible touch target as a real user would.
+        cc_page.locator("label[for=issue-cc-follow]").tap()
+        expect(cc_page.locator("[name=cc_follow]")).not_to_be_checked()
         assert cc_page.evaluate("!new FormData(document.querySelector('#issue-follow-form')).has('cc_follow')")
+        cc_page.locator("label[for=issue-cc-follow]").tap()
+        expect(cc_page.locator("[name=cc_follow]")).to_be_checked()
         cc_page.close()
         print(f"CC multiple y seguimiento: {engine} aprobado",flush=True)
         if "--cc-only" in sys.argv:
@@ -641,8 +645,14 @@ with sync_playwright() as playwright:
         expect(desktop.locator("[data-notice-count]")).to_be_hidden()
         desktop.unroute("**/notificaciones/contador",badge_feed)
         rail=desktop.locator(".module-menu")
-        desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
-        desktop.wait_for_function("window.scrollY > 500")
+        # The current desktop layout fixes the document and scrolls only the table.
+        desktop.evaluate("""() => {
+            const pane=document.querySelector('.triage-scroll');
+            const sample=document.createElement('div');sample.id='test-scroll-content';
+            sample.style.height='2400px';pane.append(sample);pane.scrollTop=900;
+        }""")
+        desktop.wait_for_function("document.querySelector('.triage-scroll').scrollTop > 500")
+        assert desktop.evaluate("window.scrollY===0")
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top)<2")
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
         util=rail.locator(".module-menu-utilities")
@@ -655,7 +665,7 @@ with sync_playwright() as playwright:
         assert util.locator(".notice-dropdown").evaluate("e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.top>=0}")
         desktop.keyboard.press("Escape")
         expect(util.locator(".notice-dropdown")).to_be_hidden()
-        desktop.evaluate("window.scrollTo(0,0);document.querySelector('main').style.minHeight=''")
+        desktop.evaluate("document.getElementById('test-scroll-content').remove();document.querySelector('.triage-scroll').scrollTop=0")
         expect(desktop.locator("html")).to_have_attribute("data-theme","light")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         expect(desktop.locator("#quick-search")).to_be_visible()

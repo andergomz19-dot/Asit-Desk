@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261207-cc2"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art %}
 {% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
@@ -103,7 +103,7 @@
 <div class="issue-cc-field">
   <label for="issue-cc-email">CC: <span>(opcional)</span></label>
   <input type="email" multiple id="issue-cc-email" name="cc_email" maxlength="5100" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Busca por nombre o correo; separa con comas" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
-  <label><input type="checkbox" name="cc_follow" value="1" checked> Mantener en seguimiento de esta incidencia</label><small id="issue-cc-help">Hasta 20 correos. Recibirán por separado la respuesta y sus adjuntos públicos. Si activas seguimiento, también recibirán actualizaciones futuras y podrán responder por correo al mismo folio. No tendrán acceso a notas internas ni a otras incidencias.</small>
+  <label class="issue-cc-follow" for="issue-cc-follow"><input id="issue-cc-follow" type="checkbox" name="cc_follow" value="1" checked><span>Mantener en seguimiento de esta incidencia</span></label><small id="issue-cc-help">Hasta 20 correos. Recibirán por separado la respuesta y sus adjuntos públicos. Si activas seguimiento, también recibirán actualizaciones futuras y podrán responder por correo al mismo folio. No tendrán acceso a notas internas ni a otras incidencias.</small>
 </div>
 {% endif %}
 <div class="issue-compose-tools">{% if permissions.get("templates",true) %}<details class="issue-template-menu"><summary class="issue-quick-trigger"><svg class="issue-quick-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="3.5" width="15" height="17" rx="3"/><path d="M8.5 8.5h7m-7 3.5h7m-7 3.5h4"/></svg><span>Respuestas rápidas</span></summary><label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label><a href="/plantillas">Personalizar mis plantillas</a></details>{% endif %}
