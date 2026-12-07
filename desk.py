@@ -565,7 +565,8 @@ def portal(db, env, append_header):
             manual = path == "/manuales" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_academy"] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
             zoho_upload = path == "/incidencias/importar-zoho" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_import"] and not user["first_login"]
-            if not manual and not profile_upload and not public_upload and not zoho_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
+            contacts_upload = path == "/outlook/directorio" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_mail"] and not user["first_login"]
+            if not manual and not profile_upload and not public_upload and not zoho_upload and not contacts_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
@@ -1120,6 +1121,46 @@ def portal(db, env, append_header):
         if not permissions["admin_mail"]:
             raise Notice("Solo administración puede conectar el buzón.",403)
         return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph,form=form)
+    if path=="/outlook/directorio/plantilla" and method=="GET":
+        if not permissions["admin_mail"]:
+            raise Notice("Solo administración puede gestionar el directorio de correos.",403)
+        return 200,[("Content-Type","text/csv; charset=utf-8"),
+            ("Content-Disposition",'attachment; filename="directorio_correos_plantilla.csv"')],maildesk.contacts_template_csv()
+    if path=="/outlook/directorio" and method=="POST":
+        if not permissions["admin_mail"]:
+            raise Notice("Solo administración puede gestionar el directorio de correos.",403)
+        action=form.get("action","import")
+        if action=="import":
+            if not files:
+                raise Notice("Selecciona un archivo .csv o .xlsx para subir.")
+            filename,blob=files[0]
+            try:
+                stats=maildesk.import_contacts(db,filename,blob,replace=form.get("replace")=="1")
+            except ValueError as exc:
+                raise Notice(str(exc))
+            env["desk.action"]="Importación de directorio de correos ("+str(stats["imported"])+")"
+            return redirect(f"/outlook?dir_ok={stats['imported']}&dir_skip={stats['skipped']}")
+        if action=="add":
+            raw_email=form.get("email","").strip()
+            clean_email=maildesk.copy_address(db,raw_email,"")
+            if not clean_email:
+                raise Notice("Ingresa un correo electrónico válido.")
+            clean_name=maildesk.display_requester_name(form.get("name",""))
+            db.run("""INSERT INTO mail_contacts(email,name,updated) VALUES(?,?,?)
+                ON CONFLICT(email) DO UPDATE SET name=excluded.name, updated=excluded.updated""",
+                clean_email.lower(),clean_name,now)
+            env["desk.action"]="Alta en directorio de correos"
+            return redirect("/outlook?dir_msg=Contacto+guardado+en+el+directorio.")
+        if action=="delete":
+            target_email=form.get("email","").strip().lower()
+            if target_email:
+                db.run("DELETE FROM mail_contacts WHERE email=?",target_email)
+            return redirect("/outlook?dir_msg=Contacto+eliminado+del+directorio.")
+        if action=="clear":
+            db.run("DELETE FROM mail_contacts")
+            env["desk.action"]="Vaciado de directorio de correos"
+            return redirect("/outlook?dir_msg=Se+vaci%C3%B3+el+directorio+de+correos.")
+        raise Notice("Acción no disponible.")
     if path=="/plantillas":
         if method=="POST":
             db.run("""INSERT INTO personal_templates VALUES(?,?,?) ON CONFLICT(uid,name)

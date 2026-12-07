@@ -40,6 +40,7 @@ def install(db, ident):
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
         "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
+        "mail_contacts(email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL DEFAULT 0)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
 
@@ -98,33 +99,159 @@ def copy_address(db, value, recipient):
     return local+"@"+domain.lower()
 
 
+def _norm_header(text):
+    raw=unicodedata.normalize("NFKD",str(text or "")).encode("ascii","ignore").decode().strip().casefold()
+    return re.sub(r"[^a-z0-9]+"," ",raw).strip()
+
+
+def _extract_contacts_from_rows(db, raw_rows):
+    EMAIL_HEADERS={"correo","email","e mail","e mail address","email address","correo electronico","direccion de correo","mail","smtp","e mail 1 value"}
+    NAME_HEADERS={"nombre","name","display name","nombre completo","nombre para mostrar","contacto","full name"}
+    FIRST_HEADERS={"first name","nombre s","nombres","given name"}
+    LAST_HEADERS={"last name","apellido","apellidos","surname","family name"}
+    rows=[list(r) for r in raw_rows if r and any(str(c or "").strip() for c in r)]
+    if not rows:
+        return [],0
+    first_norm=[_norm_header(c) for c in rows[0]]
+    email_idx=next((i for i,h in enumerate(first_norm) if h in EMAIL_HEADERS),None)
+    name_idx=next((i for i,h in enumerate(first_norm) if h in NAME_HEADERS),None)
+    first_idx=next((i for i,h in enumerate(first_norm) if h in FIRST_HEADERS),None)
+    last_idx=next((i for i,h in enumerate(first_norm) if h in LAST_HEADERS),None)
+    has_header=email_idx is not None or name_idx is not None or first_idx is not None
+    data_rows=rows[1:] if has_header else rows
+    contacts,seen,skipped={},set(),0
+    for r in data_rows:
+        cells=[str(c or "").strip() for c in r]
+        if not any(cells):
+            continue
+        raw_email=""
+        if email_idx is not None and email_idx<len(cells):
+            raw_email=cells[email_idx]
+        else:
+            for c in cells:
+                if "@" in c and "." in c:
+                    raw_email=c
+                    break
+        clean_email=copy_address(db,raw_email,"")
+        if not clean_email:
+            skipped+=1
+            continue
+        name=""
+        if name_idx is not None and name_idx<len(cells):
+            name=cells[name_idx]
+        elif first_idx is not None or last_idx is not None:
+            parts=[]
+            if first_idx is not None and first_idx<len(cells) and cells[first_idx]:
+                parts.append(cells[first_idx])
+            if last_idx is not None and last_idx<len(cells) and cells[last_idx]:
+                parts.append(cells[last_idx])
+            name=" ".join(parts)
+        else:
+            for c in cells:
+                if c and c!=raw_email and "@" not in c:
+                    name=c
+                    break
+        name=display_requester_name(name)
+        key=clean_email.casefold()
+        if key not in seen:
+            if len(contacts)>=10000:
+                skipped+=1
+                continue
+            seen.add(key)
+            contacts[key]=(clean_email,name)
+        elif name and not contacts[key][1]:
+            contacts[key]=(clean_email,name)
+    return list(contacts.values()),skipped
+
+
+def import_contacts(db, filename, data, replace=False):
+    """Import email contacts from CSV or XLSX into mail_contacts."""
+    import csv, io
+    ext=os.path.splitext(filename or "")[1].lower()
+    raw_rows=[]
+    if ext==".xlsx":
+        import openpyxl
+        wb=openpyxl.load_workbook(io.BytesIO(data),read_only=True,data_only=True)
+        try:
+            ws=wb.active
+            for row in ws.iter_rows(values_only=True):
+                raw_rows.append(row)
+        finally:
+            wb.close()
+    elif ext in (".csv",".txt",""):
+        text=None
+        for enc in ("utf-8-sig","utf-8","latin-1"):
+            try:
+                text=data.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        if text is None:
+            raise ValueError("No se pudo leer el archivo CSV.")
+        sample=text[:4096]
+        delim=";" if sample.count(";")>sample.count(",") else ","
+        raw_rows=list(csv.reader(io.StringIO(text),delimiter=delim))
+    else:
+        raise ValueError("Formato no compatible. Sube un archivo .csv o .xlsx.")
+    items,skipped=_extract_contacts_from_rows(db,raw_rows)
+    if not items:
+        raise ValueError("No se encontraron correos válidos en el archivo.")
+    now_ts=int(time.time())
+    if replace:
+        db.run("DELETE FROM mail_contacts")
+    for email,name in items:
+        db.run("""INSERT INTO mail_contacts(email,name,updated) VALUES(?,?,?)
+            ON CONFLICT(email) DO UPDATE SET
+            name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE mail_contacts.name END,
+            updated=excluded.updated""",email.lower(),name,now_ts)
+    total=db.one("SELECT COUNT(*) AS n FROM mail_contacts")["n"]
+    return {"imported":len(items),"skipped":skipped,"total":total}
+
+
+def contacts_template_csv():
+    return "\ufeffNombre,Correo\r\nJuan Pérez,juan.perez@empresa.com\r\nMaría López,maria.lopez@cliente.com\r\n".encode("utf-8")
+
+
 def copy_suggestions(db, project, area, query, recipient, actor):
-    """Search only active project accounts in the incident's department."""
+    """Search active project/department accounts and the imported mail_contacts directory."""
     query=query.strip().casefold()
-    if not 2<=len(query)<=80 or not area:
+    if not 2<=len(query)<=80:
         return []
     # Treat SQL LIKE wildcard characters literally; directory searches must be scoped.
     pattern="%"+query.replace("!","!!").replace("%","!%").replace("_","!_")+"%"
-    rows=db.rows("""SELECT u.id,u.name,u.email,u.department,u.department_id,
-            d.name AS configured_department,d.active AS department_active,d.deleted AS department_deleted
-        FROM members m JOIN users u ON u.id=m.uid JOIN iam_roles r ON r.name=u.role AND r.active=1
-        LEFT JOIN iam_departments d ON d.id=u.department_id
-        WHERE m.project=? AND u.id<>? AND u.active=1 AND u.password<>'disabled'
-          AND (LOWER(u.name) LIKE ? ESCAPE '!' OR LOWER(TRIM(u.email)) LIKE ? ESCAPE '!')
-        ORDER BY u.name,u.id""",project,actor,pattern,pattern)
-    import routing_policy
-    active=routing_policy.active_departments(db)
-    wanted=routing_policy.normalized_area(area)
     results,seen=[],set()
-    for row in rows:
-        if routing_policy.normalized_area(routing_policy.department_name(row,active) or "")!=wanted:
-            continue
-        email=copy_address(db,row["email"] or "",recipient)
-        if email and email.casefold() not in seen:
-            seen.add(email.casefold())
-            results.append({"name":row["name"],"email":email})
-            if len(results)==8:
-                break
+    if area:
+        rows=db.rows("""SELECT u.id,u.name,u.email,u.department,u.department_id,
+                d.name AS configured_department,d.active AS department_active,d.deleted AS department_deleted
+            FROM members m JOIN users u ON u.id=m.uid JOIN iam_roles r ON r.name=u.role AND r.active=1
+            LEFT JOIN iam_departments d ON d.id=u.department_id
+            WHERE m.project=? AND u.id<>? AND u.active=1 AND u.password<>'disabled'
+              AND (LOWER(u.name) LIKE ? ESCAPE '!' OR LOWER(TRIM(u.email)) LIKE ? ESCAPE '!')
+            ORDER BY u.name,u.id""",project,actor,pattern,pattern)
+        import routing_policy
+        active=routing_policy.active_departments(db)
+        wanted=routing_policy.normalized_area(area)
+        for row in rows:
+            if routing_policy.normalized_area(routing_policy.department_name(row,active) or "")!=wanted:
+                continue
+            email=copy_address(db,row["email"] or "",recipient)
+            if email and email.casefold() not in seen:
+                seen.add(email.casefold())
+                results.append({"name":row["name"],"email":email})
+                if len(results)==8:
+                    break
+    if len(results)<10:
+        contact_rows=db.rows("""SELECT name,email FROM mail_contacts
+            WHERE LOWER(name) LIKE ? ESCAPE '!' OR LOWER(email) LIKE ? ESCAPE '!'
+            ORDER BY CASE WHEN LOWER(email) LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, name, email
+            LIMIT 15""",pattern,pattern,query.replace("!","!!").replace("%","!%").replace("_","!_")+"%")
+        for row in contact_rows:
+            email=copy_address(db,row["email"] or "",recipient)
+            if email and email.casefold() not in seen:
+                seen.add(email.casefold())
+                results.append({"name":row["name"] or "","email":email})
+                if len(results)==10:
+                    break
     return results
 
 

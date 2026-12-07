@@ -61,9 +61,18 @@ def route(db,path,method,session,params,ctx,page,redirect,notice,graph,form=None
             CASE WHEN a.mailbox IS NULL THEN 0 ELSE 1 END AS connected
             FROM area_mailboxes b JOIN iam_departments d ON d.id=b.department
             LEFT JOIN outlook_auth a ON a.mailbox=b.mailbox ORDER BY d.name,b.mailbox""")]
+        contacts_count=db.one("SELECT COUNT(*) AS n FROM mail_contacts")["n"]
+        contacts=[dict(r) for r in db.rows("SELECT name,email FROM mail_contacts ORDER BY name,email LIMIT 200")]
+        dir_notice=""
+        if params.get("dir_ok"):
+            ok_n=params["dir_ok"][-1]
+            skip_n=params.get("dir_skip",["0"])[-1]
+            dir_notice=f"Se cargaron {ok_n} correos al directorio" + (f" ({skip_n} filas omitidas)." if skip_n!="0" else ".")
+        elif params.get("dir_msg"):
+            dir_notice=params["dir_msg"][-1]
         return page("outlook.html",mailbox=MAILBOX,connected=accounts[0]["connected"],accounts=accounts,
                     departments=db.rows("SELECT id,name FROM iam_departments WHERE active=1 AND deleted=0 ORDER BY name"),
-                    callback=CALLBACK,**ctx)
+                    callback=CALLBACK,contacts_count=contacts_count,contacts=contacts,dir_notice=dir_notice,**ctx)
     if path=="/outlook" and method=="POST":
         action=form.get("action","connect")
         mailbox=form.get("mailbox",MAILBOX).strip().lower()
