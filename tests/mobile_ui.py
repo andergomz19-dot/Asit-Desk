@@ -1,7 +1,7 @@
 """Render the production templates with fixtures and exercise mobile layouts."""
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import expect, sync_playwright
@@ -23,6 +23,8 @@ context = dict(
     clients={"pemex": "PEMEX"},
 )
 
+
+triage_fixture={}
 
 def serve(route):
     path = urlsplit(route.request.url).path
@@ -96,15 +98,31 @@ def serve(route):
         else:
             route.fulfill(body=templates.get_template("usuarios.html").render(path=path,iam=data,csrf="test",**context),content_type="text/html")
     elif path == "/incidencias":
-        data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",
+        data=dict(context,issues=context["all_issues"],schedule_kinds={},visible_ids={9},csrf="test",path=path,areas=["SISTEMAS","CAT","REDES"],
                   area_colors={"sistemas":"#2563eb","cat":"#0d9488","redes":"#ea580c"},directory=dict(users={"Sistemas":[dict(id="2",name="Agente desconectado",project="7",presence="offline"),dict(id="3",name="Agente de otro proyecto",project="8",presence="online")]},areas=["SISTEMAS","CAT"],labels=dict(offline="Desconectado",online="En línea"),admin=True),
                   presence={},staff_names={"1":"Ana Prueba"},query={},created={},manage=True,requester_names={9:"María Pérez"})
-        if urlsplit(route.request.url).query=="multi=1":
-            first=context["all_issues"][0]
-            extra=[dict(first,id=10,folio="#PEXINS-00010",title="Soporte CAT",area="CAT",state="En atención",priority="Media"),
-                   dict(first,id=11,folio="#PEXINS-00011",title="Soporte redes",area="REDES",state="Nueva",priority="Alta"),
-                   dict(first,id=12,folio="#PEXINS-00012",title="Cierre CAT",area="CAT",state="Cerrada",priority="Alta")]
-            data.update(issues=[first,*extra],visible_ids={9,10,11,12})
+        params={k:v[-1] for k,v in parse_qs(urlsplit(route.request.url).query,keep_blank_values=True).items()}
+        # Model the actual server-side filtering/pagination contract.
+        page_key=route.request.frame.page
+        if params.get("multi")=="1":
+            first=dict(context["all_issues"][0])
+            triage_fixture[page_key]=[first,dict(first,id=10,folio="#PEXINS-00010",title="Soporte CAT",area="CAT",state="En atención",priority="Media"),
+                dict(first,id=11,folio="#PEXINS-00011",title="Soporte redes",area="REDES",state="Nueva",priority="Alta"),
+                dict(first,id=12,folio="#PEXINS-00012",title="Cierre CAT",area="CAT",state="Cerrada",priority="Alta")]
+        source=triage_fixture.setdefault(page_key,[dict(context["all_issues"][0])])
+        sel=params.get("estado","__all__")
+        def matches(i):
+            if sel in ("","__all__") and i["state"] in ("Resuelta","Cerrada"):return False
+            if sel=="__closed__" and i["state"] not in ("Resuelta","Cerrada"):return False
+            if sel not in ("","__all__","__all_states__","__closed__") and i["state"]!=sel:return False
+            if params.get("area","__all__")!="__all__" and i["area"]!=params["area"]:return False
+            if params.get("prioridad","__all__")!="__all__" and i["priority"]!=params["prioridad"]:return False
+            q=params.get("q","").lower()
+            return not q or q in (i["title"]+" "+i["folio"]+" María Pérez").lower()
+        rows=[i for i in source if matches(i)]
+        data.update(issues=rows,visible_ids={i["id"] for i in rows},query=params,
+            pagination=dict(page=1,per_page=50,total=len(rows),total_pages=1,start=1 if rows else 0,end=len(rows),prev_url="",next_url="",
+                active_filters=sum(k in params and params[k] not in ("","__all__") for k in ("estado","area","prioridad","q"))))
         route.fulfill(body=templates.get_template("incidencias.html").render(**data),content_type="text/html")
     elif path=="/incidencias/9":
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
@@ -118,9 +136,11 @@ def serve(route):
         payload=route.request.post_data_json
         if payload["campo"]=="estatus":
             assert payload==dict(campo="estatus",valor="En espera",version=1795450000)
+            triage_fixture[route.request.frame.page][0]["state"]="En espera"
             route.fulfill(json=dict(area="SISTEMAS",responsable="1",estatus="En espera",prioridad="Alta",kind="Reportes",version=1795450000))
         else:
             assert payload==dict(campo="area",valor="CAT",version=1795450000)
+            triage_fixture[route.request.frame.page][0].update(area="CAT",state="Nueva",assignee=None,assigned=None)
             route.fulfill(json=dict(area="CAT",responsable="",estatus="Nueva",prioridad="Alta",version=1795450001))
     elif path in ("/chat-interno", "/chat-interno/2"):
         peer = dict(id=2, name="Brandon Prueba", role="Agente", active_session=False, unread=3, department_group="Sistemas", presence="offline", presence_label="Desconectado")
@@ -203,8 +223,8 @@ with sync_playwright() as playwright:
                 expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
                 page.locator("[data-kpi=total]").tap()
                 expect(page.locator("#dashboard-drill")).to_be_visible()
-                expect(page.locator(".dashboard-result")).to_have_count(1)
-                expect(page.locator(".dashboard-result")).to_have_attribute("href","/incidencias/9")
+                expect(page.locator(".sdesk-drill-row")).to_have_count(1)
+                expect(page.locator(".sdesk-drill-row")).to_have_attribute("href","/incidencias/9")
                 page.locator("#dashboard-drill [data-dashboard-close]").last.tap()
                 page.get_by_role("tab", name="Programador").tap()
                 assert "tab=programador" in page.url
@@ -223,53 +243,26 @@ with sync_playwright() as playwright:
                 page.get_by_role("tab", name="Panel de información").tap()
             else:
                 assert page.locator(".project-card-item").get_attribute("href") == "/proyectos/7"
-                expect(page.locator(".project-card-item .asit-hex-pemex")).to_be_visible()
-                assert abs(page.locator(".project-card-item .asit-hex-pemex").bounding_box()["width"]-62.4)<1
+                expect(page.locator(".project-card-item .project-card-top svg")).to_be_visible()
                 expect(page.locator(".project-card-item")).to_have_text("Proyecto de prueba")
                 assert page.locator(".project-card-item p,.project-card-item small,.project-code-badge").count()==0
                 assert not page.locator(".project-management").evaluate("e=>e.open")
-                assert page.locator(".project-card-item .asit-hex-pemex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-art-1.webp')")
+                expect(page.locator(".project-card-item .project-card-top svg")).to_have_attribute("aria-hidden","true")
                 settings=page.get_by_role("navigation",name="Secciones de Configuraciones")
                 expect(settings).to_be_visible()
                 expect(settings.get_by_role("link",name="Proyectos / clientes")).to_have_attribute("aria-current","page")
                 expect(settings.get_by_role("link",name="Usuarios y equipos")).to_have_attribute("href","/usuarios")
-                assert settings.locator("img,svg").count()==0
+                expect(settings.get_by_role("link",name="Usuarios y equipos").locator("svg")).to_be_visible()
                 assert not settings.inner_text().strip()
                 expect(settings.get_by_role("link",name="Roles y tipos de usuario")).to_have_attribute("href","/roles")
                 expect(page.get_by_role("navigation",name="Navegación principal").get_by_role("link",name="Configuraciones")).to_be_visible()
-            for theme in ("dark", "light"):
-                if page.locator("html").get_attribute("data-theme") != theme:
-                    page.evaluate("(theme)=>document.documentElement.setAttribute('data-theme',theme)",theme)
-                expect(page.locator("html")).to_have_attribute("data-theme", theme)
-                # Independientes: decodificación, proporción y asignación en ambos temas.
-                checks = {"configuracion":"configuracion","incidencias":"incidencias","calendar-days":"programador","bi":"reportes","users":"usuarios","list-checks":"personalizar-menu","files":"plantillas"}
-                results = page.evaluate("""async checks => {
-                    const results = {};
-                    for (const [key,name] of Object.entries(checks)) {
-                        const e = document.createElement('span');
-                        e.className = 'asit-art asit-art-' + key;
-                        document.body.append(e);
-                        try {
-                            const s = getComputedStyle(e);
-                            const url = '/static/asit-icono-v3-' + name + '.webp';
-                            const img = new Image();
-                            img.src = url;
-                            await img.decode();
-                            results[key] = s.backgroundImage.includes(url) && s.backgroundSize === '100% 100%' && s.backgroundPosition === '50% 50%' && img.naturalWidth === 512 && img.naturalHeight === 512;
-                        } finally { e.remove(); }
-                    }
-                    return results;
-                }""", checks)
-                assert all(results.values()), (engine,theme,results)
-                if view == "proyectos":
-                    for label,name in [("Usuarios y equipos","usuarios"),("Plantillas","plantillas"),("Reportes","reportes")]:
-                        icon=settings.get_by_role("link",name=label,exact=True).locator(".asit-art")
-                        assert icon.evaluate("(e,n)=>getComputedStyle(e).backgroundImage.includes('/static/asit-icono-v3-'+n+'.webp')",name),label
-                # Las capturas deben ser deterministas incluso con efectos luminosos.
-                print(f"Screenshot {engine}: {view} / {theme}", flush=True)
-                page.screenshot(path=f"screenshots/{engine}-{view}-{theme}.png", full_page=True, scale="css",
-                                animations="disabled", timeout=60000)
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            # The current interface uses a fixed light theme and inline SVGs.
+            expect(page.locator("html")).to_have_attribute("data-theme","light")
+            for link in page.locator(".module-menu-main a").all():
+                expect(link.locator("svg")).to_be_visible()
+                expect(link.locator("svg")).to_have_attribute("aria-hidden","true")
+            page.screenshot(path=f"screenshots/{engine}-{view}-light.png",full_page=True,scale="css",animations="disabled",timeout=60000)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.close()
             browser.close()
             browser = getattr(playwright, engine).launch()
@@ -333,10 +326,9 @@ with sync_playwright() as playwright:
         import json
         assert json.loads(page.locator("[name=menu_order]").input_value())==["solicitudes","inicio","programador","soluciones"]
         page.goto("https://desk.test/incidencias")
-        expect(page.locator("#open-filters .asit-art-filter")).to_be_visible()
-        assert page.locator("#open-filters .asit-art-filter").evaluate("e=>getComputedStyle(e).width")=="16px"
+        expect(page.locator("#open-filters svg")).to_be_visible()
         row=page.locator("tr[data-id]")
-        expect(page.locator("#triage th")).to_have_count(9)
+        expect(page.locator("#triage th")).to_have_count(10)
         expect(page.locator("#triage th [data-sort=solicitante]")).to_contain_text("Solicitante")
         expect(row.locator(".triage-requester")).to_have_text("María Pérez")
         expect(page.locator("#select-visible-incidents")).to_be_visible()
@@ -351,16 +343,15 @@ with sync_playwright() as playwright:
         expect(page.locator("#filters-modal")).to_be_hidden()
         page.locator("#open-filters").tap()
         expect(page.locator("#filters-modal")).to_be_visible()
-        expect(page.locator('[data-filter=area][value="CAT"]')).to_be_visible()
-        page.locator('[data-filter=area][value="CAT"]').check()
-        expect(page.locator("#count")).to_have_text("Mostrando 1 de 1 incidencias")
+        page.locator('select[data-filter=area]').select_option("CAT")
+        expect(page.locator("#count")).to_have_text("Mostrando 1–1 de 1 incidencias · Página 1 de 1")
         page.locator("#cancel-filters").tap()
         expect(page.locator("#filters-modal")).to_be_hidden()
-        row.locator(".triage-preview-trigger").tap()
+        row.locator(".subject").focus()
         expect(page.locator("#triage-preview")).to_be_visible()
         expect(page.locator("#triage-preview-text")).to_contain_text("<etiqueta> Texto literal.")
         expect(page.locator("#triage-preview-text etiqueta")).to_have_count(0)
-        page.locator("#triage-preview-close").tap()
+        page.keyboard.press("Escape")
         expect(page.locator("#triage-preview")).to_be_hidden()
         expect(page.locator("tr[data-id]")).to_have_count(1)
         row.locator("[data-cell=responsable]").tap()
@@ -382,14 +373,14 @@ with sync_playwright() as playwright:
         expect(page.locator("#choices a")).to_have_attribute("href","/usuarios")
         page.locator("#dismiss").tap()
         page.locator("#open-filters").tap()
-        page.locator('[data-filter=area][value="SISTEMAS"]').check()
+        page.locator('select[data-filter=area]').select_option("SISTEMAS")
         page.locator("#apply-filters").tap()
         expect(page.locator("#filters-modal")).to_be_hidden()
         expect(page.locator("#filter-count")).to_have_text("1")
-        expect(page.locator("#count")).to_have_text("Mostrando 0 de 1 incidencias")
+        expect(page.locator("#count")).to_have_text("Mostrando 0 de 0 incidencias")
         page.get_by_role("button",name="Limpiar filtros").tap()
         page.locator("#open-filters").tap()
-        expect(page.locator('[data-filter=area]:checked')).to_have_count(0)
+        expect(page.locator('select[data-filter=area]')).to_have_value("__all__")
         page.locator("#group").select_option("area")
         page.locator("#apply-filters").tap()
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
@@ -567,7 +558,7 @@ with sync_playwright() as playwright:
         page.get_by_role("tab",name="Directorio de usuarios",exact=True).tap()
         expect(page.locator("#iam-directory")).to_be_visible()
         page.goto("https://desk.test/manuales")
-        expect(page.locator("#acad-title .asit-hex-academy")).to_be_visible()
+        expect(page.locator("#acad-title svg")).to_be_visible()
         expect(page.locator("#acad-courses .acad-course")).to_have_count(1)
         page.get_by_role("button",name="Iniciar curso",exact=True).tap()
         expect(page.locator("#acad-classroom")).to_be_visible()
@@ -581,7 +572,7 @@ with sync_playwright() as playwright:
         page.locator("#acad-publish-close").tap()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/reportes")
-        expect(page.locator("#bi-title .asit-hex-bi")).to_be_visible()
+        expect(page.locator("#bi-title svg")).to_be_visible()
         expect(page.locator("#bi-chart-states")).to_be_visible()
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
@@ -617,7 +608,7 @@ with sync_playwright() as playwright:
         desktop.route("**/*",serve)
         desktop.goto("https://desk.test/proyectos?all=1")
         expect(desktop.locator(".project-card-item")).to_have_count(10)
-        assert abs(desktop.locator(".project-card-item .asit-hex-pemex").first.bounding_box()["width"]-80.6)<1
+        expect(desktop.locator(".project-card-item .project-card-top svg").first).to_be_visible()
         expect(desktop.get_by_role("link",name="Mesa de ayuda por correo",exact=True)).to_have_count(0)
         expect(desktop.get_by_role("link",name="Mesa de ayuda pública",exact=True)).to_have_count(0)
         assert desktop.locator(".project-card-item[href='/proyectos/17'],.project-card-item[href='/proyectos/18']").count()==0
@@ -649,11 +640,11 @@ with sync_playwright() as playwright:
         rail=desktop.locator(".module-menu")
         desktop.evaluate("document.querySelector('main').style.minHeight='2400px';window.scrollTo(0,900)")
         desktop.wait_for_function("window.scrollY > 500")
-        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
+        assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().top)<2")
         assert rail.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2")
         util=rail.locator(".module-menu-utilities")
         assert util.evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.closest('nav').getBoundingClientRect().bottom)<12")
-        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("button[data-theme]").bounding_box()["y"]>util.locator("a[aria-label='Configuraciones']").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
+        assert util.locator("a[aria-label='Abrir Callmed']").bounding_box()["y"]>util.locator("a[aria-label='Configuraciones']").bounding_box()["y"]>util.locator(".notice-bell").bounding_box()["y"]
         expect(util.locator(".notice-bell")).to_be_in_viewport()
         util.locator(".notice-bell").click()
         expect(util.locator(".notice-dropdown")).to_be_visible()
@@ -664,28 +655,21 @@ with sync_playwright() as playwright:
         desktop.evaluate("window.scrollTo(0,0);document.querySelector('main').style.minHeight=''")
         expect(desktop.locator("html")).to_have_attribute("data-theme","light")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
-        assert desktop.locator("#triage-controls").evaluate("e=>e.getBoundingClientRect().height")==0
+        expect(desktop.locator("#quick-search")).to_be_visible()
         assert desktop.locator(".triage-scroll").evaluate("e=>e.getBoundingClientRect().top")<250
-        desktop.locator("#open-filters").click()
-        expect(desktop.locator("#filters-modal")).to_be_visible()
-        desktop.locator("#search").fill("no existe")
-        desktop.locator("#apply-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 0 de 1 incidencias")
+        desktop.locator("#quick-search").fill("no existe")
+        desktop.locator("#quick-search").press("Enter")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 0 de 0 incidencias")
         desktop.locator("#open-filters").click()
         desktop.locator("#modal-reset").click()
         desktop.locator("#apply-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 1 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1–1 de 1 incidencias · Página 1 de 1")
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         desktop.locator("tr[data-id] .subject").hover()
         expect(desktop.locator("#triage-preview")).to_be_visible()
         expect(desktop.locator("#triage-preview-text")).to_contain_text("Descripción de prueba")
         desktop.keyboard.press("Escape")
         expect(desktop.locator("#triage-preview")).to_be_hidden()
-        desktop.locator("button[data-theme]").click()
-        desktop.reload(wait_until="domcontentloaded",timeout=60000)
-        expect(desktop.locator("html")).to_have_attribute("data-theme","dark")
-        desktop.locator("#triage").screenshot(path=f"screenshots/{engine}-incidencias-compacta-dark.png",animations="disabled",timeout=60000)
-        desktop.locator("button[data-theme]").click()
         expect(desktop.locator("html")).to_have_attribute("data-theme","light")
         desktop.locator("#triage").screenshot(path=f"screenshots/{engine}-incidencias-compacta-light.png",animations="disabled",timeout=60000)
         desktop.locator("#open-filters").click()
@@ -694,18 +678,18 @@ with sync_playwright() as playwright:
         desktop.keyboard.press("Escape")
         expect(desktop.locator("#filters-modal")).to_be_hidden()
         desktop.goto("https://desk.test/incidencias?multi=1",wait_until="domcontentloaded")
-        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
-        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_hidden()
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1–3 de 3 incidencias · Página 1 de 1")
+        expect(desktop.locator("tr[data-estatus=Cerrada]")).to_have_count(0)
         desktop.locator('tr[data-id="9"] .incident-row-check').check()
         expect(desktop.locator("#incident-selected-count")).to_have_text("1 seleccionadas")
         assert desktop.locator("#select-visible-incidents").evaluate("e=>e.indeterminate")
         desktop.locator("#select-visible-incidents").check()
         expect(desktop.locator(".incident-row-check:checked")).to_have_count(3)
-        expect(desktop.locator('tr[data-id="12"] .incident-row-check')).not_to_be_checked()
+        expect(desktop.locator('tr[data-id="12"]')).to_have_count(0)
         desktop.locator("#open-filters").click()
-        desktop.locator('[data-filter=estatus][value="Cerrada"]').check()
+        desktop.locator('select[data-filter=estatus]').select_option("Cerrada")
         desktop.locator("#apply-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1–1 de 1 incidencias · Página 1 de 1")
         expect(desktop.locator("tr[data-estatus=Cerrada]")).to_be_visible()
         expect(desktop.locator(".incident-row-check:checked")).to_have_count(0)
         desktop.locator("#select-visible-incidents").check()
@@ -722,25 +706,24 @@ with sync_playwright() as playwright:
         desktop.locator("#reset").click()
         expect(desktop.locator(".incident-row-check:checked")).to_have_count(0)
         desktop.locator("#open-filters").click()
-        desktop.locator('[data-filter=area][value="SISTEMAS"]').check()
-        desktop.locator('[data-filter=area][value="CAT"]').check()
-        desktop.locator('[data-filter=estatus][value="Nueva"]').check()
-        desktop.locator('[data-filter=estatus][value="En atención"]').check()
+        desktop.locator('select[data-filter=area]').select_option("CAT")
+        desktop.locator('select[data-filter=estatus]').select_option("En atención")
         desktop.locator("#apply-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 2 de 4 incidencias")
-        expect(desktop.locator("tr[data-id]:visible")).to_have_count(2)
-        expect(desktop.locator("#filter-count")).to_have_text("4")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1–1 de 1 incidencias · Página 1 de 1")
+        expect(desktop.locator("tr[data-id]")).to_have_count(1)
+        expect(desktop.locator("tr[data-id='10']")).to_be_visible()
+        expect(desktop.locator("#filter-count")).to_have_text("2")
         desktop.locator("#open-filters").click()
-        expect(desktop.locator('[data-filter=area]:checked')).to_have_count(2)
-        desktop.locator('[data-filter=prioridad][value="Alta"]').check()
+        expect(desktop.locator('select[data-filter=area]')).to_have_value("CAT")
+        desktop.locator('select[data-filter=prioridad]').select_option("Alta")
         desktop.locator("#apply-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 0 de 0 incidencias")
         desktop.locator("#open-filters").click()
-        desktop.locator('[data-filter-group=area] [data-check-none]').click()
+        desktop.locator('select[data-filter=area]').select_option("__all__")
         desktop.locator("#cancel-filters").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 1 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 0 de 0 incidencias")
         desktop.locator("#reset").click()
-        expect(desktop.locator("#count")).to_have_text("Mostrando 3 de 4 incidencias")
+        expect(desktop.locator("#count")).to_have_text("Mostrando 1–3 de 3 incidencias · Página 1 de 1")
         desktop.goto("https://desk.test/roles",wait_until="domcontentloaded")
         expect(desktop.get_by_role("heading",name="Roles y tipos de usuario")).to_be_visible()
         expect(desktop.locator('[name=perm_resolve]')).to_have_value("1")

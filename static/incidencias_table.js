@@ -45,6 +45,7 @@
   }
   function clearFields(){
     if($('#search')) $('#search').value='';
+    if($('#quick-search')) $('#quick-search').value='';
     if($('#group')) $('#group').value='';
     filters.forEach(f=>{
       if(f.tagName==='SELECT') f.value='__all__';
