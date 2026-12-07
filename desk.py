@@ -1191,6 +1191,13 @@ def portal(db, env, append_header):
         db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
         return redirect(path)
     if path in ("/api/reportes/bi-data","/reportes/exportar-excel-bi") and method=="GET":
+        if path=="/reportes/exportar-excel-bi":
+            fmt=parse_qs(env.get("QUERY_STRING","")).get("entrega",[""])[-1]
+            if fmt:
+                access_policy.require(permissions,"export",Notice)
+                import bi_delivery
+                mime,filename,content=bi_delivery.deliver(db,uid,admin,env,now,Notice,fmt)
+                return 200,[("Content-Type",mime),("Content-Disposition",'attachment; filename="'+filename+'"'),("Cache-Control","no-store")],content
         data=bi.dataset(db,uid,admin,env,now,Notice)
         if path.startswith("/api/"):
             return iam.reply(data)

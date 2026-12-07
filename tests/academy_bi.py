@@ -106,11 +106,77 @@ def main():
         assert [r["id"] for r in api(data_path+"?"+query)["tickets"]]==[first]
         raw,_=call("/reportes/exportar-excel-bi?"+query)
         book=load_workbook(io.BytesIO(raw))
-        assert book.sheetnames==["Resumen_Ejecutivo_BI","Productividad_Tecnicos","Detalle_Tickets"]
+        assert book.sheetnames==["Resumen_Ejecutivo_BI","Productividad_Tecnicos","Detalle_Tickets","Cruce_BI","Indicadores_Operativos","Tendencia_Diaria","Calidad_Datos"]
         assert book["Detalle_Tickets"].max_row==2
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
-        assert b"Centro Ejecutivo BI" in call("/reportes?"+params)[0]
+        assert b"Reportes BI" in call("/reportes?"+params)[0]
+        report_path="/reportes/exportar-excel-bi?"+params
+        executive=load_workbook(io.BytesIO(call(report_path+"&entrega=ejecutivo")[0]))
+        assert executive.sheetnames[0]=="Informe_Ejecutivo"
+        assert {"Plan_de_Accion","Alertas_Prioritarias","Distribuciones","Metodologia"}.issubset(executive.sheetnames)
+        assert executive["Detalle_Tickets"].max_row==3
+        assert executive["Informe_Ejecutivo"]["A7"].value==2
+        assert len(executive["Informe_Ejecutivo"]._charts)==2
+        assert executive["Detalle_Tickets"]["B3"].data_type=="s"
+        pdf,headers=call(report_path+"&entrega=pdf")
+        assert pdf.startswith(b"%PDF-") and headers["Content-Type"]=="application/pdf"
+        assert pdf.endswith(b"%%EOF\n")
+        import zipfile
+        archive,_=call(report_path+"&entrega=areas")
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            assert z.testzip() is None
+            assert len(z.namelist())==2
+            for name in z.namelist():
+                if name.endswith(".xlsx"):
+                    area_book=load_workbook(io.BytesIO(z.read(name)))
+                    assert area_book["Detalle_Tickets"].max_row==3
+                    assert all(r[4].value==admin["department"] for r in area_book["Detalle_Tickets"].iter_rows(min_row=2))
+                else:assert z.read(name).startswith(b"%PDF-")
+        # Global supervisor export must split departments, and an agent cannot
+        # request another department by manually changing query parameters.
+        admin_archive,_=call(report_path+"&entrega=areas",cookie="admin")
+        all_titles=[]
+        with zipfile.ZipFile(io.BytesIO(admin_archive)) as z:
+            assert len(z.namelist())==4
+            for name in z.namelist():
+                if not name.endswith(".xlsx"):continue
+                report=load_workbook(io.BytesIO(z.read(name)))
+                rows=list(report["Detalle_Tickets"].iter_rows(min_row=2,values_only=True))
+                assert len({r[4] for r in rows})==1
+                assert rows[0][4]==report["Informe_Ejecutivo"]["A2"].value
+                all_titles.extend(r[1] for r in rows)
+            assert sorted(all_titles)==sorted(["=NO_EJECUTAR","Pendiente","Confidencial"])
+        call(report_path+"&entrega=areas&area="+__import__("urllib.parse",fromlist=["quote"]).quote("Sin área"),expected=400)
+        filtered=load_workbook(io.BytesIO(call(report_path+"&entrega=ejecutivo&estado=Resuelta")[0]))
+        assert filtered["Informe_Ejecutivo"]["A7"].value==1
+        assert filtered["Detalle_Tickets"].max_row==2
+        call(report_path+"&entrega=areas",cookie="denied",expected=400)
+        call(report_path+"&entrega=invalida",expected=400)
+        cross=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count")
+        assert cross["explorer"]["matrix"]["total"]==2
+        assert sum(sum(c["count"] for c in r["cells"]) for r in cross["explorer"]["matrix"]["rows"])==2
+        selected=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count&pivot_b=Resuelta")
+        assert {r["id"] for r in selected["tickets"]}=={first}
+        assert selected["explorer"]["matrix"]["count"]==2
+        active=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=open&pivot_selected=1")
+        assert {r["id"] for r in active["tickets"]}=={second}
+        assert active["explorer"]["matrix"]["total"]==1
+        assert active["explorer"]["matrix"]["contributing_count"]==1
+        by_project=api(data_path+"?"+params+"&"+urlencode({"proyecto":"Cliente visible"}))
+        assert {r["id"] for r in by_project["tickets"]}=={first,second}
+        # Formula injection protection applies also to dynamic pivot headers.
+        import copy
+        forged=copy.deepcopy(cross)
+        forged["explorer"]["matrix"]["columns"][0]="=NO_EJECUTAR"
+        safe_book=load_workbook(io.BytesIO(desk.bi.workbook(forged)))
+        assert safe_book["Cruce_BI"]["B1"].data_type=="s"
+        selected_book=load_workbook(io.BytesIO(call("/reportes/exportar-excel-bi?"+params+"&pivot_row=area&pivot_col=state&pivot_b=Resuelta")[0]))
+        assert selected_book["Detalle_Tickets"].max_row==2
+        resolved_only=api(data_path+"?"+params+"&date_basis=resolved")
+        assert {r["id"] for r in resolved_only["tickets"]}=={first}
+        api(data_path+"?"+params+"&pivot_row=area&pivot_col=area",expected=400)
+        assert api(data_path+"?"+params+"&pivot_row=area&pivot_col=state",cookie="denied")["explorer"]["matrix"]["count"]==0
         # An unclassified or foreign-area ticket must not enter the agent BI even within a shared project.
         hidden=ticket(public,"Solicitud de otra área","Nueva","Media",None,now-300)
         db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'','Redes Farmacia')",hidden)
@@ -267,6 +333,8 @@ def main():
         db.conn.commit()
         api(data_path+"?"+params,expected=403)
         call("/reportes/exportar-excel-bi?"+params,expected=403)
+        for fmt in ("ejecutivo","pdf","areas"):
+            call("/reportes/exportar-excel-bi?"+params+"&entrega="+fmt,expected=403)
         db.conn.close()
         desk.initialize()
         print("Academy/BI: ACL, CSRF, migración, progreso, alcance, SLA, filtros y Excel aprobados.")
