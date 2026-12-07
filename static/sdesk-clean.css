@@ -2913,11 +2913,12 @@ body:has(.sdesk-login-page) .sdesk-guest-brand .sdesk-brand-text {
 }
 
 .sdesk-login-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 22px 26px 18px;
-  border-bottom: 1px solid #eef2f7;
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 20px 26px 18px !important;
+  background: #0f172a !important;
+  border-bottom: 1px solid #1e293b !important;
 }
 
 .sdesk-login-mark-3d {
@@ -2929,19 +2930,21 @@ body:has(.sdesk-login-page) .sdesk-guest-brand .sdesk-brand-text {
   flex-shrink: 0;
 }
 
-.sdesk-login-card h1 {
+.sdesk-login-card h1,
+.sdesk-login-head h1 {
   margin: 0 0 2px !important;
   font-size: 17px !important;
   font-weight: 700 !important;
   letter-spacing: -0.015em !important;
-  color: var(--sd-text) !important;
+  color: #ffffff !important;
   text-align: left !important;
 }
 
-.sdesk-login-sub {
+.sdesk-login-sub,
+.sdesk-login-head .sdesk-login-sub {
   margin: 0 !important;
   font-size: 12px !important;
-  color: var(--sd-muted) !important;
+  color: #cbd5e1 !important;
   text-align: left !important;
 }
 
