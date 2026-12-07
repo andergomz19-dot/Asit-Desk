@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import re
 from urllib.parse import urlsplit, parse_qs
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import expect, sync_playwright

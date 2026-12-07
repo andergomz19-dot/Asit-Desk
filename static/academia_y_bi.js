@@ -384,6 +384,8 @@ if(bi){
    }
  }
  $('#bi-quick-apply').onclick=()=>{
+   const start=$('[data-bi-quick="date_from"]').value,end=$('[data-bi-quick="date_to"]').value;
+   if(!start||!end||start>end||end>data.today){$('#bi-status').textContent='Selecciona un periodo válido sin fechas futuras.';return;}
    for(const el of all('[data-bi-quick]')){
      const key=el.dataset.biQuick;
      if(multi.has(key)){if(el.value!=='__multi__')filters[key]=el.value?[el.value]:[];}
@@ -406,7 +408,7 @@ if(bi){
    editing.widgets.forEach((w,i)=>{
      const row=node('div',null,'bi-custom-widget'),vis=node('label',null,'bi-check'),check=node('input');check.type='checkbox';check.checked=w.visible;check.onchange=()=>w.visible=check.checked;vis.append(check,node('span',widgetCatalog[w.key].label));
      const select=node('select');select.setAttribute('aria-label','Tipo de gráfica: '+widgetCatalog[w.key].label);for(const v of widgetCatalog[w.key].types)select.append(new Option({line:'Línea',bar:'Barras',doughnut:'Anillo',pie:'Circular'}[v],v));select.value=w.type;select.onchange=()=>w.type=select.value;
-     const width=node('select');width.setAttribute('aria-label','Tamaño: '+widgetCatalog[w.key].label);for(const [v,l] of [['normal','Normal'],['wide','Ancha'],['full','Completa']])width.append(new Option(l,v));width.value=w.width;width.onchange=()=>w.width=width.value;
+     const width=node('select');width.setAttribute('aria-label','Tamaño: '+widgetCatalog[w.key].label);for(const [v,l] of [['small','Compacta'],['normal','Normal'],['wide','Ancha'],['full','Completa']])width.append(new Option(l,v));width.value=w.width;width.onchange=()=>w.width=width.value;
      const reorder=node('div',null,'bi-custom-reorder');
      for(const [step,label,symbol] of [[-1,'Subir','↑'],[1,'Bajar','↓']]){
        const move=button(symbol,()=>{captureSettings();const next=i+step;[editing.widgets[i],editing.widgets[next]]=[editing.widgets[next],editing.widgets[i]];customRender();});move.setAttribute('aria-label',label+' '+widgetCatalog[w.key].label);move.disabled=i+step<0||i+step>=editing.widgets.length;reorder.append(move);

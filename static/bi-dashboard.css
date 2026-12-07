@@ -36,9 +36,7 @@
 .bi-section-heading span{font-size:.66rem;color:var(--ab-blue);letter-spacing:.12em;font-weight:800}.bi-section-heading h2{font-size:1.2rem;margin:.1rem 0}
 .bi-dashboard .bi-charts{grid-template-columns:repeat(12,minmax(0,1fr));gap:.8rem}
 .bi-dashboard .bi-chart{grid-column:span 6;border:1px solid var(--ab-border);box-shadow:var(--bi-shadow);border-radius:.85rem;min-width:0;padding:.85rem;position:relative;background:var(--ab-bg-card)}
-.bi-dashboard .bi-chart[data-bi-width=wide]{grid-column:span 8}.bi-dashboard .bi-chart[data-bi-width=full]{grid-column:span 12}
-.bi-dashboard .bi-chart:has(+.bi-chart[data-bi-width=wide]){grid-column:span 4}
-.bi-dashboard .bi-chart[data-bi-width=wide]:has(+.bi-chart:not([data-bi-width=wide]):not([data-bi-width=full])){grid-column:span 6}
+.bi-dashboard .bi-chart[data-bi-width=small]{grid-column:span 4}.bi-dashboard .bi-chart[data-bi-width=wide]{grid-column:span 8}.bi-dashboard .bi-chart[data-bi-width=full]{grid-column:span 12}
 .bi-widget-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem}.bi-widget-head>div{min-width:0}.bi-widget-head h3{font-size:1rem;font-weight:750;color:var(--ab-text)}.bi-widget-head p{font-size:.72rem}
 .bi-dashboard .bi-widget-expand{padding:.2rem .4rem;min-width:34px;min-height:34px;font-size:1.1rem;flex:none}
 .bi-dashboard .bi-canvas{height:245px;margin:.4rem 0;min-width:0}.bi-dashboard[data-bi-density=compact] .bi-canvas{height:185px}.bi-dashboard[data-bi-density=compact] .bi-kpi{min-height:85px;padding:.55rem}

@@ -5,11 +5,11 @@ from copy import deepcopy
 
 WIDGETS={
     "trend":("Tendencia operativa",("line","bar"),"line","wide",True),
-    "states":("Incidencias por estado",("doughnut","pie","bar"),"doughnut","normal",True),
+    "states":("Incidencias por estado",("doughnut","pie","bar"),"doughnut","small",True),
     "priorities":("Distribución por prioridad",("bar","doughnut","pie"),"bar","normal",True),
     "operational":("Clientes operativos",("bar","doughnut"),"bar","normal",True),
     "sla":("Semáforo SLA por área",("bar",),"bar","wide",True),
-    "workload":("Carga activa por responsable",("bar",),"bar","normal",True),
+    "workload":("Carga activa por responsable",("bar",),"bar","small",True),
     "classifications":("Principales clasificaciones",("bar","doughnut"),"bar","normal",True),
     "channels":("Canales de recepción",("doughnut","pie","bar"),"doughnut","normal",True),
     "aging":("Antigüedad de incidencias activas",("bar","doughnut"),"bar","normal",True),
@@ -42,7 +42,7 @@ def validate(raw):
     for w in items:
         if not isinstance(w,dict) or set(w)!={"key","visible","type","width"}:raise ValueError()
         k=w["key"]
-        if not isinstance(k,str) or k not in WIDGETS or k in seen or type(w["visible"]) is not bool or w["type"] not in WIDGETS[k][1] or w["width"] not in ("normal","wide","full"):raise ValueError()
+        if not isinstance(k,str) or k not in WIDGETS or k in seen or type(w["visible"]) is not bool or w["type"] not in WIDGETS[k][1] or w["width"] not in ("small","normal","wide","full"):raise ValueError()
         seen.add(k)
     if not any(w["visible"] for w in items):raise ValueError()
     return deepcopy(raw)
