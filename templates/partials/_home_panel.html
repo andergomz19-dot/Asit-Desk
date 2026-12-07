@@ -1,10 +1,57 @@
 {% from "partials/_filter_dialog.html" import opener,dialog %}
-{% from "ui-icon.html" import art %}
-<div class="panel-controls"><div><p class="eyebrow">Panel de información</p><h1 class="asit-hex-heading">{{hex('inicio')}}<span>Panel de actividades</span></h1></div><div class="toolbar-actions">{{opener('dashboard-filters')}}{% if permissions.create %}<a class="primary" href="/incidencias/nueva">+ Nueva incidencia</a>{% endif %}</div></div>
-{% call dialog('dashboard-filters','Filtros del panel') %}<label>Grupo<select data-dashboard-project><option value="">Todos los grupos</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>{% endcall %}
-{% set metrics=[('total','Total de solicitudes','sky','ticket','Todas las incidencias'),('active','Solicitudes abiertas','teal','incidencias','Pendientes de finalizar'),('new','Nuevas','cyan','plus-circle','Por iniciar atención'),('working','En atención','success','refresh-cw','Atención en curso'),('waiting','En espera','amber','timer','Pendientes de respuesta'),('escalated','Escaladas','purple','arrow-left-right','Atención escalada'),('unassigned','Sin asignar','amber','user-plus','Sin responsable'),('high','Prioridad alta','amber','flag','Activas de prioridad alta'),('critical','Críticas','danger','priority-critica','Activas de prioridad crítica'),('overdue','SLA vencido','danger','sla-vencido','Activas fuera de plazo'),('due','SLA próximo a vencer','amber','sla-proximo-al-vencimiento','Semáforo amarillo'),('nosla','Sin SLA medible','sky','sla-sin-sla','Activas sin plazo medible'),('reopened','Reabiertas','purple','refresh-cw','Activas con reapertura'),('resolved','Resueltas','success','status-resuelta','Solución registrada'),('closed','Cerradas','success','status-cerrada','Atención finalizada'),('ontime','SLA en tiempo','teal','sla-dentro-del-plazo','Activas dentro de plazo')] %}
-<div class="activity-kpis executive-kpis">
-{% for key,label,color,icon,desc in metrics %}<article class="activity-kpi {{color}}"><button class="kpi-drill" type="button" data-kpi="{{key}}" data-label="{{label}}" aria-haspopup="dialog"><span class="kpi-head">{{art(icon)}}<small>{{label}}</small></span><strong data-kpi-value>0</strong><span class="kpi-desc">{{desc}}</span><span class="kpi-open">Ver solicitudes →</span></button></article>{% endfor %}
+{% from "ui-icon.html" import art, svg %}
+<div class="panel-controls sdesk-panel-head">
+  <div>
+    <p class="eyebrow">Inicio</p>
+    <h1>Panel de actividades</h1>
+  </div>
+  <div class="toolbar-actions">{{opener('dashboard-filters')}}</div>
 </div>
-<dialog id="dashboard-drill" class="workspace-filter-dialog dashboard-drill" aria-labelledby="dashboard-drill-title"><div class="workspace-filter-head"><h2 id="dashboard-drill-title">Solicitudes</h2><button type="button" data-dashboard-close aria-label="Cerrar resumen">×</button></div><p data-dashboard-count></p><div data-dashboard-results class="dashboard-results"></div><div class="workspace-filter-footer"><button type="button" data-dashboard-close>Cerrar</button></div></dialog>
+{% call dialog('dashboard-filters','Filtros del panel') %}<label>Grupo<select data-dashboard-project><option value="">Todos los grupos</option>{% for p in projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>{% endcall %}
+{% set metrics=[
+  ('total','Total de solicitudes','neutral','ticket','Todas las incidencias registradas'),
+  ('active','Solicitudes abiertas','indigo','incidencias','Pendientes de finalizar'),
+  ('working','En atención','blue','refresh-cw','Atención en curso'),
+  ('waiting','En espera','amber','timer','Pendientes de respuesta'),
+  ('unassigned','Sin asignar','amber','user-plus','Sin responsable asignado'),
+  ('overdue','SLA vencido','red','sla-vencido','Activas fuera de plazo'),
+  ('resolved','Resueltas','green','status-resuelta','Solución registrada'),
+  ('closed','Cerradas','slate','status-cerrada','Atención finalizada')
+] %}
+<div class="activity-kpis executive-kpis sdesk-kpi-grid">
+{% for key,label,tone,icon,desc in metrics %}
+  <article class="activity-kpi sdesk-kpi-card tone-{{tone}}">
+    <button class="kpi-drill" type="button" data-kpi="{{key}}" data-label="{{label}}" aria-haspopup="dialog">
+      <span class="sdesk-kpi-top">
+        <span class="sdesk-kpi-label">{{label}}</span>
+        <span class="sdesk-kpi-ico" aria-hidden="true">{{art(icon)}}</span>
+      </span>
+      <strong class="sdesk-kpi-num" data-kpi-value>0</strong>
+      <span class="sdesk-kpi-foot">
+        <span class="sdesk-kpi-desc">{{desc}}</span>
+        <span class="sdesk-kpi-go" aria-hidden="true">→</span>
+      </span>
+    </button>
+  </article>
+{% endfor %}
+</div>
+<dialog id="dashboard-drill" class="sdesk-drill-dialog" closedby="any" aria-labelledby="dashboard-drill-title">
+  <div class="sdesk-drill-shell">
+    <header class="sdesk-drill-head">
+      <div class="sdesk-drill-title-wrap">
+        <h1 id="dashboard-drill-title">Solicitudes</h1>
+        <span class="sdesk-drill-count" data-dashboard-count>0 incidencias</span>
+      </div>
+      <button type="button" class="sdesk-delete-close" data-dashboard-close aria-label="Cerrar">{{art('x')}}</button>
+    </header>
+    <div class="sdesk-drill-search-wrap">
+      {{svg('buscar', 15)}}
+      <input type="search" data-dashboard-search placeholder="Filtrar por folio, asunto o responsable..." aria-label="Filtrar solicitudes">
+    </div>
+    <div data-dashboard-results class="sdesk-drill-results"></div>
+    <footer class="sdesk-drill-foot">
+      <button type="button" class="sdp-btn" data-dashboard-close>Cerrar</button>
+    </footer>
+  </div>
+</dialog>
 <div hidden data-dashboard-source>{% for i in all_issues %}{% set clock=(dashboard_sla|default({})).get(i.id,{}) %}<a href="/incidencias/{{i.id}}" data-dashboard-ticket data-project="{{i.project}}" data-state="{{i.state}}" data-priority="{{i.priority}}" data-assignee="{{i.assignee or ''}}" data-reopened="{{1 if i.id in (reopened_ids|default([])) else 0}}" data-sla-tone="{{clock.get('display',{}).get('tone','neutral')}}" data-folio="{{i.folio or i.id}}" data-name="{{i.assigned or 'Sin asignar'}}">{{i.title}}</a>{% endfor %}</div>

@@ -3100,3 +3100,353 @@ body:has(.sdesk-login-page) .sdesk-guest-brand .sdesk-brand-text {
   font-size: 11px !important;
   color: #94a3b8 !important;
 }
+
+/* 23. Panel de actividades (Inicio) limpio 4x2 y modal de detalle estilo SDESK */
+.sdesk-panel-head {
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 16px !important;
+}
+
+.sdesk-panel-head h1 {
+  margin: 0 !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-panel-head .eyebrow {
+  margin: 0 0 2px !important;
+  font-size: 10.5px !important;
+}
+
+.sdesk-kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+}
+
+@media (max-width: 1080px) {
+  .sdesk-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+@media (max-width: 560px) {
+  .sdesk-kpi-grid { grid-template-columns: 1fr !important; }
+}
+
+.activity-kpi.sdesk-kpi-card {
+  background: var(--sd-surface) !important;
+  border: 1px solid var(--sd-border) !important;
+  border-left: 1px solid var(--sd-border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  transition: border-color .14s, transform .14s, box-shadow .14s !important;
+}
+
+.activity-kpi.sdesk-kpi-card:hover {
+  border-color: var(--sd-border-strong) !important;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .06) !important;
+  transform: translateY(-1px);
+}
+
+.activity-kpi.sdesk-kpi-card .kpi-drill {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 16px 18px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  text-align: left !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+}
+
+.sdesk-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sdesk-kpi-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sd-muted);
+}
+
+.sdesk-kpi-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--sd-surface-2);
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.tone-indigo .sdesk-kpi-ico { background: #eef2ff; color: #4f46e5; }
+.tone-blue .sdesk-kpi-ico   { background: #eff6ff; color: #2563eb; }
+.tone-amber .sdesk-kpi-ico  { background: #fefce8; color: #b45309; }
+.tone-red .sdesk-kpi-ico    { background: #fef2f2; color: #dc2626; }
+.tone-green .sdesk-kpi-ico  { background: #f0fdf4; color: #15803d; }
+.tone-slate .sdesk-kpi-ico  { background: #f1f5f9; color: #475569; }
+
+.sdesk-kpi-num {
+  font-size: 30px !important;
+  font-weight: 700 !important;
+  line-height: 1.1 !important;
+  letter-spacing: -0.025em !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--sd-text) !important;
+  margin: 2px 0 !important;
+}
+
+.tone-red .sdesk-kpi-num { color: #dc2626 !important; }
+
+.sdesk-kpi-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.sdesk-kpi-desc {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.sdesk-kpi-go {
+  font-size: 13px;
+  color: #94a3b8;
+  transition: transform .14s, color .14s;
+}
+
+.activity-kpi.sdesk-kpi-card:hover .sdesk-kpi-go {
+  color: var(--sd-accent);
+  transform: translateX(2px);
+}
+
+/* Modal desplegable de solicitudes por KPI */
+dialog#dashboard-drill.sdesk-drill-dialog {
+  width: min(640px, calc(100vw - 24px)) !important;
+  max-width: 640px !important;
+  max-height: min(82dvh, 640px) !important;
+  padding: 0 !important;
+  margin: auto !important;
+  inset: 0 !important;
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 12px !important;
+  background: var(--sd-surface) !important;
+  color: var(--sd-text) !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .22) !important;
+  overflow: hidden !important;
+}
+
+dialog#dashboard-drill.sdesk-drill-dialog::backdrop {
+  background: rgba(15, 23, 42, .45) !important;
+  backdrop-filter: blur(2px);
+}
+
+dialog#dashboard-drill.sdesk-drill-dialog[open] {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.sdesk-drill-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+  width: 100%;
+}
+
+.sdesk-drill-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 14px 18px !important;
+  background: var(--sd-surface) !important;
+  border-bottom: 1px solid var(--sd-border) !important;
+  flex: none;
+}
+
+.sdesk-drill-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sdesk-drill-head h1 {
+  margin: 0 !important;
+  font-size: 15.5px !important;
+  font-weight: 700 !important;
+  color: var(--sd-text) !important;
+}
+
+.sdesk-drill-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sd-surface-2);
+  color: var(--sd-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sdesk-drill-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 10px 18px;
+  background: var(--sd-bg);
+  border-bottom: 1px solid var(--sd-border);
+  flex: none;
+}
+
+.sdesk-drill-search-wrap svg {
+  position: absolute;
+  left: 28px;
+  color: var(--sd-muted);
+  pointer-events: none;
+}
+
+.sdesk-drill-search-wrap input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 7px 10px 7px 32px !important;
+  margin: 0 !important;
+  border: 1px solid var(--sd-border) !important;
+  border-radius: 8px !important;
+  background: var(--sd-surface) !important;
+  color: var(--sd-text) !important;
+  font-size: 12.5px !important;
+}
+
+.sdesk-drill-search-wrap input:focus {
+  outline: none !important;
+  border-color: var(--sd-accent) !important;
+  box-shadow: 0 0 0 3px var(--sd-accent-soft) !important;
+}
+
+.sdesk-drill-results {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sdesk-drill-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 10px 12px !important;
+  border-radius: 8px !important;
+  border: 1px solid transparent !important;
+  text-decoration: none !important;
+  color: var(--sd-text) !important;
+  transition: background .12s, border-color .12s;
+}
+
+.sdesk-drill-row:hover {
+  background: var(--sd-bg) !important;
+  border-color: var(--sd-border) !important;
+}
+
+.sdesk-drill-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sdesk-drill-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sdesk-drill-folio {
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--sd-accent);
+  flex-shrink: 0;
+}
+
+.sdesk-drill-subject {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sd-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sdesk-drill-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sdesk-drill-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sd-surface-2);
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.sdesk-drill-person {
+  font-size: 11.5px;
+  color: var(--sd-muted);
+}
+
+.sdesk-drill-arrow {
+  color: #94a3b8;
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: transform .12s, color .12s;
+}
+
+.sdesk-drill-row:hover .sdesk-drill-arrow {
+  color: var(--sd-accent);
+  transform: translateX(2px);
+}
+
+.sdesk-drill-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--sd-muted);
+}
+
+.sdesk-drill-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 18px;
+  background: var(--sd-bg);
+  border-top: 1px solid var(--sd-border);
+  flex: none;
+}

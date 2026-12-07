@@ -29,17 +29,76 @@
   function matching(key){return source.filter(t=>(!projectFilter?.value||t.dataset.project===projectFilter.value)&&predicates[key](t));}
   function refreshKpis(){for(const k of kpis)k.querySelector('[data-kpi-value]').textContent=matching(k.dataset.kpi).length;}
   projectFilter?.addEventListener('change',refreshKpis);
+  let drillTickets=[];
+  const drillSearch=drill?.querySelector('[data-dashboard-search]');
+  function renderDrillRows(query=''){
+    if(!drill)return;
+    const q=query.trim().toLowerCase();
+    const list=q?drillTickets.filter(t=>((t.dataset.folio||'')+' '+t.textContent+' '+(t.dataset.name||'')+' '+(t.dataset.state||'')).toLowerCase().includes(q)):drillTickets;
+    const countEl=drill.querySelector('[data-dashboard-count]');
+    if(countEl)countEl.textContent=list.length+(list.length===1?' incidencia':' incidencias');
+    const results=drill.querySelector('[data-dashboard-results]');
+    results.replaceChildren();
+    for(const ticket of list){
+      const row=document.createElement('a');
+      row.href=ticket.getAttribute('href');
+      row.className='sdesk-drill-row';
+      const top=document.createElement('div');
+      top.className='sdesk-drill-row-top';
+      const folio=document.createElement('span');
+      folio.className='sdesk-drill-folio';
+      folio.textContent='#'+(ticket.dataset.folio||'');
+      const title=document.createElement('strong');
+      title.className='sdesk-drill-subject';
+      title.textContent=ticket.textContent.trim();
+      top.append(folio,title);
+      const meta=document.createElement('div');
+      meta.className='sdesk-drill-meta';
+      const stateBadge=document.createElement('span');
+      stateBadge.className='sdesk-drill-chip';
+      stateBadge.textContent=ticket.dataset.state||'';
+      const prio=document.createElement('span');
+      prio.className='sdesk-drill-chip';
+      prio.textContent=ticket.dataset.priority||'';
+      const person=document.createElement('span');
+      person.className='sdesk-drill-person';
+      person.textContent=ticket.dataset.name||'Sin asignar';
+      meta.append(stateBadge,prio,person);
+      const arrow=document.createElement('span');
+      arrow.className='sdesk-drill-arrow';
+      arrow.setAttribute('aria-hidden','true');
+      arrow.textContent='→';
+      const main=document.createElement('div');
+      main.className='sdesk-drill-row-main';
+      main.append(top,meta);
+      row.append(main,arrow);
+      results.append(row);
+    }
+    if(!list.length){
+      const p=document.createElement('p');
+      p.className='sdesk-drill-empty';
+      p.textContent=q?'Sin coincidencias para esa búsqueda.':'No hay incidencias para este indicador.';
+      results.append(p);
+    }
+  }
+  drillSearch?.addEventListener('input',()=>renderDrillRows(drillSearch.value));
   function showTickets(label,tickets){
     if(!drill)return;
-    drill.querySelector('h2').textContent=label;
-    drill.querySelector('[data-dashboard-count]').textContent=tickets.length+' incidencias';
-    const results=drill.querySelector('[data-dashboard-results]');results.replaceChildren();
-    for(const ticket of tickets){const row=document.createElement('a');row.href=ticket.getAttribute('href');row.className='dashboard-result';const title=document.createElement('strong'),meta=document.createElement('small');title.textContent=(ticket.dataset.folio||'')+' · '+ticket.textContent;meta.textContent=[ticket.dataset.state,ticket.dataset.priority,ticket.dataset.name].filter(Boolean).join(' · ');row.append(title,meta);results.append(row);}
-    if(!tickets.length){const p=document.createElement('p');p.textContent='No hay incidencias para este indicador.';results.append(p);}
+    const heading=drill.querySelector('#dashboard-drill-title')||drill.querySelector('h2');
+    if(heading)heading.textContent=label;
+    drillTickets=tickets;
+    if(drillSearch)drillSearch.value='';
+    renderDrillRows('');
     if(!drill.open)drill.showModal();
   }
   for(const k of kpis)k.addEventListener('click',()=>showTickets(k.dataset.label,matching(k.dataset.kpi)));
   drill?.querySelectorAll('[data-dashboard-close]').forEach(b=>b.addEventListener('click',()=>drill.close()));
+  if(drill&&!('closedBy' in HTMLDialogElement.prototype)){
+    let out=false;
+    const isOut=e=>{const r=drill.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+    drill.addEventListener('pointerdown',e=>{out=isOut(e);});
+    drill.addEventListener('pointerup',e=>{if(out&&isOut(e))drill.close();});
+  }
   refreshKpis();
   document.querySelector('[data-fullscreen]')?.addEventListener('click',()=>document.fullscreenElement?document.exitFullscreen?.():document.querySelector('.layout main')?.requestFullscreen?.());
 
