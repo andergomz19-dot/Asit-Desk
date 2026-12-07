@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261207-cc3"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js?v=20261207-cc3"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261207-inline1"><link rel="stylesheet" href="/static/sla.css"><script defer src="/static/sla.js"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art %}
 {% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
@@ -70,6 +70,15 @@
   <h3>Descripción e impacto</h3>
   <p class="prose">{{request_thread[0].body if request_thread|default([]) else (item.impact or 'No se registró una descripción.')}}</p>
   {% endif %}
+{% if inline_images|default([]) and permissions.get('download',true) %}
+<section class="issue-inline-images" aria-label="Imágenes incrustadas del correo">
+  <h3>Imágenes incrustadas del correo</h3>
+  {% for image in inline_images %}<figure>
+    <a href="/incidencias/{{item.id}}/archivos/{{image.id}}?ver=1" target="_blank" rel="noopener"><img src="/incidencias/{{item.id}}/archivos/{{image.id}}?ver=1" alt="{{image.filename}}" loading="lazy" decoding="async"></a>
+    <figcaption>{{image.filename}} · <a href="/incidencias/{{item.id}}/archivos/{{image.id}}" download>Descargar</a></figcaption>
+  </figure>{% endfor %}
+</section>
+{% endif %}
 </section>
 {% if attached and permissions.get('download',true) %}
 <details class="card sdesk-attachments-bar">
@@ -102,6 +111,7 @@
 {% if cc_available|default(false) and permissions.get('respond',true) %}
 <div class="issue-cc-field">
   <label for="issue-cc-email">CC: <span>(opcional)</span></label>
+  {% if permissions.get('admin_mail',false) %}<small><a href="/outlook">Administrar conexión del directorio Microsoft</a></small>{% endif %}
   <input type="email" multiple id="issue-cc-email" name="cc_email" maxlength="5100" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Busca por nombre o correo; separa con comas" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
   <label class="issue-cc-follow" for="issue-cc-follow"><span>Seguimiento CC</span><select id="issue-cc-follow" name="cc_follow"><option value="1" selected>Mantener en seguimiento de esta incidencia</option><option value="0">Enviar únicamente esta copia</option></select></label><small id="issue-cc-help">Hasta 20 correos. Recibirán por separado la respuesta y sus adjuntos públicos. Si activas seguimiento, también recibirán actualizaciones futuras y podrán responder por correo al mismo folio. No tendrán acceso a notas internas ni a otras incidencias.</small>
 </div>

@@ -1360,8 +1360,8 @@ def portal(db, env, append_header):
             raise Notice("No tienes permiso para responder en esta área.",403)
         recipient=maildesk.status_recipient(db,iid)
         query=parse_qs(env.get("QUERY_STRING","")).get("q",[""])[-1]
-        suggestions,corporate=maildesk.directory_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else ([],False)
-        return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions,"corporate":corporate},ensure_ascii=False).encode()
+        suggestions,corporate,directory_status=maildesk.directory_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else ([],False,"unavailable")
+        return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions,"corporate":corporate,"directory_status":directory_status},ensure_ascii=False).encode()
 
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
@@ -1597,6 +1597,8 @@ def portal(db, env, append_header):
                     client,project,kind,area,assignee=maildesk.classify_mail(db,item["title"],item["impact"],intake["project"],explanation,allow_ai=False)
                     details.update(reason=explanation.get("reason",""),area=area or "",classification=kind["name"] if kind else "",project_pending=explanation.get("project_pending",False))
         attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
+        inline_images=db.rows("""SELECT f.id,f.filename FROM issue_files f JOIN mail_inline_images m ON m.file=f.id
+            WHERE f.issue=? AND (?=1 OR f.id NOT IN(SELECT file FROM internal_files)) ORDER BY f.id""",iid,int(manage))
         event_files=workflow.history_files(db,iid,manage)
         linked_ids={f["id"] for group in event_files.values() for f in group}
         ctx.update(event_files=event_files,unlinked_files=[f for f in attached if f["id"] not in linked_ids])
@@ -1640,7 +1642,7 @@ def portal(db, env, append_header):
         cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
                           and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
         request_thread=_parse_request_thread(item["impact"],requester_name,requester_email,views.filters["fecha"](item["updated"]))
-        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}

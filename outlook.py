@@ -105,7 +105,8 @@ def route(db,path,method,session,params,ctx,page,redirect,notice,graph,form=None
         shared=target["mode"]=="shared"
         return redirect(AUTH+"authorize?"+urlencode(dict(client_id=os.environ["MS_CLIENT_ID"],redirect_uri=CALLBACK,
             response_type="code",scope=SHARED_SCOPES if shared else SCOPES,state=state,code_challenge=challenge,
-            code_challenge_method="S256",login_hint=MAILBOX if shared else mailbox)))
+            code_challenge_method="S256",login_hint=MAILBOX if shared else mailbox,
+            **({"prompt":"consent"} if mailbox==MAILBOX else {}))))
     row=db.one("SELECT * FROM outlook_states WHERE session=?",session)
     if method!="GET" or not row or row["expires"]<time.time() or row["state"]!=params.get("state",[""])[0] or not params.get("code"):
         raise notice("Autorización incompleta. Abre Outlook y vuelve a conectar.")
