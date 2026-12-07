@@ -5,13 +5,18 @@
 {% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
 <div class="issue-detail-layout">
 <section class="card issue-detail-hero" aria-labelledby="issue-detail-title">
-  <div class="issue-detail-top"><a href="/incidencias">← Volver a incidencias</a><span class="eyebrow">Folio {{item.folio or item.id}}</span></div>
+  <div class="issue-detail-top"><a class="sdp-back-link" href="/incidencias"><span class="sdesk-page-btn" aria-hidden="true">{{art('chevron-left')}}</span><span>Volver a incidencias</span></a><span class="eyebrow sdesk-detail-folio">Folio {{item.folio or item.id}}</span></div>
   <h1 id="issue-detail-title">{{item.title}}</h1>
   <div class="issue-detail-status"><span class="pill">Estado: {{'Reasignada' if item.state=='Escalada' else item.state}}</span>{{indicator(sla|default({}),item.area,item.state)}}</div>
+  {% set resolved_client = item.client_key or project_client(item.project_name) %}
   <dl class="issue-detail-summary">
-    <div><dt>Cliente / proyecto</dt><dd>{{badge(item.client_key or project_client(item.project_name))}} {{item.project_name}}</dd></div>
-    {% for k,v in [('Prioridad',item.priority),('Área',item.area or 'Sin clasificar'),('Responsable',item.assigned or 'Sin asignar'),('Solicitante',requester_name|default('Nombre no disponible',true)),('Correo del solicitante',requester_email|default('No registrado',true)),('Última actividad',item.updated|fecha)] %}
-    <div><dt>{{k}}</dt><dd>{{v}}</dd></div>{% endfor %}
+    <div class="meta-item"><dt>Cliente / proyecto</dt><dd>{% if resolved_client in clients %}{{badge(resolved_client)}}{% else %}<span class="client-badge">{{art('folder-kanban')}}Mesa de ayuda</span>{% endif %}</dd></div>
+    <div class="meta-item"><dt>Área</dt><dd>{{item.area or 'Sin clasificar'}}</dd></div>
+    <div class="meta-item"><dt>Prioridad</dt><dd>{{item.priority}}</dd></div>
+    <div class="meta-item"><dt>Responsable</dt><dd>{{item.assigned or 'Sin asignar'}}</dd></div>
+    <div class="meta-item"><dt>Solicitante</dt><dd>{{requester_name|default('Nombre no disponible',true)}}</dd></div>
+    <div class="meta-item meta-item-wide"><dt>Correo del solicitante</dt><dd>{{requester_email|default('No registrado',true)}}</dd></div>
+    <div class="meta-item"><dt>Última actividad</dt><dd>{{item.updated|fecha}}</dd></div>
   </dl>
   {% if can_chat or permissions.get("admin_delete",false) %}<div class="issue-detail-links">{% if can_chat %}<a href="/incidencias/{{item.id}}/chat">Abrir chat de la incidencia</a>{% endif %}{% if permissions.get("admin_delete",false) %}<a class="issue-delete-link issue-delete-text" href="/incidencias/{{item.id}}/eliminar">Eliminar incidencia</a>{% endif %}</div>{% endif %}
 </section>
