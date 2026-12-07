@@ -21,7 +21,56 @@
   {% if permissions.get("admin_delete",false) %}<div class="issue-detail-links"><a class="issue-delete-link issue-delete-text" href="/incidencias/{{item.id}}/eliminar">Eliminar incidencia</a></div>{% endif %}
 </section>
 <div class="issue-request-column">
-<section class="card issue-request-body"><h2>Solicitud original</h2><h3>Descripción e impacto</h3><p class="prose">{{item.impact or 'No se registró una descripción.'}}</p></section>
+<section class="card issue-request-body">
+  <div class="sdesk-request-head">
+    <h2>Solicitud original</h2>
+    {% if request_thread|default([])|length > 1 %}<span class="sdesk-history-count">{{request_thread|length}} mensajes en el hilo</span>{% endif %}
+  </div>
+  {% if request_thread|default([])|length > 1 %}
+  <ol class="sdesk-timeline sdesk-request-timeline">
+    {% for msg in request_thread %}
+    <li class="sdesk-tl-item {{'is-primary-request' if loop.first}}">
+      <span class="sdesk-tl-node" aria-hidden="true"></span>
+      <details class="sdesk-tl-card sdesk-tl-foldable" {{'open' if loop.first}}>
+        <summary class="sdesk-tl-header sdesk-tl-fold-summary">
+          <div class="sdesk-tl-head-main">
+            <strong class="sdesk-tl-name">{{msg.display_name}}</strong>
+            {% if msg.display_email %}<span class="sdesk-tl-email">{{msg.display_email}}</span>{% endif %}
+            {% if msg.date_label %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><time class="sdesk-tl-time">{{msg.date_label}}</time>{% endif %}
+            {% if msg.cc_list %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><span class="sdesk-tl-meta">{{msg.cc_list|length}} {{'copia' if msg.cc_list|length==1 else 'copias'}}</span>{% endif %}
+          </div>
+          <span class="sdesk-tl-chevron" aria-hidden="true">{{art('chevron-down')}}</span>
+        </summary>
+        {% if msg.cc_list %}
+        <div class="sdesk-tl-cc-bar">
+          <div class="sdesk-tl-cc-row">
+            <span class="sdesk-tl-cc-label">CC:</span>
+            <span class="sdesk-tl-cc-inline">{% for rec in msg.cc_list[:3] %}<span class="sdesk-tl-cc-chip" title="{{rec.email or rec.label}}">{{rec.email or rec.label}}</span>{% endfor %}</span>
+            {% if msg.cc_list|length > 3 %}
+            <details class="sdesk-tl-cc-menu">
+              <summary class="sdesk-tl-cc-toggle">+{{msg.cc_list|length - 3}} más</summary>
+              <ul class="sdesk-tl-cc-list" aria-label="Todos los correos en copia">
+                {% for rec in msg.cc_list %}
+                <li><span class="sdesk-tl-cc-mail">{{rec.email or rec.label}}</span></li>
+                {% endfor %}
+              </ul>
+            </details>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+        <div class="sdesk-tl-content">
+          <p class="prose sdesk-tl-body">{{msg.body}}</p>
+        </div>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <h3>Descripción e impacto</h3>
+  <p class="prose">{{request_thread[0].body if request_thread|default([]) else (item.impact or 'No se registró una descripción.')}}</p>
+  {% endif %}
+</section>
 {% if attached and permissions.get('download',true) %}<section class="card"><h2>Archivos adjuntos</h2><ul>{% for file in attached %}<li><a href="/incidencias/{{item.id}}/archivos/{{file.id}}" download>{{file.filename}}</a></li>{% endfor %}</ul></section>{% endif %}
 </div>
 {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form">{{token()}}

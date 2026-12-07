@@ -98,13 +98,126 @@ def digest(value):
 
 _RE_MAILTO_DUP = re.compile(r"<mailto:[^>]+>", re.IGNORECASE)
 _RE_CID_LINE = re.compile(r"(?m)^\s*\[cid:[^\]]+\]\s*$\n?")
+_RE_OUTLOOK_WARN = re.compile(
+    r"(?im)^\s*(?:No suele recibir correo electr[oó]nico de\b[^\r\n]*|You don'?t often get email from\b[^\r\n]*)\s*$\n?"
+)
+_RE_HR_LINE = re.compile(r"(?m)^\s*_{5,}\s*$\n?")
 _RE_QUOTED_SPLIT = re.compile(
-    r"(?:\r?\n){1,}(?=(?:De|From)\s*:\s*[^\r\n]+\r?\n(?:Enviado(?:\s+el)?|Sent|Fecha|Date)\s*:)",
+    r"(?:\r?\n){1,}(?=(?:De|From)\s*:\s*[^\r\n]+\r?\n(?:Enviado(?:\s+el)?|Sent|Fecha|Date)\s*:|El\s+(?:lun|mar|mi[eé]|jue|vie|s[aá]b|dom)[^\r\n]+escribi[oó]\s*:|On\s+[^\r\n]+wrote\s*:)",
     re.IGNORECASE,
 )
 _RE_CC_HEADER = re.compile(r"(?im)^CC\s*:\s*(.+)$")
-_RE_NAME_EMAIL = re.compile(r"^\s*\"?([^<\"]+?)\"?\s*<([^<>\s]+@[^<>\s]+)>\s*$")
-_RE_PLAIN_EMAIL = re.compile(r"^\s*<?([^<>\s]+@[^<>\s]+)>?\s*$")
+_RE_NAME_EMAIL = re.compile(r"^\s*\"?([^<\(\"]+?)\"?\s*[<\(]([^<>\(\)\s]+@[^<>\(\)\s]+)[>\)]\s*$")
+_RE_PLAIN_EMAIL = re.compile(r"^\s*[<\(]?([^<>\(\)\s]+@[^<>\(\)\s]+)[>\)]?\s*$")
+_RE_THREAD_MARKER = re.compile(
+    r"(?im)^(?:_{5,}\s*\r?\n)?(?:"
+    r"(?P<ol_from>(?:De|From)\s*:\s*[^\r\n]+)\r?\n"
+    r"(?P<ol_date>(?:Enviado(?:\s+el)?|Sent|Fecha|Date)\s*:\s*[^\r\n]+)"
+    r"(?P<ol_rest>(?:\r?\n(?!(?:De|From)\s*:)[^\r\n]*)*?\r?\n(?:Asunto|Subject)\s*:\s*[^\r\n]+)"
+    r"|"
+    r"(?P<gm_line>El\s+(?P<gm_date>(?:lun|mar|mi[eé]|jue|vie|s[aá]b|dom)[^,\r\n]*,\s*[^,\r\n]+),\s*(?P<gm_from>[^\r\n]+?)\s+escribi[oó]\s*:)"
+    r"|"
+    r"(?P<en_line>On\s+(?P<en_date>[^\r\n]+?),\s*(?P<en_from>[^\r\n]+?)\s+wrote\s*:)"
+    r")\s*$"
+)
+
+
+def _clean_mail_text(text):
+    out = _RE_MAILTO_DUP.sub("", text or "")
+    out = _RE_OUTLOOK_WARN.sub("", out)
+    out = _RE_CID_LINE.sub("", out)
+    out = _RE_HR_LINE.sub("", out)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
+
+def _extract_cc_from_block(header_block):
+    cc_list = []
+    seen = set()
+    lines = (header_block or "").splitlines()
+    collecting = False
+    cc_chunks = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if re.match(r"^(?:CC|Cc)\s*:", line):
+            collecting = True
+            cc_chunks.append(re.sub(r"^(?:CC|Cc)\s*:\s*", "", line))
+        elif collecting:
+            if re.match(r"^(?:Asunto|Subject|Para|To|De|From|Enviado|Sent|Fecha|Date)\s*:", line, re.IGNORECASE) or not line:
+                collecting = False
+            else:
+                cc_chunks.append(line)
+    joined = " ".join(cc_chunks)
+    for chunk in re.split(r"\s*[;,]\s*", joined):
+        rec = _parse_recipient(chunk)
+        if not rec:
+            continue
+        key = (rec["email"] or rec["label"]).casefold()
+        if key and key not in seen:
+            seen.add(key)
+            cc_list.append(rec)
+    return cc_list
+
+
+def _parse_request_thread(raw_text, fallback_name="", fallback_email="", fallback_date=""):
+    cleaned_raw = _RE_MAILTO_DUP.sub("", raw_text or "")
+    cleaned_raw = _RE_OUTLOOK_WARN.sub("", cleaned_raw)
+    matches = list(_RE_THREAD_MARKER.finditer(cleaned_raw))
+    if not matches:
+        clean = _clean_mail_text(cleaned_raw)
+        return [] if not clean else [{
+            "display_name": fallback_name or "Solicitante",
+            "display_email": (fallback_email or "").strip().lower(),
+            "date_label": fallback_date or "",
+            "cc_list": [],
+            "body": clean,
+            "is_thread": False,
+        }]
+
+    messages = []
+    first_body = _clean_mail_text(cleaned_raw[:matches[0].start()])
+    if first_body:
+        messages.append({
+            "display_name": fallback_name or "Solicitante",
+            "display_email": (fallback_email or "").strip().lower(),
+            "date_label": fallback_date or "",
+            "cc_list": [],
+            "body": first_body,
+            "is_thread": True,
+        })
+
+    for idx, m in enumerate(matches):
+        seg_start = m.end()
+        seg_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned_raw)
+        seg_body = _clean_mail_text(cleaned_raw[seg_start:seg_end])
+        if m.group("ol_from"):
+            from_raw = re.sub(r"^(?:De|From)\s*:\s*", "", m.group("ol_from"), flags=re.IGNORECASE).strip()
+            date_raw = re.sub(r"^(?:Enviado(?:\s+el)?|Sent|Fecha|Date)\s*:\s*", "", m.group("ol_date"), flags=re.IGNORECASE).strip()
+            cc_list = _extract_cc_from_block(m.group("ol_rest") or "")
+        elif m.group("gm_line"):
+            from_raw = (m.group("gm_from") or "").strip()
+            date_raw = (m.group("gm_date") or "").strip()
+            cc_list = []
+        else:
+            from_raw = (m.group("en_from") or "").strip()
+            date_raw = (m.group("en_date") or "").strip()
+            cc_list = []
+
+        rec = _parse_recipient(from_raw)
+        d_name = (rec["label"] if rec else from_raw) or "Remitente"
+        d_email = rec["email"] if rec else ""
+        if d_email and d_name.lower() == d_email:
+            d_email = ""
+        messages.append({
+            "display_name": d_name,
+            "display_email": d_email,
+            "date_label": date_raw,
+            "cc_list": cc_list,
+            "body": seg_body or "(Sin texto adicional)",
+            "is_thread": True,
+        })
+
+    return messages
 
 
 def _parse_recipient(raw):
@@ -1472,7 +1585,8 @@ def portal(db, env, append_header):
         if zoho_source:requester_email=zoho_source.get("Email id","")
         cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
                           and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
-        return page("detalle.html", cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        request_thread=_parse_request_thread(item["impact"],requester_name,requester_email,views.filters["fecha"](item["updated"]))
+        return page("detalle.html", cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}
