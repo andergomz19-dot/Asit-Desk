@@ -2744,3 +2744,23 @@ details.sdesk-attachments-bar[open] > .sdesk-attachments-summary .sdesk-tl-chevr
 }
 .sdesk-elapsed.is-closed::before,
 .sdesk-elapsed.is-empty::before { display: none; }
+
+/* Fecha arriba y hora abajo en columna Creación (evita superposición en pantallas compactas) */
+#triage time.sdesk-dt {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  gap: 1px !important;
+  white-space: nowrap !important;
+  line-height: 1.2 !important;
+}
+
+#triage time.sdesk-dt span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sd-text);
+}
+
+#triage time.sdesk-dt small {
+  font-size: 10.5px;
+  color: var(--sd-muted);
+}
