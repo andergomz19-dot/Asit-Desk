@@ -143,7 +143,12 @@ def serve(route):
         item=dict(context["all_issues"][0],state="En atención",folio="00009",kind="reportes",area="Sistemas",reported="Solicitante")
         catalog=dict(clients={"pemex":"PEMEX"},people=[dict(id=1,name="Ana Prueba")],areas=[dict(code="area-0",name="Sistemas")],solutions=[dict(code="solution-type-"+v.lower(),name=v) for v in ("Interna","Cliente","Derechohabiente","Proveedor")],classifications=[dict(code="reportes",name="Reportes",project=None,areas=["Sistemas"])])
         data=dict(context,item=item,manage=True,can_chat=True,attached=[],history=[],mail=None,reassignment_areas=["Redes Farmacia","Redes Personas Morales"],cc_available=True,has_notification_email=True,requester_name="María Pérez",requester_email="maria@example.test",deliveries=[],draft={},saved=False,has_draft=False,saved_files=[],templates={},classification=dict(area="Sistemas",kind="reportes"),selected_type=dict(duration=1,unit="días"),closure_data=catalog,closure_record={},sla={},project_client=lambda name:None,csrf="test")
-        route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html")
+        if urlsplit(route.request.url).query=="rol=solicitante":
+            data.update(manage=False,cc_available=False,has_notification_email=False,permissions=dict(respond=True,attach=True))
+        if urlsplit(route.request.url).query=="rol=sin-adjuntos":
+            data.update(manage=False,cc_available=False,has_notification_email=False,permissions=dict(respond=True,attach=False))
+        route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html",
+            headers={"Content-Security-Policy":"default-src 'self'; img-src 'self' blob:"})
     elif path=="/incidencias/9/cc-sugerencias":
         assert route.request.method == "GET"
         route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
@@ -175,7 +180,11 @@ def serve(route):
 Path("screenshots").mkdir(exist_ok=True)
 with sync_playwright() as playwright:
     for engine, device in [("chromium", "Pixel 7"), ("webkit", "iPhone 13")]:
-        browser = getattr(playwright, engine).launch()
+        import os
+        if os.environ.get("ASIT_UI_ENGINE") not in (None, engine):
+            continue
+        binary = os.environ.get("ASIT_CHROMIUM_EXECUTABLE") if engine=="chromium" else None
+        browser = getattr(playwright, engine).launch(**({"executable_path": binary} if binary else {}))
         # Test CC on the actual detail template before unrelated navigation checks.
         cc_page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
         cc_page.route("**/*",serve)
@@ -213,8 +222,49 @@ with sync_playwright() as playwright:
         expect(cc_page.locator("#rich-reply-editor th")).to_have_count(2)
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('body_html').includes('<table>')")
         assert cc_page.evaluate("!window.pasteUnsafe")
+        paste_capture = """({selector,size}) => {
+          const target=document.querySelector(selector);
+          const data=new DataTransfer();
+          const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLk8AAAAASUVORK5CYII='),c=>c.charCodeAt(0));
+          data.items.add(new File([size ? new Uint8Array(size) : png], 'image.png', {type:'image/png'}));
+          target.focus();
+          target.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+        }"""
+        rich_selector="#rich-reply-editor"
+        cc_page.evaluate(paste_capture, {"selector":rich_selector})
+        expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
+        cc_page.wait_for_function("document.querySelector('.issue-pending-file img').naturalWidth===1")
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
+        expect(cc_page.locator("#rich-reply-editor table")).to_be_visible()
+        cc_page.locator("input[name=files]").set_input_files({"name":"archivo.txt","mimeType":"text/plain","buffer":b"prueba"})
+        expect(cc_page.locator(".issue-pending-file")).to_have_count(2)
+        assert cc_page.evaluate("[...new FormData(document.querySelector('#issue-follow-form')).getAll('files')].map(f=>f.type)") == ["image/png","text/plain"]
+        cc_page.get_by_role("button",name=re.compile("^Quitar captura")).click()
+        expect(cc_page.locator(".issue-pending-file")).to_have_count(1)
+        cc_page.evaluate(paste_capture, {"selector":rich_selector,"size":5*1024*1024})
+        expect(cc_page.locator("#issue-upload-feedback")).to_contain_text("5 MB")
+        expect(cc_page.locator(".issue-pending-file")).to_have_count(1)
+        cc_page.evaluate(paste_capture, {"selector":rich_selector,"size":2800000})
+        cc_page.locator('#issue-follow-form button[value=send]').click()
+        expect(cc_page.locator("#issue-upload-feedback")).to_contain_text("2.8 MB")
+        expect(cc_page.locator(".issue-pending-file")).to_have_count(2)
+        options=cc_page.locator(".issue-reply-options > summary")
+        options.click()
+        expect(cc).to_be_hidden()
+        options.click()
+        expect(cc).to_be_visible()
+        cc_page.goto("https://desk.test/incidencias/9?rol=solicitante")
+        body_selector="textarea[name=body]"
+        cc_page.locator(body_selector).fill("Una evidencia para el seguimiento")
+        cc_page.evaluate(paste_capture, {"selector":body_selector})
+        expect(cc_page.locator(body_selector)).to_have_value("Una evidencia para el seguimiento")
+        expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
+        cc_page.goto("https://desk.test/incidencias/9?rol=sin-adjuntos")
+        cc_page.evaluate(paste_capture, {"selector":body_selector})
+        expect(cc_page.locator("input[name=files], .issue-pending-file")).to_have_count(0)
         cc_page.close()
-        print(f"CC multiple, seguimiento y pegado de tabla: {engine} aprobado",flush=True)
+        print(f"CC múltiple, seguimiento, tablas y capturas: {engine} aprobado",flush=True)
         if "--cc-only" in sys.argv:
             browser.close()
             continue

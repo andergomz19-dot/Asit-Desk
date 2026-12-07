@@ -1704,7 +1704,7 @@ def portal(db, env, append_header):
             ctx["detail_states"]=[s for s in ctx["detail_states"] if s!="Escalada"]
         if loaded and loaded.get("state",item["state"]) not in ctx["detail_states"]:
             loaded=dict(loaded,state=item["state"])
-        saved_files=db.rows("SELECT name FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
+        saved_files=db.rows("SELECT name,LENGTH(content) AS size FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
             templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
         suggested = None
@@ -1970,10 +1970,11 @@ def application(env, start_response):
     form_targets = "'self' https://login.microsoftonline.com" if path == "/outlook" else "'self'"
     frame=bool(re.fullmatch(r"/manuales/[1-9][0-9]*/ver",path))
     ancestors="'self'" if frame else "'none'"
+    image_sources = "; img-src 'self' blob:" if re.fullmatch(r"/incidencias/[1-9][0-9]*",path) else ""
     headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","SAMEORIGIN" if frame else "DENY"),("Referrer-Policy","no-referrer"),
                ("Permissions-Policy","camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
                ("Cross-Origin-Resource-Policy","same-origin"),
-               ("Content-Security-Policy",f"default-src 'self'; object-src 'none'; frame-ancestors {ancestors}; form-action {form_targets}; base-uri 'none'")]
+               ("Content-Security-Policy",f"default-src 'self'{image_sources}; object-src 'none'; frame-ancestors {ancestors}; form-action {form_targets}; base-uri 'none'")]
     if PG or env.get("wsgi.url_scheme")=="https":
         headers.append(("Strict-Transport-Security","max-age=31536000"))
     if path=="/service-worker.js" and env.get("REQUEST_METHOD")=="GET":
