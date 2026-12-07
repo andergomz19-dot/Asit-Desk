@@ -84,8 +84,10 @@
       open();editor.replaceChildren(document.createTextNode(before),fragment,document.createTextNode(after));editor.focus();
     }else{
       const selection=getSelection();
-      if(selection?.rangeCount&&editor.contains(selection.anchorNode)){
-        const range=selection.getRangeAt(0);range.deleteContents();const last=fragment.lastChild||fragment;range.insertNode(fragment);range.setStartAfter(last);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
+      if(selection?.rangeCount&&editor.contains(selection.anchorNode)&&editor.contains(selection.focusNode)){
+        const last=fragment.nodeType===11?fragment.lastChild:fragment;
+        if(!last)return;
+        const range=selection.getRangeAt(0);range.deleteContents();range.insertNode(fragment);range.setStartAfter(last);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
       }else editor.append(fragment);
     }
     sync();

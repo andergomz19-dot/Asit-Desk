@@ -531,6 +531,8 @@ def main():
         message["id"]="cc-after-removal"
         desk.maildesk.receive(db,message)
         assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==before
+        # The fixture owns this transaction, not the WSGI connection used below.
+        db.conn.commit()
         with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",return_value={"value":[{"displayName":"Contacto corporativo","mail":"corp@example.test"}]}):
             suggestions,corp,directory_status=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
             assert corp and directory_status=="available" and suggestions[0]["email"]=="corp@example.test"
@@ -556,6 +558,14 @@ def main():
         for row in db.rows("SELECT r.html,c.address FROM mail_out_rich r JOIN mail_out o ON o.id=r.outgoing LEFT JOIN mail_out_copies c ON c.outgoing=o.id WHERE o.issue=?",rid):
             assert '<table style=' in row["html"] and 'border-collapse:collapse' in row["html"] and 'alert(1)' not in row["html"]
         assert db.one("SELECT r.outgoing FROM mail_out_rich r JOIN mail_out_copies c ON c.outgoing=r.outgoing WHERE c.address=?","rich@example.test")
+        # Exercise the actual Graph payload; the transport is entirely mocked.
+        calls.clear()
+        with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",side_effect=graph):
+            desk.maildesk.sync(db)
+        sent=[m for _,m in calls if m["body"]["contentType"]=="HTML"]
+        assert any(m["toRecipients"]==[{"emailAddress":{"address":"rich@example.test"}}] and "<table style=" in m["body"]["content"] for m in sent)
+        assert any(m["toRecipients"]==[{"emailAddress":{"address":"prueba@example.test"}}] and "<table style=" in m["body"]["content"] for m in sent)
+        assert all("alert(1)" not in m["body"]["content"] for m in sent)
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")

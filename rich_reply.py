@@ -88,6 +88,8 @@ class Fragment(HTMLParser):
             self.out.append(escape(data));self.text.append(data)
     def finish(self):
         self.close()
+        # An unterminated dropped element must not prevent closing the allowed stack.
+        self.dropped.clear()
         while self.stack:self.handle_endtag(self.stack[-1])
         text="\n".join(line.strip(" \t\r") for line in "".join(self.text).splitlines()).strip()
         text=re.sub(r"\n{3,}","\n\n",text)
