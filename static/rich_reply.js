@@ -50,10 +50,24 @@
     for(const child of template.content.childNodes)copy(child,fragment,0);
     return fragment;
   }
+  function plainText(root){
+    const blocks=new Set('p div blockquote h1 h2 h3 h4 ul ol li table thead tbody tfoot tr'.split(' '));
+    let text='';
+    function walk(node){
+      if(node.nodeType===3){text+=node.data;return;}
+      const tag=node.localName;
+      if(tag==='br'||blocks.has(tag))text+='\n';
+      for(const child of node.childNodes)walk(child);
+      if(tag==='th'||tag==='td')text+='\t';
+      else if(blocks.has(tag))text+='\n';
+    }
+    walk(root);
+    return text.split('\n').map(line=>line.trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+  }
   function sync(){
     if(!active)return true;
     const temp=document.createElement('div');temp.append(safeFragment(editor.innerHTML));
-    const html=temp.innerHTML,text=editor.innerText.trim();
+    const html=temp.innerHTML,text=plainText(temp);
     if(text.length>4000||new TextEncoder().encode(html).length>24000){
       error.textContent='La respuesta admite hasta 4,000 caracteres y 24 KB de formato.';
       body.setCustomValidity(error.textContent);return false;
