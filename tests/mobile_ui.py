@@ -186,8 +186,20 @@ with sync_playwright() as playwright:
         follow.select_option("1")
         expect(follow).to_have_value("1")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_follow')")=="1"
+        # Paste a table as HTML using the same clipboard event the editor handles.
+        cc_page.locator("textarea[name=body]").focus()
+        cc_page.evaluate("""() => {
+          const el=document.querySelector('textarea[name=body]');
+          const data=new DataTransfer();
+          data.setData('text/html','<table><tr><th>Columna</th><th>Valor</th></tr><tr><td><b>Dato</b></td><td>100</td></tr></table><script>window.pasteUnsafe=true</script>');
+          el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+        }""")
+        expect(cc_page.locator("#rich-reply-editor table")).to_be_visible()
+        expect(cc_page.locator("#rich-reply-editor th")).to_have_count(2)
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('body_html').includes('<table>')")
+        assert cc_page.evaluate("!window.pasteUnsafe")
         cc_page.close()
-        print(f"CC multiple y seguimiento: {engine} aprobado",flush=True)
+        print(f"CC multiple, seguimiento y pegado de tabla: {engine} aprobado",flush=True)
         if "--cc-only" in sys.argv:
             browser.close()
             continue

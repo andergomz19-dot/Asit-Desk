@@ -42,6 +42,7 @@ def install(db, ident):
         "mail_cursor(mailbox TEXT PRIMARY KEY, url TEXT NOT NULL)",
         f"mail_out(id {ident}, issue INTEGER NOT NULL REFERENCES mail_threads(issue), body TEXT NOT NULL)",
         "mail_out_copies(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, address TEXT NOT NULL)",
+        "mail_out_rich(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, html TEXT NOT NULL)",
         "mail_followers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE, added_by INTEGER REFERENCES users(id) ON DELETE SET NULL, PRIMARY KEY(issue,address))",
         "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
     ]:
@@ -193,7 +194,7 @@ def directory_suggestions(db,project,area,query,recipient,actor):
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
         return local,False,"unavailable"
 
-def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email=""):
+def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email="",body_html=""):
     """One transactional notification per effective operation, never for a draft."""
     changes=[str(x) for x in changes if x]
     if not (created or old!=new or changes or body or file_ids):
@@ -213,12 +214,20 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         message+=f"Estado actual: {new}\n"
     if changes:
         message+="\nCambios registrados:\n"+"\n".join("- "+x for x in changes)+"\n"
+    rich_prefix=message+"\nRespuesta del equipo de soporte:\n"
     if body:
         message+="\nRespuesta del equipo de soporte:\n"+body+"\n"
+    rich_suffix=""
+    if file_ids:
+        rich_suffix+="\nSe incluyen archivos adjuntos.\n"
+    rich_suffix+="\nSaludos,\nMesa de servicio ASIT DESK"
     if file_ids:
         message+="\nSe incluyen archivos adjuntos.\n"
     message+="\nSaludos,\nMesa de servicio ASIT DESK"
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
+    if body_html and body:
+        import rich_reply
+        db.run("INSERT INTO mail_out_rich VALUES(?,?)",outgoing,rich_reply.render_mail(rich_prefix,body_html,rich_suffix))
     for fid in file_ids:
         db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
     # Each follower gets a separate new message, never the requester's quoted
@@ -232,6 +241,7 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         if not (old!=new or changes or safe_body or file_ids or cc_email):continue
         copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\nEstado actual: {new}\n"
         if old!=new:copy_body+=f"Estado anterior: {old}\n"
+        copy_prefix=copy_body+"\n"
         if safe_body:copy_body+="\n"+safe_body+"\n"
         elif body:copy_body+="\nSe registró una respuesta.\n"
         if changes and not safe_body:copy_body+="\nSe actualizó la solicitud.\n"
@@ -239,6 +249,10 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         if tag:copy_body+="\nRecibes este correo por el seguimiento autorizado de esta incidencia. Puedes responder a este mensaje para agregar un comentario al mismo folio.\n"
         copy_id=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,copy_body)["id"]
         db.run("INSERT INTO mail_out_copies(outgoing,address) VALUES(?,?)",copy_id,address_copy)
+        if body_html and safe_body:
+            import rich_reply
+            suffix=copy_body[len(copy_prefix)+len(safe_body):]
+            db.run("INSERT INTO mail_out_rich VALUES(?,?)",copy_id,rich_reply.render_mail(copy_prefix,body_html,suffix))
         if tag:db.run("INSERT INTO mail_follow_delivery VALUES(?,?)",copy_id,tag)
         for fid in file_ids:
             db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",copy_id,fid)
@@ -769,7 +783,8 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
             db.run("DELETE FROM mail_out WHERE id=?",item["id"]);db.conn.commit();continue
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
-        reply={"body":{"contentType":"Text","content":item["body"]},"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
+        rich=db.one("SELECT html FROM mail_out_rich WHERE outgoing=?",item["id"])
+        reply={"body":{"contentType":"HTML" if rich else "Text","content":rich["html"] if rich else item["body"]},"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
         if mode=="shared":
             reply["from"]={"emailAddress":{"address":mailbox}}
         if files:

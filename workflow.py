@@ -52,6 +52,7 @@ def install(db,binary,ident):
         "issue_drafts(issue INTEGER REFERENCES issues,uid INTEGER REFERENCES users,data TEXT NOT NULL,PRIMARY KEY(issue,uid))",
         f"draft_files(id {ident},issue INTEGER REFERENCES issues,uid INTEGER REFERENCES users,name TEXT NOT NULL,content {binary} NOT NULL)",
         "internal_events(event INTEGER PRIMARY KEY REFERENCES events)",
+        "event_rich_replies(event INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE, html TEXT NOT NULL, changes TEXT NOT NULL)",
         "internal_files(file INTEGER PRIMARY KEY REFERENCES issue_files)",
         "event_files(event INTEGER REFERENCES events(id) ON DELETE CASCADE,file INTEGER REFERENCES issue_files(id) ON DELETE CASCADE,PRIMARY KEY(event,file))",
         "outlook_auth(mailbox TEXT PRIMARY KEY,refresh TEXT NOT NULL)",
@@ -92,7 +93,7 @@ def draft_data(db,iid,uid):
     return json.loads(row["data"]) if row else {}
 
 def save_draft(db,iid,uid,form,files,notice):
-    data={k:form.get(k,"") for k in ("version","body","mode","kind","area","state","priority","assignee")}
+    data={k:form.get(k,"") for k in ("version","body","body_html","mode","kind","area","state","priority","assignee")}
     if form.get("use_files")!="yes":
         db.run("DELETE FROM draft_files WHERE issue=? AND uid=?",iid,uid)
     kept=db.one("SELECT COUNT(*) AS n,COALESCE(SUM(length(content)),0) AS size FROM draft_files WHERE issue=? AND uid=?",iid,uid)

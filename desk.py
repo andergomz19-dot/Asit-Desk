@@ -1424,6 +1424,8 @@ def portal(db, env, append_header):
                 ["Responsable: "+names.get(assignee,"Sin asignar")] if assignee!=item["assignee"] else [])
             return redirect("/incidencias"+("?"+env["QUERY_STRING"] if env.get("QUERY_STRING") else ""))
         if method == "POST":
+            import rich_reply
+            form=rich_reply.prepare(form,Notice)
             reassigning=form.get("state")=="reasignar"
             if form.get("action")=="draft":
                 access_policy.require(permissions,"draft",Notice)
@@ -1448,6 +1450,7 @@ def portal(db, env, append_header):
             if len(files)>5 or sum(len(v) for _,v in files)>5242880:
                 raise Notice("Hasta 5 archivos y 5 MB por envío.")
             body = value(form,"body",4000,False)
+            body_html=form.get("body_html","")
             if body or files:access_policy.require(permissions,"respond",Notice)
             if files:access_policy.require(permissions,"attach",Notice)
             changes = []
@@ -1565,10 +1568,13 @@ def portal(db, env, append_header):
                     except ValueError as exc:raise Notice(str(exc))
                 public_changes=[x for x in changes if not x.startswith("Estado:") and (mode=="client" or not x.startswith("Archivos adjuntos:"))]
                 maildesk.queue_update(db,iid,item["state"],state,public_changes,
-                    body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email)
+                    body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email,
+                    body_html=body_html if mode=="client" else "")
             elif body or files:
                 maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
+            if body_html:
+                db.run("INSERT INTO event_rich_replies(event,html,changes) VALUES(?,?,?)",event,body_html,"\n".join(changes))
             if mode=="internal":
                 db.run("INSERT INTO internal_events VALUES(?)",event)
             workflow.link_event_files(db,event,file_ids)
@@ -1583,6 +1589,13 @@ def portal(db, env, append_header):
         raw_history=db.rows("""SELECT e.*,u.name,COALESCE(u.email,'') AS author_email,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
         history=[_format_history_event(r) for r in raw_history]
+        # Use only the rich fragment belonging to each already authorized event.
+        import rich_reply
+        for entry in history:
+            formatted=db.one("SELECT html,changes FROM event_rich_replies WHERE event=?",entry["id"])
+            if formatted:
+                entry["rich_html"],_=rich_reply.sanitize(formatted["html"])
+                entry["rich_changes"]=formatted["changes"]
         if permissions["admin_catalogs"]:
             import ai_triage
             import smart_triage

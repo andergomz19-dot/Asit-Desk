@@ -538,6 +538,24 @@ def main():
         with patch.object(desk.maildesk,"delegated_token",return_value={"access_token":"fake"}),patch.object(desk.maildesk,"graph",side_effect=HTTPError("https://graph.microsoft.com/v1.0/users",403,"Forbidden",{},None)):
             suggestions,corp,directory_status=desk.maildesk.directory_suggestions(db,pid,"Redes Personas Morales","Contacto","prueba@example.test",1)
             assert not corp and directory_status=="consent_required"
+        # Rich table replies are sanitized, retained in history and sent as HTML.
+        import rich_reply
+        raw='<table style="background-color:#dbeafe"><tr><th colspan="2">Encabezado</th></tr><tr><td><b>Dato</b></td><td>Importe</td></tr></table><script>alert(1)</script><img src="https://example.test/pixel" onerror="alert(1)">'
+        sanitized,plain=rich_reply.sanitize(raw)
+        assert '<table' in sanitized and 'colspan="2"' in sanitized and '<b>Dato</b>' in sanitized
+        assert 'script' not in sanitized and 'https:' not in sanitized and 'alert' not in plain
+        version=db.one("SELECT updated FROM issues WHERE id=?",rid)["updated"]
+        call(detail,data=dict(version=version,state="Resuelta",body="texto alterno",body_html=raw,action="draft"),status=303)
+        assert desk.workflow.draft_data(db,rid,1)["body_html"]==sanitized
+        assert b'body_html' in call(detail+"?borrador=1")[0]
+        call(detail,data=dict(version=version,state="Resuelta",body="texto alterno",body_html=raw,action="send",cc_email="rich@example.test"),status=303)
+        event=db.one("SELECT r.html,r.event FROM event_rich_replies r JOIN events e ON e.id=r.event WHERE e.issue=?",rid)
+        assert event["html"]==sanitized
+        page=call(detail)[0]
+        assert b'<table class="rr-bg-blue">' in page and b'<b>Dato</b>' in page
+        for row in db.rows("SELECT r.html,c.address FROM mail_out_rich r JOIN mail_out o ON o.id=r.outgoing LEFT JOIN mail_out_copies c ON c.outgoing=o.id WHERE o.issue=?",rid):
+            assert '<table style=' in row["html"] and 'border-collapse:collapse' in row["html"] and 'alert(1)' not in row["html"]
+        assert db.one("SELECT r.outgoing FROM mail_out_rich r JOIN mail_out_copies c ON c.outgoing=r.outgoing WHERE c.address=?","rich@example.test")
         assert not db.rows("PRAGMA foreign_key_check")
         db.conn.close()
         print("Alta de incidencias: asignación inicial, acceso global, ACL, rollback, SLA y series de folios aprobados.")
