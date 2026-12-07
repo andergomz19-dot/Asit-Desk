@@ -418,8 +418,11 @@
     selectAll.disabled=!visible.length||deletionUncertain;
     selectionTools.hidden=!n;
     $('#incident-selected-count').textContent=n+' seleccionadas';
-    $('#delete-incident-selection').disabled=n>2000||deletionUncertain;
-    $('#delete-incident-selection').title=n>2000?'Filtra hasta 2000 incidencias por operación':'Eliminar solo las incidencias marcadas';
+    const delBtn=$('#delete-incident-selection');
+    if(delBtn){
+      delBtn.disabled=n>2000||deletionUncertain;
+      delBtn.title=n>2000?'Filtra hasta 2000 incidencias por operación':'Eliminar solo las incidencias marcadas';
+    }
   }
   const toastEl = $('#sdesk-toast'), toastMsg = $('#sdesk-toast-msg'), toastClose = $('#sdesk-toast-close');
   let toastTimer = null;

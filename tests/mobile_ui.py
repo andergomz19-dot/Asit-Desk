@@ -10,7 +10,7 @@ templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_
 templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
-    permissions=dict(reports=True, slack=True, manage=True,state=True,admin_global=True,admin_catalogs=True,admin_mail=True,admin_projects=True,admin_academy=True,admin_security=True,admin_bulk=True,admin_delete=True,admin_status=True,admin_import=True), portal_widgets=True, admin=True,
+    permissions=dict(reports=True, slack=True, manage=True,state=True,admin_global=True,admin_catalogs=True,admin_mail=True,admin_projects=True,admin_academy=True,admin_security=True,admin_bulk=True,admin_delete=True,admin_status=True,admin_bulk_status=True,admin_import=True), portal_widgets=True, admin=True,
     all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
                      state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba", impact="Descripción de prueba\n<etiqueta> Texto literal.",
                      updated=1795450000, kind="Reportes", area="SISTEMAS",
