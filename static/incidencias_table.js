@@ -467,7 +467,7 @@
         deletionSnapshot=checkedRows().map(r=>({id:Number(r.dataset.id),version:Number(r.dataset.version),folio:r.dataset.ticket,state:r.dataset.estatus}));
         if(!deletionSnapshot.length||deletionSnapshot.length>2000)return;
         $('#incident-delete-summary').textContent='Incidencias seleccionadas: '+deletionSnapshot.length;
-        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio)));
+        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,'')+' · '+e.state)));
         error.textContent='';validateDeletion();deleteDialog.showModal();
       };
       const cancel=()=>{if(!deleting)deleteDialog.close();};
@@ -511,7 +511,7 @@
         const isRes = target==='Resuelta';
         bsTitle.textContent = isRes ? 'Resolver incidencias' : 'Cerrar incidencias';
         bsSummary.textContent = bsSnapshot.length + (bsSnapshot.length===1 ? ' incidencia seleccionada → ' : ' incidencias seleccionadas → ') + target;
-        bsList.replaceChildren(...bsSnapshot.map(e=>node('li','#'+e.folio)));
+        bsList.replaceChildren(...bsSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,''))));
         bsNote.value='';
         bsError.textContent='';
         bsSubmit.textContent = isRes ? 'Resolver' : 'Cerrar';

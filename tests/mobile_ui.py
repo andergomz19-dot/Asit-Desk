@@ -721,10 +721,20 @@ with sync_playwright() as playwright:
         desktop.locator("#delete-incident-selection").click()
         expect(desktop.locator("#incident-delete-dialog")).to_be_visible()
         expect(desktop.locator("#incident-delete-list li")).to_have_text("#PEXINS-00012 · Cerrada")
-        expect(desktop.locator("#confirm-incident-delete")).to_be_disabled()
-        desktop.locator("#incident-delete-reason").fill("Prueba sintética")
-        desktop.locator("#incident-delete-confirm").fill("ELIMINAR 1")
+        # The current confirmation dialog submits the selection, reason and
+        # count itself; test the actual HTTP contract using an intercepted request.
         expect(desktop.locator("#confirm-incident-delete")).to_be_enabled()
+        captured=[]
+        def reject_delete(route):
+            captured.append(route.request.post_data_json)
+            assert route.request.headers.get("x-csrftoken")=="test"
+            route.fulfill(status=409,json={"error":"Conflicto simulado; no se eliminó ninguna incidencia."})
+        desktop.route("**/api/admin/incidencias/eliminar-seleccion",reject_delete)
+        desktop.locator("#confirm-incident-delete").click()
+        expect(desktop.locator("#incident-delete-error")).to_contain_text("Conflicto simulado")
+        assert captured==[dict(selection=[dict(id=12,version=1795450000,folio="#PEXINS-00012",state="Cerrada")],reason="Eliminación desde bandeja",confirmation="ELIMINAR 1")],captured
+        expect(desktop.locator("tr[data-id='12']")).to_be_visible()
+        desktop.unroute("**/api/admin/incidencias/eliminar-seleccion",reject_delete)
         desktop.locator("#cancel-incident-delete-bottom").click()
         expect(desktop.locator("#incident-delete-dialog")).to_be_hidden()
         desktop.locator("#reset").click()
@@ -773,7 +783,8 @@ with sync_playwright() as playwright:
         desktop.set_viewport_size({"width":390,"height":844})
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(desktop.locator("#permission-search")).to_be_visible()
-        desktop.locator('a[aria-label="Centro de ayuda IA"]').click()
+        desktop.locator("#sdesk-profile-trigger").click()
+        desktop.get_by_role("link",name="Centro de ayuda IA",exact=True).click()
         expect(desktop.get_by_role("heading",name="Centro de ayuda",exact=True)).to_be_visible()
         desktop.locator("#help-search").fill("responsable")
         expect(desktop.locator("#help-sla")).to_be_hidden()
