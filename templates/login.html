@@ -1,9 +1,8 @@
-{% extends "base.html" %}{% from "ui-icon.html" import svg %}{% block title %}Inicio de sesión{% endblock %}{% block content %}
-<div class="login sdesk-login-page">
-  <section class="loginbox sdesk-login-card" aria-labelledby="login-heading">
-    <div class="sdesk-login-logo">
-      <span class="sdesk-brand-mark sdesk-login-mark" aria-hidden="true">{{svg('layers', 20)}}</span>
-      <span class="sdesk-login-brand-name">ASIT DESK</span>
+{% extends "base.html" %}{% block title %}Inicio de sesión{% endblock %}{% block content %}
+<div class="sdesk-login-page">
+  <section class="sdesk-login-card" aria-labelledby="login-heading">
+    <div class="sdesk-login-logo-center">
+      <img class="sdesk-login-mark-3d" src="/static/asit-mark.webp" alt="ASIT DESK">
     </div>
     <h1 id="login-heading">Bienvenido</h1>
     <p class="sdesk-login-sub">Accede a tu espacio de trabajo.</p>
@@ -11,7 +10,7 @@
       {{token()}}
       <label class="sdesk-login-field">
         <span>Usuario / RFC</span>
-        <input name="rfc" maxlength="13" required autocomplete="username" placeholder="Ingresa tu RFC" autocapitalize="characters">
+        <input name="rfc" maxlength="13" required autocomplete="username" placeholder="Ingresa tu RFC" autocapitalize="characters" autofocus>
       </label>
       <label class="sdesk-login-field">
         <span>Contraseña</span>
