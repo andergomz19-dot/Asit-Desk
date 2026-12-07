@@ -132,14 +132,16 @@
 {% if zoho_source|default(none) %}<details class="card issue-detail-extra"><summary>Referencia de origen · Zoho</summary><dl><dt>ID original</dt><dd>{{zoho_source.id}}</dd><dt>Estado original</dt><dd>{{zoho_source.Status}}</dd><dt>Técnico original</dt><dd>{{zoho_source.Technician or 'Sin asignar'}}</dd><dt>Grupo original</dt><dd>{{zoho_source.GRUPO or 'Sin clasificación'}}</dd><dt>Fecha de creación original</dt><dd>{{zoho_source['Created Date']}}</dd>{% if zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time') %}<dt>Fecha original de resolución o cierre</dt><dd>{{zoho_source.get('Resolved Time') or zoho_source.get('Completed Date') or zoho_source.get('Resolution Time')}}</dd>{% endif %}{% if zoho_source.get('Resolution submitted by') %}<dt>Resolución registrada por</dt><dd>{{zoho_source['Resolution submitted by']}}</dd>{% endif %}{% if zoho_source.get('Resolution') %}<dt>Respuesta original</dt><dd class="prose">{{zoho_source.Resolution}}</dd>{% endif %}{% if zoho_source['Duplicate IDs'] %}<dt>Referencias asociadas</dt><dd>{{zoho_source['Duplicate IDs']|join(', ')}}</dd>{% endif %}</dl></details>{% endif %}
 {% macro history_attachments(files) %}<ul class="history-attachments">{% for f in files %}<li>{{art('paperclip')}}<span>{{f.filename}}</span><a href="/incidencias/{{item.id}}/archivos/{{f.id}}?ver=1" target="_blank" rel="noopener" aria-label="Abrir {{f.filename}}">Abrir</a><a href="/incidencias/{{item.id}}/archivos/{{f.id}}" download aria-label="Descargar {{f.filename}}">Descargar</a></li>{% endfor %}</ul>{% endmacro %}
 {% if permissions.get('admin_catalogs',false) and triage_diagnostic|default({}) and triage_diagnostic.is_mail %}<section class="card" id="triage-diagnostic"><h2>Diagnóstico de clasificación automática</h2><p>Motor {{triage_diagnostic.version}} · IA {{'habilitada' if triage_diagnostic.ai_enabled else 'desactivada'}}</p><h3>Resultado registrado al recibir el correo</h3><p class="prose">{{triage_diagnostic.recorded}}</p><h3>Evaluación local actual (buzón general)</h3><dl><dt>Área sugerida</dt><dd>{{triage_diagnostic.area|default('',true) or 'Sin área inequívoca'}}</dd><dt>Clasificación sugerida</dt><dd>{{triage_diagnostic.classification|default('',true) or 'Pendiente'}}</dd><dt>Motivo</dt><dd>{{triage_diagnostic.reason|default('No disponible',true)}}</dd></dl><p>Esta evaluación no modifica el ticket ni consulta servicios externos. El buzón específico y la configuración vigente al recibir el correo pueden diferir.</p></section>{% endif %}
-<section class="card issue-history sdesk-history" aria-labelledby="issue-history-title">
-  <div class="issue-history-heading sdesk-history-head">
+<details class="card issue-history sdesk-history sdesk-history-foldable" aria-labelledby="issue-history-title">
+  <summary class="issue-history-heading sdesk-history-head sdesk-history-summary">
     <div class="sdesk-history-title-wrap">
       <h2 id="issue-history-title">Historial de la incidencia</h2>
       <span class="sdesk-history-count">{{history|length}} {{'movimiento' if history|length==1 else 'movimientos'}}</span>
       <span class="sdesk-history-order">Más reciente primero</span>
     </div>
-  </div>
+    <span class="sdesk-tl-chevron" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+  </summary>
+  <div class="sdesk-history-body">
   {% if history %}
   <ol class="sdesk-timeline">
     {% for e in history %}
@@ -196,5 +198,6 @@
   <p class="sdesk-history-empty">Sin movimientos registrados.</p>
   {% endif %}
   {% if unlinked_files|default([]) and permissions.get("download",true) %}<article class="sdesk-tl-unlinked"><h3>Adjuntos históricos</h3><small>Archivos anteriores sin vínculo exacto con un movimiento.</small>{{history_attachments(unlinked_files)}}</article>{% endif %}
-</section>
+  </div>
+</details>
 {% endblock %}
