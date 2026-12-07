@@ -15,7 +15,8 @@ import bi_explorer as explorer
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
-MULTI=("cliente","area","responsable","prioridad","estado","sla")
+ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name"}
+MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
 METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
 
 def day(ts):
@@ -23,7 +24,7 @@ def day(ts):
 
 def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
-    keys=("date_from","date_to","cliente","area","responsable","prioridad","estado","sla","drill_date","drill_type",*explorer.DEFAULTS)
+    keys=("date_from","date_to",*MULTI,"drill_date","drill_type",*explorer.DEFAULTS)
     result={k:(list(dict.fromkeys(v for v in query.get(k,[]) if v)) if k in MULTI else query.get(k,[""])[-1]) for k in keys}
     if any(len(v)>200 for values in result.values() for v in (values if isinstance(values,list) else [values])) or any(len(result[k])>100 for k in MULTI):
         raise notice("Filtro demasiado largo.")
@@ -40,7 +41,7 @@ def filters(env,now,notice):
     result.update(date_from=start.isoformat(),date_to=end.isoformat())
     for k,v in explorer.DEFAULTS.items():
         if not result[k]:result[k]=v
-    if result["date_basis"] not in ("created","resolved","updated") or result["pivot_row"] not in explorer.DIMENSIONS or result["pivot_col"] not in explorer.DIMENSIONS or result["pivot_metric"] not in explorer.MEASURES or result["pivot_row"]==result["pivot_col"]:
+    if result["pivot_selected"] not in ("","1") or result["date_basis"] not in ("created","resolved","updated") or result["pivot_row"] not in explorer.DIMENSIONS or result["pivot_col"] not in explorer.DIMENSIONS or result["pivot_metric"] not in explorer.MEASURES or result["pivot_row"]==result["pivot_col"]:
         raise notice("Selecciona dimensiones diferentes y un indicador válido.")
     if any(v not in STATES for v in result["estado"]) or any(v not in ("green","yellow","red","neutral") for v in result["sla"]) or any(v not in {"c:"+k for k in CLIENTS} for v in result["cliente"]) or result["drill_type"] not in ("","created","resolved"):
         raise notice("Filtro de exploración inválido.")
@@ -56,7 +57,7 @@ def records(db,uid,admin,now):
         s.area_assigned_at,s.sla_due_at,s.sla_completed_at,s.yellow_percent,s.resolved_at,s.kind,
         e.created,cl.client AS close_client,cl.area_name AS close_area,cl.resolver AS close_resolver,cl.resolver_name AS close_resolver_name,cl.stamp AS close_stamp,
         COALESCE(cc.name,c.kind,'') AS classification_name,cl.solution_name,cl.request_type,
-        CASE WHEN ot.issue IS NOT NULL THEN 'Correo Outlook' WHEN pr.issue IS NOT NULL THEN 'Portal público' ELSE 'Portal / otro origen' END AS channel
+        CASE WHEN EXISTS(SELECT 1 FROM zoho_imports zi WHERE zi.issue=i.id) THEN 'Importación Zoho' WHEN ot.issue IS NOT NULL THEN 'Correo Outlook' WHEN pr.issue IS NOT NULL THEN 'Portal público' ELSE 'Portal / otro origen' END AS channel
         FROM issues i JOIN projects p ON p.id=i.project
         LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
         LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
@@ -121,7 +122,8 @@ def selected(rows,f):
     return [r for r in rows if
         matches("cliente",r["client_group"]) and matches("area",r["area"]) and
         matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
-        matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"])]
+        matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"]) and
+        all(matches(k,explorer.dim(r,field)) for k,field in ADVANCED.items())]
 
 def cohort(rows,start,end,basis="created"):
     return [r for r in rows if r[basis] is not None and start<=day(r[basis])<=end]
@@ -198,7 +200,8 @@ def dataset(db,uid,admin,env,now,notice):
     from iam_catalogs import priorities
     options=dict(clientes=client_options,
         areas=sla_catalog.area_names(db),prioridades=priorities(db),
-        responsables=staff_options)
+        responsables=staff_options,
+        advanced={k:sorted({explorer.dim(r,field) for r in all_rows},key=str.casefold) for k,field in ADVANCED.items()})
     matrix=explorer.matrix(current,f)
     detail_rows=explorer.drill(current,f)
     detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"],operational_client=r["operational_client"],classification=r["classification"],
@@ -227,6 +230,9 @@ def workbook(data):
             for c in sheet[sheet.max_row]:
                 if isinstance(c.value,str):c.data_type="s"
         for c in sheet[1]:
+            # Pivot columns are sourced from user-configured labels. Never
+            # allow a dynamic header to become an executable Excel formula.
+            if isinstance(c.value,str):c.data_type="s"
             c.font=Font(color="FFFFFF",bold=True);c.fill=PatternFill("solid",fgColor="1E3A8A")
         sheet.freeze_panes="A2";sheet.auto_filter.ref=sheet.dimensions
         for i,h in enumerate(headers,1):sheet.column_dimensions[get_column_letter(i)].width=min(60,max(18,len(h)+5))
@@ -234,7 +240,8 @@ def workbook(data):
     ws.append(["Filtros aplicados"]); 
     for k,v in data["filters"].items():
         ws.append([k,", ".join(v) if isinstance(v,list) else v]);ws.cell(ws.max_row,2).data_type="s"
-    ws.append(["Tickets con SLA evaluable",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
+    ws.append(["Detalle_Tickets","Seleccionado por celda; los indicadores y el cruce reflejan toda la consulta filtrada." if data["filters"]["pivot_selected"] or data["filters"]["pivot_a"] or data["filters"]["pivot_b"] else "Toda la consulta filtrada"])
+    ws.append(["Tickets con SLA evaluable en detalle",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
     fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
     keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr",
         "operational_client","classification","solution","request_type","channel","resolved_by","updated","age_hours","assignment_hours","reopened")

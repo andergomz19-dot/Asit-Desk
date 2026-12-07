@@ -117,6 +117,18 @@ def main():
         selected=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count&pivot_b=Resuelta")
         assert {r["id"] for r in selected["tickets"]}=={first}
         assert selected["explorer"]["matrix"]["count"]==2
+        active=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=open&pivot_selected=1")
+        assert {r["id"] for r in active["tickets"]}=={second}
+        assert active["explorer"]["matrix"]["total"]==1
+        assert active["explorer"]["matrix"]["contributing_count"]==1
+        by_project=api(data_path+"?"+params+"&"+urlencode({"proyecto":"Cliente visible"}))
+        assert {r["id"] for r in by_project["tickets"]}=={first,second}
+        # Formula injection protection applies also to dynamic pivot headers.
+        import copy
+        forged=copy.deepcopy(cross)
+        forged["explorer"]["matrix"]["columns"][0]="=NO_EJECUTAR"
+        safe_book=load_workbook(io.BytesIO(desk.bi.workbook(forged)))
+        assert safe_book["Cruce_BI"]["B1"].data_type=="s"
         selected_book=load_workbook(io.BytesIO(call("/reportes/exportar-excel-bi?"+params+"&pivot_row=area&pivot_col=state&pivot_b=Resuelta")[0]))
         assert selected_book["Detalle_Tickets"].max_row==2
         resolved_only=api(data_path+"?"+params+"&date_basis=resolved")
