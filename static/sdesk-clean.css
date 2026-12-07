@@ -2765,16 +2765,18 @@ details.sdesk-attachments-bar[open] > .sdesk-attachments-summary .sdesk-tl-chevr
   color: var(--sd-muted);
 }
 
-/* Pantalla de inicio de sesión limpia estilo SDESK (sin video, fondo arquitectónico profesional) */
+/* Pantalla de inicio de sesión limpia estilo SDESK con fondo aurora oscuro profesional */
 body:has(.sdesk-login-page) {
   min-height: 100dvh;
   margin: 0;
-  background-color: #f8fafc !important;
+  background-color: #0b1120 !important;
   background-image:
-    radial-gradient(at 14% 12%, rgba(79, 70, 229, 0.11) 0px, transparent 48%),
-    radial-gradient(at 88% 85%, rgba(14, 165, 233, 0.09) 0px, transparent 50%),
-    radial-gradient(#cbd5e1 1px, transparent 1px) !important;
-  background-size: 100% 100%, 100% 100%, 24px 24px !important;
+    radial-gradient(ellipse 65% 55% at 15% 15%, rgba(79, 70, 229, 0.34) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 50% at 88% 82%, rgba(14, 165, 233, 0.24) 0%, transparent 65%),
+    radial-gradient(ellipse 45% 40% at 75% 18%, rgba(124, 58, 237, 0.18) 0%, transparent 60%),
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px !important;
   background-attachment: fixed !important;
 }
 
@@ -2786,8 +2788,24 @@ body:has(.sdesk-login-page) .guest-top {
   z-index: 10;
   background: transparent !important;
   border-bottom: 0 !important;
-  padding: 16px 24px !important;
+  padding: 18px 26px !important;
   height: auto !important;
+}
+
+.sdesk-guest-logo-3d {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+  display: block;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+body:has(.sdesk-login-page) .sdesk-guest-brand .sdesk-brand-text {
+  color: #f8fafc !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
 }
 
 .sdesk-login-page {
@@ -2806,9 +2824,9 @@ body:has(.sdesk-login-page) .guest-top {
   margin: 0 auto !important;
   padding: 30px 30px 26px !important;
   background: #ffffff !important;
-  border: 1px solid var(--sd-border) !important;
-  border-radius: 14px !important;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, .08), 0 2px 8px rgba(15, 23, 42, .04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, .48), 0 0 0 1px rgba(79, 70, 229, .18) !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 0 !important;
