@@ -134,7 +134,7 @@
     input.removeAttribute('aria-activedescendant');
   }
   function select(index) {
-    input.value = options[index].email;
+    const parts=input.value.split(",");parts.pop();parts.push(options[index].email);input.value=parts.map(x=>x.trim()).filter(Boolean).join(",");
     close();
   }
   function display(suggestions) {
@@ -158,7 +158,7 @@
   }
   function search() {
     close();
-    const query = input.value.trim();
+    const query = input.value.split(",").pop().trim();
     if (query.length < 2 || query.length > 100) return;
     timer = window.setTimeout(async () => {
       const request = new AbortController();
@@ -172,7 +172,9 @@
         if (!response.ok) throw new Error('No se pudo consultar el directorio.');
         const data = await response.json();
         if (pending === request && document.activeElement === input) {
-          display(data.suggestions.filter(row => row && typeof row.email === 'string'));
+          const existing=new Set(input.value.split(",").slice(0,-1).map(x=>x.trim().toLowerCase()));
+          display(data.suggestions.filter(row => row && typeof row.email === 'string' && !existing.has(row.email.toLowerCase())));
+          if(data.corporate===false)status.textContent+=" Directorio corporativo no disponible; sugerencias locales.";
         }
       } catch (error) {
         if (pending === request && document.activeElement === input) {

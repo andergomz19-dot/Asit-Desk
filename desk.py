@@ -1360,8 +1360,8 @@ def portal(db, env, append_header):
             raise Notice("No tienes permiso para responder en esta área.",403)
         recipient=maildesk.status_recipient(db,iid)
         query=parse_qs(env.get("QUERY_STRING","")).get("q",[""])[-1]
-        suggestions=maildesk.copy_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else []
-        return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions},ensure_ascii=False).encode()
+        suggestions,corporate=maildesk.directory_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else ([],False)
+        return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions,"corporate":corporate},ensure_ascii=False).encode()
 
     match = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})",path)
     if match:
@@ -1394,6 +1394,16 @@ def portal(db, env, append_header):
         selected_type = next((c for c in entries if c["code"] == classification["kind"]), None)
         draft=workflow.draft_data(db,iid,uid)
         raw_cc=form.get("cc_email","").strip() if method=="POST" else ""
+        if method=="POST" and form.get("action")=="remove_cc":
+            access_policy.require(permissions,"manage",Notice)
+            access_policy.require(permissions,"respond",Notice)
+            address=form.get("remove_address","").strip().casefold()
+            if str(item["updated"])!=form.get("version"):raise Notice("La incidencia cambió. Recarga el detalle.",409)
+            if not db.run("UPDATE issues SET updated=? WHERE id=? AND updated=?",max(now,item["updated"]+1),iid,item["updated"]).rowcount:raise Notice("La incidencia cambió.",409)
+            maildesk.remove_follower(db,iid,address)
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Se retiró un destinatario de seguimiento CC.",now)["id"]
+            db.run("INSERT INTO internal_events VALUES(?)",event)
+            return redirect(path)
         if raw_cc and form.get("action") not in (None,"send"):
             raise Notice("La copia CC solo se puede usar al enviar una respuesta al solicitante.")
         if method=="POST" and form.get("action")=="assign":
@@ -1454,9 +1464,10 @@ def portal(db, env, append_header):
                 recipient=maildesk.status_recipient(db,iid)
                 if not recipient:
                     raise Notice("Esta incidencia no tiene un correo válido para enviar una copia.")
-                cc_email=maildesk.copy_address(db,raw_cc,recipient)
-                if not cc_email:
-                    raise Notice("Captura un solo correo CC válido y distinto del solicitante y de los buzones de soporte.")
+                try:cc_addresses=maildesk.copy_addresses(db,raw_cc,recipient)
+                except ValueError as exc:raise Notice(str(exc))
+                cc_email=",".join(cc_addresses)
+                if not cc_email:raise Notice("Captura al menos una dirección CC válida.")
                 if re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I):
                     raise Notice("Quita el enlace privado de seguimiento antes de enviar una copia CC.")
             state_change=manage and form.get("state",item["state"])!=item["state"]
@@ -1547,6 +1558,9 @@ def portal(db, env, append_header):
                 for fid in file_ids:
                     db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
             if manage:
+                if cc_email and form.get("cc_follow")=="1":
+                    try:maildesk.add_followers(db,iid,cc_addresses,uid)
+                    except ValueError as exc:raise Notice(str(exc))
                 public_changes=[x for x in changes if not x.startswith("Estado:") and (mode=="client" or not x.startswith("Archivos adjuntos:"))]
                 maildesk.queue_update(db,iid,item["state"],state,public_changes,
                     body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email)
@@ -1624,7 +1638,7 @@ def portal(db, env, append_header):
         cc_available=bool(manage and permissions["respond"] and maildesk.status_recipient(db,iid)
                           and (not classification["area"] or routing_policy.can_manage_area(db,uid,admin,classification["area"])))
         request_thread=_parse_request_thread(item["impact"],requester_name,requester_email,views.filters["fecha"](item["updated"]))
-        return page("detalle.html", cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}

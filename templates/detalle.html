@@ -90,6 +90,7 @@
 </details>
 {% endif %}
 </div>
+{% if cc_followers|default([]) %}<section class="card"><h2>Seguidores CC</h2>{% for follower in cc_followers %}<form method="post">{{token()}}<input type="hidden" name="version" value="{{item.updated}}"><input type="hidden" name="remove_address" value="{{follower.address}}"><span>{{follower.address}}</span> <button name="action" value="remove_cc" type="submit">Retirar</button></form>{% endfor %}</section>{% endif %}
 {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form">{{token()}}
 <input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
 <h2>{% if permissions.get("respond",true) %}Responder{% else %}Actualizar estado{% endif %}</h2>
@@ -101,8 +102,8 @@
 {% if cc_available|default(false) and permissions.get('respond',true) %}
 <div class="issue-cc-field">
   <label for="issue-cc-email">CC: <span>(opcional)</span></label>
-  <input type="email" id="issue-cc-email" name="cc_email" maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Escribe un correo" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
-  <small id="issue-cc-help">Recibirá por separado esta respuesta y sus adjuntos, sin acceso al historial ni a futuras notificaciones. Revisa el destinatario antes de enviar.</small>
+  <input type="email" multiple id="issue-cc-email" name="cc_email" maxlength="5100" inputmode="email" autocomplete="off" spellcheck="false" aria-describedby="issue-cc-help" placeholder="Busca por nombre o correo; separa con comas" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias">
+  <label><input type="checkbox" name="cc_follow" value="1" checked> Mantener en seguimiento de esta incidencia</label><small id="issue-cc-help">Hasta 20 correos. Recibirán por separado la respuesta y sus adjuntos públicos. Si activas seguimiento, también recibirán actualizaciones futuras y podrán responder por correo al mismo folio. No tendrán acceso a notas internas ni a otras incidencias.</small>
 </div>
 {% endif %}
 <div class="issue-compose-tools">{% if permissions.get("templates",true) %}<details class="issue-template-menu"><summary class="issue-quick-trigger"><svg class="issue-quick-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="3.5" width="15" height="17" rx="3"/><path d="M8.5 8.5h7m-7 3.5h7m-7 3.5h4"/></svg><span>Respuestas rápidas</span></summary><label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label><a href="/plantillas">Personalizar mis plantillas</a></details>{% endif %}
