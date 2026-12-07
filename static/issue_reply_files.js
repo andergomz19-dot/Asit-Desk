@@ -7,7 +7,7 @@
   if (!input || !list || !feedback) return;
   const imageTypes = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif']]);
   const saved = form.elements.namedItem('use_files');
-  let pending = [], previews = [], nextCapture = 0;
+  let pending = [], nextCapture = 0;
   try {
     input.files = new DataTransfer().files;
   } catch {
@@ -25,8 +25,6 @@
     return '';
   }
   function redraw() {
-    previews.forEach(url => URL.revokeObjectURL(url));
-    previews = [];
     list.replaceChildren();
     for (const [index, file] of pending.entries()) {
       const row = document.createElement('li');
@@ -34,9 +32,13 @@
       if (imageTypes.has(file.type)) {
         const thumbnail = document.createElement('img');
         thumbnail.alt = '';
-        const url = URL.createObjectURL(file);
-        previews.push(url);
-        thumbnail.src = url;
+        thumbnail.hidden = true;
+        const reader = new FileReader();
+        reader.addEventListener('load', () => {
+          thumbnail.src = reader.result;
+          thumbnail.hidden = false;
+        }, {once: true});
+        reader.readAsDataURL(file);
         row.append(thumbnail);
       }
       const label = document.createElement('span');

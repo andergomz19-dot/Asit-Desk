@@ -148,7 +148,7 @@ def serve(route):
         if urlsplit(route.request.url).query=="rol=sin-adjuntos":
             data.update(manage=False,cc_available=False,has_notification_email=False,permissions=dict(respond=True,attach=False))
         route.fulfill(body=templates.get_template("detalle.html").render(path=path,**data),content_type="text/html",
-            headers={"Content-Security-Policy":"default-src 'self'; img-src 'self' blob:"})
+            headers={"Content-Security-Policy":"default-src 'self'; img-src 'self' data:"})
     elif path=="/incidencias/9/cc-sugerencias":
         assert route.request.method == "GET"
         route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
@@ -225,7 +225,10 @@ with sync_playwright() as playwright:
         paste_capture = """({selector,size}) => {
           const target=document.querySelector(selector);
           const data=new DataTransfer();
-          const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),c=>c.charCodeAt(0));
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=2;
+          canvas.getContext('2d').fillRect(0,0,2,2);
+          const png=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
           data.items.add(new File([size ? new Uint8Array(size) : png], 'image.png', {type:'image/png'}));
           target.focus();
           target.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
@@ -233,7 +236,7 @@ with sync_playwright() as playwright:
         rich_selector="#rich-reply-editor"
         cc_page.evaluate(paste_capture, {"selector":rich_selector})
         expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
-        expect(cc_page.locator(".issue-pending-file img")).to_have_js_property("naturalWidth", 1)
+        expect(cc_page.locator(".issue-pending-file img")).to_have_js_property("naturalWidth", 2)
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
         expect(cc_page.locator("#rich-reply-editor table")).to_be_visible()
         cc_page.locator("input[name=files]").set_input_files({"name":"archivo.txt","mimeType":"text/plain","buffer":b"prueba"})

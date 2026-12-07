@@ -1970,7 +1970,7 @@ def application(env, start_response):
     form_targets = "'self' https://login.microsoftonline.com" if path == "/outlook" else "'self'"
     frame=bool(re.fullmatch(r"/manuales/[1-9][0-9]*/ver",path))
     ancestors="'self'" if frame else "'none'"
-    image_sources = "; img-src 'self' blob:" if re.fullmatch(r"/incidencias/[1-9][0-9]*",path) else ""
+    image_sources = "; img-src 'self' data:" if re.fullmatch(r"/incidencias/[1-9][0-9]*",path) else ""
     headers = [("X-Content-Type-Options","nosniff"),("X-Frame-Options","SAMEORIGIN" if frame else "DENY"),("Referrer-Policy","no-referrer"),
                ("Permissions-Policy","camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
                ("Cross-Origin-Resource-Policy","same-origin"),
