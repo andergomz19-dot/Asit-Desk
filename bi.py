@@ -10,6 +10,7 @@ from openpyxl.styles import Font,PatternFill
 from openpyxl.utils import get_column_letter
 from clients import CLIENTS,project_client
 import sla_catalog
+import bi_explorer as explorer
 
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
@@ -22,7 +23,7 @@ def day(ts):
 
 def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
-    keys=("date_from","date_to","cliente","area","responsable","prioridad","estado","sla","drill_date","drill_type")
+    keys=("date_from","date_to","cliente","area","responsable","prioridad","estado","sla","drill_date","drill_type",*explorer.DEFAULTS)
     result={k:(list(dict.fromkeys(v for v in query.get(k,[]) if v)) if k in MULTI else query.get(k,[""])[-1]) for k in keys}
     if any(len(v)>200 for values in result.values() for v in (values if isinstance(values,list) else [values])) or any(len(result[k])>100 for k in MULTI):
         raise notice("Filtro demasiado largo.")
@@ -37,6 +38,10 @@ def filters(env,now,notice):
     except ValueError:
         raise notice("Selecciona un periodo válido de hasta 367 días, sin fechas futuras.")
     result.update(date_from=start.isoformat(),date_to=end.isoformat())
+    for k,v in explorer.DEFAULTS.items():
+        if not result[k]:result[k]=v
+    if result["date_basis"] not in ("created","resolved","updated") or result["pivot_row"] not in explorer.DIMENSIONS or result["pivot_col"] not in explorer.DIMENSIONS or result["pivot_metric"] not in explorer.MEASURES or result["pivot_row"]==result["pivot_col"]:
+        raise notice("Selecciona dimensiones diferentes y un indicador válido.")
     if any(v not in STATES for v in result["estado"]) or any(v not in ("green","yellow","red","neutral") for v in result["sla"]) or any(v not in {"c:"+k for k in CLIENTS} for v in result["cliente"]) or result["drill_type"] not in ("","created","resolved"):
         raise notice("Filtro de exploración inválido.")
     return result,start,end
@@ -45,20 +50,26 @@ def records(db,uid,admin,now):
     import routing_policy
     predicate,args=routing_policy.issue_scope(db,uid,admin)
     scope=" WHERE "+predicate
-    rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,p.name AS project_name,
+    rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,i.updated,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
         u.name AS assigned,u.department AS assigned_area,r.uid AS resolver,v.name AS resolved_by,v.department AS resolver_area,
         s.area_assigned_at,s.sla_due_at,s.sla_completed_at,s.yellow_percent,s.resolved_at,s.kind,
-        e.created,cl.client AS close_client,cl.area_name AS close_area,cl.resolver AS close_resolver,cl.resolver_name AS close_resolver_name,cl.stamp AS close_stamp
+        e.created,cl.client AS close_client,cl.area_name AS close_area,cl.resolver AS close_resolver,cl.resolver_name AS close_resolver_name,cl.stamp AS close_stamp,
+        COALESCE(cc.name,c.kind,'') AS classification_name,cl.solution_name,cl.request_type,
+        CASE WHEN ot.issue IS NOT NULL THEN 'Correo Outlook' WHEN pr.issue IS NOT NULL THEN 'Portal público' ELSE 'Portal / otro origen' END AS channel
         FROM issues i JOIN projects p ON p.id=i.project
         LEFT JOIN issue_clients ic ON ic.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
         LEFT JOIN issue_folios f ON f.issue=i.id LEFT JOIN issue_class c ON c.issue=i.id
         LEFT JOIN users u ON u.id=i.assignee LEFT JOIN resolutions r ON r.issue=i.id LEFT JOIN users v ON v.id=r.uid
         LEFT JOIN issue_closure cl ON cl.issue=i.id
+        LEFT JOIN classification_catalog cc ON cc.code=c.kind
+        LEFT JOIN outlook_threads ot ON ot.issue=i.id
+        LEFT JOIN public_reports pr ON pr.issue=i.id
         LEFT JOIN issue_sla s ON s.issue=i.id
         LEFT JOIN (SELECT issue,MIN(stamp) AS created FROM events GROUP BY issue) e ON e.issue=i.id"""+scope+" ORDER BY i.id",*args)
     # Recuperar última transición registrada para cierres anteriores a la migración SLA.
     history={}
+    reopened=Counter()
     for e in db.rows("""SELECT e.issue,e.body,e.stamp FROM events e JOIN issues i ON i.id=e.issue"""+scope+
         (" AND " if scope else " WHERE ")+"e.body LIKE ? ORDER BY e.stamp,e.id",*args,"Estado:%"):
         m=re.fullmatch(r"Estado: (.+) → (.+)",e["body"].splitlines()[0])
@@ -66,6 +77,7 @@ def records(db,uid,admin,now):
             if m[2] in TERMINAL:
                 history.setdefault(e["issue"],e["stamp"])
             else:
+                if m[1] in TERMINAL:reopened[e["issue"]]+=1
                 history.pop(e["issue"],None)
     out=[]
     for r in rows:
@@ -74,6 +86,12 @@ def records(db,uid,admin,now):
         # Only terminal tickets with an official client recorded at closure count by client.
         t["client"]=CLIENTS.get(key,"Sin cliente de cierre")
         t["client_group"]="c:"+key if key in CLIENTS else ""
+        operational=key if key in CLIENTS else t["client_key"] or project_client(t["project_name"])
+        t["operational_client"]=CLIENTS.get(operational,"Sin cliente identificado")
+        t["classification"]=t["classification_name"] or "Sin clasificación"
+        t["solution"]=t["solution_name"] if terminal and t["solution_name"] else "Sin solución registrada"
+        t["request_type"]=t["request_type"] if terminal and t["request_type"] else "Sin tipo registrado"
+        t["reopened"]=reopened[t["id"]]
         if terminal and t["close_resolver"]:
             t["resolver"]=t["close_resolver"];t["resolved_by"]=t["close_resolver_name"];t["resolver_area"]=t["close_area"]
         t["area"]=(t["close_area"] if terminal else None) or t["area"] or "Sin área"
@@ -86,6 +104,14 @@ def records(db,uid,admin,now):
         t["tone"]=result["tone"];t["sla_label"]=result["label"]
         t["mttr"]=round((t["resolved"]-t["created"])/3600,2) if t["resolved"] is not None and t["created"] is not None and t["resolved"]>=t["created"] else None
         t["folio"]=t["folio"] or "INC-"+str(t["id"]).zfill(4)
+        t["resolved_by"]=t["resolved_by"] if terminal and t["resolved_by"] else "Sin resolución atribuida"
+        t["sla_group"]={"green":"Verde","yellow":"Amarillo","red":"Rojo","neutral":"Sin SLA evaluable"}[t["tone"]]
+        t["age_hours"]=round((now-t["created"])/3600,2) if not terminal and t["created"] is not None and now>=t["created"] else None
+        h=t["age_hours"]
+        t["age_group"]="No activa" if terminal else "Sin fecha" if h is None else "Menos de 24 h" if h<24 else "1–3 días" if h<72 else "3–7 días" if h<168 else "7 días o más"
+        a=t["area_assigned_at"]
+        t["assignment_hours"]=round((a-t["created"])/3600,2) if a is not None and t["created"] is not None and a>=t["created"] else None
+        t["month"]=day(t["created"]).strftime("%Y-%m") if t["created"] is not None else "Sin fecha"
         out.append(t)
     return out
 
@@ -97,8 +123,8 @@ def selected(rows,f):
         matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
         matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"])]
 
-def cohort(rows,start,end):
-    return [r for r in rows if r["created"] is not None and start<=day(r["created"])<=end]
+def cohort(rows,start,end,basis="created"):
+    return [r for r in rows if r[basis] is not None and start<=day(r[basis])<=end]
 
 def avg(values):
     return round(sum(values)/len(values),2) if values else None
@@ -143,9 +169,9 @@ def dataset(db,uid,admin,env,now,notice):
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
     f["responsable"]=[v for v in f["responsable"] if v in eligible_staff]
     scoped=selected(all_rows,f)
-    current=cohort(scoped,start,end)
+    current=cohort(scoped,start,end,f["date_basis"])
     span=(end-start).days+1
-    previous=cohort(scoped,start-timedelta(days=span),start-timedelta(days=1))
+    previous=cohort(scoped,start-timedelta(days=span),start-timedelta(days=1),f["date_basis"])
     if f["drill_date"]:
         d=date.fromisoformat(f["drill_date"])
         current=[r for r in scoped if start<=d<=end and day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==d]
@@ -173,13 +199,24 @@ def dataset(db,uid,admin,env,now,notice):
     options=dict(clientes=client_options,
         areas=sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=staff_options)
-    detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"]) for r in sorted(current,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
+    matrix=explorer.matrix(current,f)
+    detail_rows=explorer.drill(current,f)
+    detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"],operational_client=r["operational_client"],classification=r["classification"],
+        solution=r["solution"],request_type=r["request_type"],channel=r["channel"],resolved_by=r["resolved_by"],
+        age_hours=r["age_hours"],assignment_hours=r["assignment_hours"],reopened=r["reopened"],
+        updated=day(r["updated"]).isoformat(),sla_group=r["sla_group"],age_group=r["age_group"],month=r["month"])
+        for r in sorted(detail_rows,key=lambda x:(x["created"] or 0,x["id"]),reverse=True)]
     return dict(filters=f,today=day(now).isoformat(),kpis=kpis,options=options,unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in current),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current))
+        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
+            quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
+                without_classification=sum(r["classification"]=="Sin clasificación" for r in current),
+                without_sla=sum(r["tone"]=="neutral" for r in current),
+                without_resolution_date=sum(r["state"] in TERMINAL and r["resolved"] is None for r in current))))
 
 def workbook(data):
     wb=Workbook();ws=wb.active;ws.title="Resumen_Ejecutivo_BI"
@@ -199,6 +236,21 @@ def workbook(data):
         ws.append([k,", ".join(v) if isinstance(v,list) else v]);ws.cell(ws.max_row,2).data_type="s"
     ws.append(["Tickets con SLA evaluable",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
     fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
-    keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr")
-    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","MTTR (h)"),[tuple(r[k] for k in keys) for r in data["tickets"]])
+    keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr",
+        "operational_client","classification","solution","request_type","channel","resolved_by","updated","age_hours","assignment_hours","reopened")
+    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente al cierre","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","MTTR (h)",
+        "Cliente operativo","Clasificación","Tipo de solución","Tipo de solicitud","Canal","Resolutor","Última actualización","Antigüedad activa (h)","Asignación de área (h)","Reaperturas registradas"),[tuple(r[k] for k in keys) for r in data["tickets"]])
+    exp=data["explorer"];matrix=exp["matrix"]
+    pivot=wb.create_sheet("Cruce_BI")
+    if matrix["limited"]:
+        fill(pivot,("Aviso",),[("Demasiados grupos. Reduce los filtros o cambia dimensiones.",)])
+    else:
+        fill(pivot,(matrix["row_label"]+" / "+matrix["col_label"],*matrix["columns"],"Total "+matrix["metric_label"]),
+            [(r["label"],*(cell["value"] for cell in r["cells"]),r["total"]) for r in matrix["rows"]]+
+            [("TOTAL",*(x["value"] for x in matrix["column_totals"]),matrix["total"])])
+    fill(wb.create_sheet("Indicadores_Operativos"),("Indicador","Valor"),[(x["label"],x["value"]) for x in exp["summary"]])
+    trend=data["charts"]["trend"]
+    fill(wb.create_sheet("Tendencia_Diaria"),("Fecha","Creadas","Resueltas"),list(zip(trend["labels"],trend["created"],trend["resolved"])))
+    fill(wb.create_sheet("Calidad_Datos"),("Control","Cantidad"),list(exp["quality"].items())+
+        [("Sin creación registrada (alcance filtrado)",data["unknown_creation"]),("Sin MTTR",data["unknown_mttr"])])
     out=io.BytesIO();wb.save(out);return out.getvalue()

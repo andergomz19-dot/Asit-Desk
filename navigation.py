@@ -5,7 +5,7 @@ CATALOG = (
     ("inicio","Inicio","/","inicio","dashboard"),
     ("solicitudes","Mis solicitudes","/incidencias","incidencias","tickets"),
     ("programador","Programador","/?tab=programador","calendar-days","scheduler"),
-    ("reportes","Reportes","/reportes","bi","reports"),
+    ("reportes","Reportes BI","/reportes","bi","reports"),
     ("soluciones","Soluciones","/manuales","academy","academy"),
     ("disponibilidad","Disponibilidad de usuarios","/?tab=disponibilidad","users","availability"),
     ("tareas","Tareas","/?tab=tareas","tareas","tasks"),
