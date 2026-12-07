@@ -111,6 +111,30 @@ def main():
         assert book["Detalle_Tickets"]["B2"].data_type=="s"
         assert book["Detalle_Tickets"]["B2"].value=="=NO_EJECUTAR"
         assert b"Reportes BI" in call("/reportes?"+params)[0]
+        report_path="/reportes/exportar-excel-bi?"+params
+        executive=load_workbook(io.BytesIO(call(report_path+"&entrega=ejecutivo")[0]))
+        assert executive.sheetnames[0]=="Informe_Ejecutivo"
+        assert {"Plan_de_Accion","Alertas_Prioritarias","Distribuciones","Metodologia"}.issubset(executive.sheetnames)
+        assert executive["Detalle_Tickets"].max_row==3
+        assert executive["Informe_Ejecutivo"]["A7"].value==2
+        assert len(executive["Informe_Ejecutivo"]._charts)==2
+        assert executive["Detalle_Tickets"]["B3"].data_type=="s"
+        pdf,headers=call(report_path+"&entrega=pdf")
+        assert pdf.startswith(b"%PDF-") and headers["Content-Type"]=="application/pdf"
+        assert pdf.endswith(b"%%EOF\n")
+        import zipfile
+        archive,_=call(report_path+"&entrega=areas")
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            assert z.testzip() is None
+            assert len(z.namelist())==2
+            for name in z.namelist():
+                if name.endswith(".xlsx"):
+                    area_book=load_workbook(io.BytesIO(z.read(name)))
+                    assert area_book["Detalle_Tickets"].max_row==3
+                    assert all(r[4].value==admin["department"] for r in area_book["Detalle_Tickets"].iter_rows(min_row=2))
+                else:assert z.read(name).startswith(b"%PDF-")
+        call(report_path+"&entrega=areas",cookie="denied",expected=400)
+        call(report_path+"&entrega=invalida",expected=400)
         cross=api(data_path+"?"+params+"&pivot_row=area&pivot_col=state&pivot_metric=count")
         assert cross["explorer"]["matrix"]["total"]==2
         assert sum(sum(c["count"] for c in r["cells"]) for r in cross["explorer"]["matrix"]["rows"])==2
@@ -291,6 +315,8 @@ def main():
         db.conn.commit()
         api(data_path+"?"+params,expected=403)
         call("/reportes/exportar-excel-bi?"+params,expected=403)
+        for fmt in ("ejecutivo","pdf","areas"):
+            call("/reportes/exportar-excel-bi?"+params+"&entrega="+fmt,expected=403)
         db.conn.close()
         desk.initialize()
         print("Academy/BI: ACL, CSRF, migración, progreso, alcance, SLA, filtros y Excel aprobados.")

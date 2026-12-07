@@ -165,6 +165,7 @@ if(bi){
   $('#bi-period-label').textContent=({created:'Creación',resolved:'Resolución',updated:'Actualización'}[filters.date_basis]||'Creación')+' · '+filters.date_from+' — '+filters.date_to;
   const q=queryParams();
   if($('#bi-export'))$('#bi-export').href=exportPath+'?'+q.toString();
+  for(const link of all('[data-bi-delivery]')){const params=new URLSearchParams(q);params.set('entrega',link.dataset.biDelivery);link.href=exportPath+'?'+params.toString();link.removeAttribute('aria-disabled');}
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of [...multi,'drill_date'])for(const v of values(filters[k])){
@@ -281,7 +282,7 @@ if(bi){
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
-  $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export')?.setAttribute('aria-disabled','true');$('#bi-export')?.removeAttribute('href');
+  $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export')?.setAttribute('aria-disabled','true');$('#bi-export')?.removeAttribute('href');for(const link of all('[data-bi-delivery]')){link.removeAttribute('href');link.setAttribute('aria-disabled','true');}
   try{
    const r=await fetch(base+'?'+q,{signal:controller.signal,credentials:'same-origin',cache:'no-store'});
    const result=await r.json().catch(()=>({error:'Sesión vencida o respuesta inválida.'}));

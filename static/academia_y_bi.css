@@ -35,3 +35,5 @@
 @media(max-width:800px){.bi-cross-controls{grid-template-columns:1fr 1fr}.bi-cross-controls button{width:100%}}
 @media(max-width:480px){.bi-cross-controls{grid-template-columns:1fr}}
 @media print{.bi-cross-controls,.bi-presets,#bi-pivot-clear,#bi-ticket-search{display:none!important}}
+
+.bi-delivery{margin:0 0 1rem;background:var(--ab-bg-card)}.bi-delivery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:.7rem;margin:.8rem 0}.bi-delivery-grid article{border:1px solid var(--ab-border);border-radius:.65rem;padding:.85rem;display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;background:var(--ab-bg-elevated)}.bi-delivery-grid article p{flex:1;margin:.3rem 0}.bi-delivery [aria-disabled=true]{opacity:.55;pointer-events:none}@media print{.bi-delivery{display:none!important}}

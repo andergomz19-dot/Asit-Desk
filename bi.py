@@ -155,9 +155,9 @@ def ranking(rows):
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
     return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
-def dataset(db,uid,admin,env,now,notice):
+def dataset(db,uid,admin,env,now,notice,record_cache=None):
     f,start,end=filters(env,now,notice)
-    all_rows=records(db,uid,admin,now)
+    all_rows=records(db,uid,admin,now) if record_cache is None else record_cache
     # Report filter choices are active configured staff, never administrators.
     # Preserve historic attribution in unfiltered data; do not rewrite old closures.
     import routing_policy
@@ -221,7 +221,7 @@ def dataset(db,uid,admin,env,now,notice):
                 without_sla=sum(r["tone"]=="neutral" for r in current),
                 without_resolution_date=sum(r["state"] in TERMINAL and r["resolved"] is None for r in current))))
 
-def workbook(data):
+def workbook(data,as_object=False):
     wb=Workbook();ws=wb.active;ws.title="Resumen_Ejecutivo_BI"
     def fill(sheet,headers,rows):
         sheet.append(headers)
@@ -260,4 +260,5 @@ def workbook(data):
     fill(wb.create_sheet("Tendencia_Diaria"),("Fecha","Creadas","Resueltas"),list(zip(trend["labels"],trend["created"],trend["resolved"])))
     fill(wb.create_sheet("Calidad_Datos"),("Control","Cantidad"),list(exp["quality"].items())+
         [("Sin creación registrada (alcance filtrado)",data["unknown_creation"]),("Sin MTTR",data["unknown_mttr"])])
+    if as_object:return wb
     out=io.BytesIO();wb.save(out);return out.getvalue()
