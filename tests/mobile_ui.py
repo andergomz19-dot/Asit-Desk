@@ -233,7 +233,7 @@ with sync_playwright() as playwright:
         rich_selector="#rich-reply-editor"
         cc_page.evaluate(paste_capture, {"selector":rich_selector})
         expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
-        cc_page.wait_for_function("document.querySelector('.issue-pending-file img').naturalWidth===1")
+        expect(cc_page.locator(".issue-pending-file img")).to_have_js_property("naturalWidth", 1)
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
         expect(cc_page.locator("#rich-reply-editor table")).to_be_visible()
         cc_page.locator("input[name=files]").set_input_files({"name":"archivo.txt","mimeType":"text/plain","buffer":b"prueba"})
