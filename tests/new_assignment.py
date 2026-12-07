@@ -485,6 +485,9 @@ def main():
         f=follow[0]
         before=db.one("SELECT COUNT(*) AS n FROM issues")["n"]
         message=dict(id="cc-follow-reply",conversationId="other-thread",subject="RE: Copia [ASITCC:"+f["tag"]+"]",body={"content":"Comentario seguidor"},**{"from":{"emailAddress":{"address":f["address"]}}})
+        spoof=dict(message,id="cc-spoofed",**{"from":{"emailAddress":{"address":"ajeno@example.test"}}})
+        desk.maildesk.receive(db,spoof)
+        assert not db.one("SELECT id FROM issue_chat WHERE issue=? AND message=?",rid,"Comentario seguidor")
         desk.maildesk.receive(db,message)
         assert db.one("SELECT COUNT(*) AS n FROM issues")["n"]==before
         assert db.one("SELECT id FROM issue_chat WHERE issue=? AND message=?",rid,"Comentario seguidor")

@@ -180,7 +180,7 @@ def directory_suggestions(db,project,area,query,recipient,actor):
         for row in local:
             if row["email"].casefold() not in seen:found.append(row)
         return found[:20],True
-    except (OSError,ValueError,KeyError,TypeError):
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
         return local,False
 
 def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email=""):

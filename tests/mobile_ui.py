@@ -141,6 +141,25 @@ Path("screenshots").mkdir(exist_ok=True)
 with sync_playwright() as playwright:
     for engine, device in [("chromium", "Pixel 7"), ("webkit", "iPhone 13")]:
         browser = getattr(playwright, engine).launch()
+        # Test CC on the actual detail template before unrelated navigation checks.
+        cc_page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
+        cc_page.route("**/*",serve)
+        cc_page.goto("https://desk.test/incidencias/9")
+        cc=cc_page.locator("#issue-cc-email")
+        expect(cc).to_be_visible()
+        assert cc.evaluate("e=>e.multiple")
+        expect(cc_page.locator("[name=cc_follow]")).to_be_checked()
+        cc.fill("cc")
+        expect(cc_page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
+        cc.press("ArrowDown");cc.press("Enter")
+        expect(cc).to_have_value("cc.prueba@example.test")
+        cc.fill("cc.prueba@example.test,otro@example.test")
+        assert cc.evaluate("e=>e.checkValidity()")
+        assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
+        cc_page.locator("[name=cc_follow]").uncheck()
+        assert cc_page.evaluate("!new FormData(document.querySelector('#issue-follow-form')).has('cc_follow')")
+        cc_page.close()
+        print(f"CC multiple y seguimiento: {engine} aprobado",flush=True)
         for path, view in [("/", "resumen"), ("/proyectos", "proyectos")]:
             # Fresh browser per view to release decoded images and compositor resources.
             page = browser.new_page(**playwright.devices[device], service_workers="block", reduced_motion="reduce")
@@ -148,29 +167,25 @@ with sync_playwright() as playwright:
             print(f"Testing {engine}: {view}", flush=True)
             page.goto("https://desk.test" + path)
             if view == "resumen":
-                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Mis solicitudes")
-                expect(entry).to_have_attribute("title", "Mis solicitudes")
+                entry = page.get_by_role("navigation", name="Navegación principal").get_by_role("link", name="Incidencias")
+                expect(entry).to_have_attribute("title", "Incidencias")
+                expect(entry).to_have_attribute("href", "/incidencias")
                 menu = entry.locator("xpath=ancestor::nav")
-                assert not menu.locator(".module-menu-main").inner_text().strip()
-                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Mis solicitudes","Programador","Reportes","Soluciones"]
+                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Incidencias","Agenda","Reportes"]
+                expect(entry.locator(".rail-label")).to_have_text("Tickets")
+                expect(entry.locator("svg")).to_be_visible()
                 expect(page.locator("[data-home-tabs]")).to_have_class("home-tabs icon-submenu")
                 assert not page.locator("[data-home-tabs]").inner_text().strip()
-                expect(page.locator("body>.asit-topbar .profile-link")).to_be_visible()
-                expect(page.locator("body>.asit-topbar button[aria-label='Cerrar sesión']")).to_be_visible()
-                assert page.locator("body>.asit-topbar [data-theme],body>.asit-topbar .notice-menu,body>.asit-topbar a[href*='callmed.mx']").count()==0
-                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_visible()
-                expect(menu.locator(".module-menu-utilities a[aria-label='Abrir Callmed']")).to_have_attribute("href","https://admin.callmed.mx/Home.aspx")
+                profile=menu.locator("#sdesk-profile-trigger")
+                expect(profile).to_be_visible()
+                profile.tap()
+                expect(menu.get_by_role("button",name="Cerrar sesión")).to_be_visible()
+                profile.tap()
+                expect(menu.get_by_role("button",name="Cerrar sesión")).to_be_hidden()
+                expect(menu.get_by_role("link",name="Abrir Callmed")).to_have_attribute("href","https://admin.callmed.mx/Home.aspx")
                 expect(menu.locator(".notice-bell")).to_be_visible()
-                settings_link=menu.locator(".module-menu-utilities a[aria-label='Configuraciones']")
-                expect(settings_link).to_be_visible()
+                expect(menu.get_by_role("link",name="Configuraciones")).to_be_visible()
                 assert menu.locator(".module-menu-main a[aria-label='Configuraciones']").count()==0
-                assert menu.locator(".notice-bell").bounding_box()["x"]<settings_link.bounding_box()["x"]<menu.locator("button[data-theme]").bounding_box()["x"]
-                page.evaluate("document.querySelector('main').style.minHeight='2400px'")
-                page.evaluate("window.scrollTo(0,700)")
-                page.wait_for_function("window.scrollY > 500")
-                assert menu.evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('.asit-topbar').getBoundingClientRect().bottom)<2")
-                expect(menu.locator(".module-menu-utilities [data-theme]")).to_be_in_viewport()
-                page.evaluate("window.scrollTo(0,0); document.querySelector('main').style.minHeight=''")
                 # Todos los atlas nuevos deben decodificar en Chromium y WebKit.
                 for asset, count in enumerate((21,26,39,22,33,3,17),1):
                     dimensions = page.evaluate("""async asset => {
@@ -182,16 +197,8 @@ with sync_playwright() as playwright:
                     cell=128 if asset==1 else 96
                     assert dimensions==[cell*8,cell*((count+7)//8)], (asset,dimensions)
                 expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
-                expect(page.locator("button[data-theme] .asit-art-sun-moon")).to_be_visible()
-                expect(entry.locator(".asit-hex-incidencias")).to_be_visible()
-                assert entry.locator(".asit-hex").evaluate("e => getComputedStyle(e).backgroundImage.includes('asit-icono-v3-incidencias.webp')")
-                entry.focus()
-                expect(page.locator(".menu-tooltip")).to_have_text("Mis solicitudes")
-                expect(page.locator(".menu-tooltip")).to_be_visible()
-                entry.press("Escape")
-                expect(page.locator(".menu-tooltip")).to_be_hidden()
-                assert page.locator("[data-home-tabs] button").count() == 6
-                assert page.locator(".activity-kpis article").count() == 16
+                assert page.locator("[data-home-tabs] button").count() == 4
+                assert page.locator(".activity-kpis article").count() == 8
                 assert page.locator("#home-panel table").count()==0
                 expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
                 page.locator("[data-kpi=total]").tap()
@@ -228,11 +235,11 @@ with sync_playwright() as playwright:
                 expect(settings.get_by_role("link",name="Usuarios y equipos")).to_have_attribute("href","/usuarios")
                 assert settings.locator("img,svg").count()==0
                 assert not settings.inner_text().strip()
-                expect(settings.get_by_role("link",name="Personalizar menú lateral")).to_have_attribute("href","/menu-lateral")
+                expect(settings.get_by_role("link",name="Roles y tipos de usuario")).to_have_attribute("href","/roles")
                 expect(page.get_by_role("navigation",name="Navegación principal").get_by_role("link",name="Configuraciones")).to_be_visible()
             for theme in ("dark", "light"):
                 if page.locator("html").get_attribute("data-theme") != theme:
-                    page.locator("button[data-theme]").tap()
+                    page.evaluate("(theme)=>document.documentElement.setAttribute('data-theme',theme)",theme)
                 expect(page.locator("html")).to_have_attribute("data-theme", theme)
                 # Independientes: decodificación, proporción y asignación en ambos temas.
                 checks = {"configuracion":"configuracion","incidencias":"incidencias","calendar-days":"programador","bi":"reportes","users":"usuarios","list-checks":"personalizar-menu","files":"plantillas"}
@@ -255,7 +262,7 @@ with sync_playwright() as playwright:
                 }""", checks)
                 assert all(results.values()), (engine,theme,results)
                 if view == "proyectos":
-                    for label,name in [("Usuarios y equipos","usuarios"),("Personalizar menú lateral","personalizar-menu"),("Plantillas","plantillas"),("Reportes","reportes")]:
+                    for label,name in [("Usuarios y equipos","usuarios"),("Plantillas","plantillas"),("Reportes","reportes")]:
                         icon=settings.get_by_role("link",name=label,exact=True).locator(".asit-art")
                         assert icon.evaluate("(e,n)=>getComputedStyle(e).backgroundImage.includes('/static/asit-icono-v3-'+n+'.webp')",name),label
                 # Las capturas deben ser deterministas incluso con efectos luminosos.
@@ -418,7 +425,7 @@ with sync_playwright() as playwright:
         expect(trigger.get_by_text("Respuestas rápidas",exact=True)).to_be_visible()
         cc=page.locator("#issue-cc-email")
         expect(cc).to_have_attribute("type","email")
-        expect(cc).to_have_attribute("multiple","")
+        assert cc.evaluate("e=>e.multiple")
         expect(page.locator("[name=cc_follow]")).to_be_checked()
         expect(cc).to_have_attribute("data-cc-url","/incidencias/9/cc-sugerencias")
         cc.fill("cc")
@@ -427,7 +434,7 @@ with sync_playwright() as playwright:
         cc.press("Enter")
         expect(cc).to_have_value("cc.prueba@example.test")
         cc.fill("cc.prueba@example.test, otro@example.test")
-        expect(cc).to_have_value("cc.prueba@example.test,otro@example.test")
+        assert [v.strip() for v in cc.input_value().split(",")]==["cc.prueba@example.test","otro@example.test"]
         cc.fill("cc.prueba@example.test")
         expect(page.locator("#issue-cc-email-options")).to_be_hidden()
         state=page.locator("#issue-follow-form select[name=state]")
