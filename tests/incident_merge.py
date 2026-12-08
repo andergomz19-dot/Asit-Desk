@@ -7,6 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlencode
+from cryptography.fernet import Fernet
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 def main():
@@ -16,6 +17,7 @@ def main():
         os.environ.update(SQLITE_PATH=tmp+"/merge.sqlite",ADMIN_RFC="DEMO000101AAA",
                           ASIT_SUPERUSER_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345")
         if os.getenv("ASIT_AUDIT_POSTGRES")=="1":
+            os.environ["ASIT_SECURITY_KEY"]=Fernet.generate_key().decode()
             import psycopg2
             dsn="postgresql://asit_test:asit_test@127.0.0.1:5432/asit_test"
             with psycopg2.connect(dsn) as conn:
