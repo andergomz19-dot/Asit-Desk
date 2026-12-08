@@ -12,7 +12,7 @@ templates = Environment(loader=FileSystemLoader("templates"), autoescape=select_
 templates.filters["fecha"] = str
 context = dict(
     user=dict(name="Ana Prueba", role="Técnico", id=1),
-    permissions=dict(reports=True, slack=True, manage=True,state=True,admin_global=True,admin_catalogs=True,admin_mail=True,admin_projects=True,admin_academy=True,admin_security=True,admin_bulk=True,admin_delete=True,admin_status=True,admin_bulk_status=True,admin_bulk_classify=True,admin_import=True), portal_widgets=True, admin=True,
+    permissions=dict(tasks=True,reports=True, slack=True, manage=True,state=True,admin_global=True,admin_catalogs=True,admin_mail=True,admin_projects=True,admin_academy=True,admin_security=True,admin_bulk=True,admin_delete=True,admin_status=True,admin_bulk_status=True,admin_bulk_classify=True,admin_import=True), portal_widgets=True, admin=True,
     all_issues=[dict(id=9, project=7, title="Prueba de calendario", folio="#PEXINS-00009",
                      state="Nueva", priority="Alta", assignee=1, assigned="Ana Prueba", impact="Descripción de prueba\n<etiqueta> Texto literal.",
                      updated=1795450000, kind="Reportes", area="SISTEMAS",
@@ -43,7 +43,7 @@ def serve(route):
     elif path == "/proyectos/7":
         route.fulfill(body=templates.get_template("proyecto.html").render(path=path,project=context["projects"][0],csrf="test",**context),content_type="text/html")
     elif path == "/menu-lateral":
-        options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("programador","Programador","calendar-days"),("reportes","Reportes BI","bi"),("soluciones","Soluciones","academy")]]
+        options=[dict(key=k,label=l,icon=i,url="/") for k,l,i in [("inicio","Inicio","inicio"),("solicitudes","Mis solicitudes","incidencias"),("tareas","Tareas","tareas"),("reportes","Reportes BI","bi"),("soluciones","Soluciones","academy")]]
         route.fulfill(body=templates.get_template("menu_lateral.html").render(path=path,menu_options=options,selected_menu=[o["key"] for o in options],csrf="test",**context),content_type="text/html")
     elif path == "/incidencias/nueva":
         directory=dict(areas=["Sistemas","Redes Farmacia"],users={"Sistemas":[dict(id="1",name="Ana Prueba",project="7",presence="offline"),dict(id="2",name="Otro proyecto",project="8",presence="online")]},labels=dict(offline="Desconectado",online="En línea"))
@@ -288,7 +288,8 @@ with sync_playwright() as playwright:
                 expect(entry).to_have_attribute("title", "Incidencias")
                 expect(entry).to_have_attribute("href", "/incidencias")
                 menu = entry.locator("xpath=ancestor::nav")
-                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Incidencias","Agenda","Reportes BI"]
+                assert menu.locator(".module-menu-main a").evaluate_all("els=>els.map(e=>e.getAttribute('aria-label'))")==["Inicio","Incidencias","Tareas","Reportes BI"]
+                expect(menu.get_by_role("link",name="Tareas",exact=True)).to_have_attribute("href","/?tab=tareas")
                 expect(entry.locator(".rail-label")).to_have_text("Tickets")
                 expect(entry.locator("svg")).to_be_visible()
                 expect(page.locator("[data-home-tabs]")).to_have_class("home-tabs icon-submenu")
@@ -425,7 +426,7 @@ with sync_playwright() as playwright:
         page.locator("[data-menu-option='solicitudes'] [data-menu-up]").tap()
         page.locator("[data-menu-option='reportes'] input").uncheck()
         import json
-        assert json.loads(page.locator("[name=menu_order]").input_value())==["solicitudes","inicio","programador","soluciones"]
+        assert json.loads(page.locator("[name=menu_order]").input_value())==["solicitudes","inicio","tareas","soluciones"]
         page.goto("https://desk.test/incidencias")
         expect(page.locator("#open-filters svg")).to_be_visible()
         row=page.locator("tr[data-id]")

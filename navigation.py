@@ -4,11 +4,10 @@ import json
 CATALOG = (
     ("inicio","Inicio","/","inicio","dashboard"),
     ("solicitudes","Mis solicitudes","/incidencias","incidencias","tickets"),
-    ("programador","Programador","/?tab=programador","calendar-days","scheduler"),
+    ("tareas","Tareas","/?tab=tareas","tareas","tasks"),
     ("reportes","Reportes BI","/reportes","bi","reports"),
     ("soluciones","Soluciones","/manuales","academy","academy"),
     ("disponibilidad","Disponibilidad de usuarios","/?tab=disponibilidad","users","availability"),
-    ("tareas","Tareas","/?tab=tareas","tareas","tasks"),
     ("recordatorios","Recordatorios","/?tab=recordatorios","alarm-clock","reminders"),
     ("anuncios","Anuncios","/?tab=anuncios","megaphone","announcements"),
     ("proyectos","Clientes","/proyectos","folder-kanban","projects"),
@@ -31,6 +30,8 @@ def choices(db,uid,permissions):
     by_key={o["key"]:o for o in options}
     row=db.one("SELECT menu_order FROM navigation_preferences WHERE uid=?",uid)
     order=json.loads(row["menu_order"]) if row else DEFAULT
+    # Replace old sidebar entries in place without changing other preferences.
+    order=list(dict.fromkeys("tareas" if k=="programador" else k for k in order))
     return [by_key[k] for k in order if k in by_key],options
 
 def save(db,uid,permissions,raw,reset,notice):
