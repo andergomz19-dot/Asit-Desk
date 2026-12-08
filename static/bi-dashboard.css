@@ -151,3 +151,11 @@
 #bi .bi-agent-column:hover,#bi .bi-agent-column:focus-visible,#bi .bi-logo-tile:focus-visible{outline:1px solid #7dd3fc;background:#1a3955!important}
 @media(max-width:900px){#bi .bi-filter-rail{flex-wrap:wrap}#bi .bi-inline-filters{flex-basis:100%;flex-wrap:wrap}#bi .bi-icon-filter{min-width:120px!important}}
 @media(max-width:550px){#bi .bi-logo-grid,#bi .bi-agent-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Floating transparent client marks */
+#bi .bi-logo-float{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;height:62px;transition:transform .22s ease,filter .22s ease}
+#bi .bi-logo-float img{background:transparent!important;padding:2px;filter:drop-shadow(0 0 7px color-mix(in srgb,var(--logo-color) 38%,transparent)) drop-shadow(0 2px 3px #0005)}
+#bi .bi-logo-tile:hover .bi-logo-float,#bi .bi-logo-tile:focus-visible .bi-logo-float{transform:translateY(-5px) scale(1.03)}
+#bi .bi-logo-tile:hover,#bi .bi-logo-tile:focus-visible{background:transparent!important}
+#bi .bi-logo-float span{color:#e9f4ff}
+@media(prefers-reduced-motion:reduce){#bi .bi-logo-tile:hover .bi-logo-float,#bi .bi-logo-tile:focus-visible .bi-logo-float{transform:none}}
