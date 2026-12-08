@@ -20,28 +20,21 @@
 {% if permissions.get("notifications",true) %}<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{svg('notificaciones', 18)}}<b data-notice-count="{{user.id}}" hidden></b></summary>
 <div class="card notice-dropdown"><div data-notice-body aria-live="polite"><p>Cargando avisos…</p></div><button type="button" data-enable-notices hidden>Activar avisos del navegador</button>{% if permissions.get("manage",false) %}<button type="button" data-issue-sound aria-pressed="false">Activar sonido de incidencias</button>{% endif %}<p><a href="/notificaciones">Ver todas</a></p></div></details>{% endif %}
 {% endif %}
-<a class="toolbar-action" href="{{'/clave' if user.first_login else ('/proyectos' if permissions.get('projects',true) else '/clave')}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','seguridad','roles'] %}aria-current="page"{% endif %}>{{svg('configuracion', 18)}}<span class="rail-label">Config.</span></a>
+<a class="toolbar-action" href="{{'/clave' if user.first_login else '/configuracion-general'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['configuracion-general','funciones','control-de-acceso','clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','seguridad','roles'] %}aria-current="page"{% endif %}>{{svg('configuracion', 18)}}<span class="rail-label">Config.</span></a>
 {% if permissions.get("callmed",true) %}<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{svg('heart-pulse', 18)}}<span class="rail-label">Callmed</span></a>{% endif %}
-<button type="button" id="sdesk-profile-trigger" class="sdesk-profile-trigger" popovertarget="sdesk-profile-menu" title="{{user.name}}" aria-label="Cuenta de {{user.name}}">
+{% if tour is defined and not user.first_login %}<button type="button" class="toolbar-action" id="tour-launch" title="Inicio guiado" aria-label="Inicio guiado"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></button>{% endif %}<button type="button" id="sdesk-profile-trigger" class="sdesk-profile-trigger" popovertarget="sdesk-profile-menu" title="{{user.name}}" aria-label="Cuenta de {{user.name}}">
   <span class="sdesk-rail-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
 </button>
 <div id="sdesk-profile-menu" popover="auto" class="sdesk-profile-popover" aria-label="Menú de cuenta">
-  <div class="sdesk-profile-head">
-    <span class="sdesk-profile-head-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
-    <div class="sdesk-profile-meta">
-      <strong>{{user.name}}</strong>
-      <span>{% if admin %}Administrador · Vista global{% else %}{{user.role|default('Usuario')}}{% endif %}</span>
-    </div>
-  </div>
-  <hr class="sdesk-profile-sep">
-  <div class="sdesk-profile-actions">
-    {% if portal_widgets and permissions.get("help",true) and not user.first_login %}
-    <a class="sdesk-profile-item" href="/ayuda">{{svg('bot', 15)}}<span>Centro de ayuda IA</span></a>
+  <div class="sdesk-profile-icon-row">
+    {% if not user.first_login %}
+    {% set account_admin=permissions.get('admin_users',false) %}
+    {% set account_label='Administración · ' ~ user.name if account_admin else 'Mi cuenta · ' ~ user.name %}
+    <a class="sdesk-profile-item account-admin" href="{{'/control-de-acceso' if account_admin else ('/perfil' if permissions.get('profile',false) else '/configuracion-general')}}" title="{{account_label}}" aria-label="{{account_label}}">{{svg('user-check', 21)}}</a>
     {% endif %}
-    <a class="sdesk-profile-item" href="/clave">{{svg('key', 15)}}<span>Cambiar contraseña</span></a>
+    <a class="sdesk-profile-item account-key" href="{{'/clave' if user.first_login else '/control-de-acceso/clave'}}" title="Cambiar contraseña" aria-label="Cambiar contraseña">{{svg('key-round', 21)}}</a>
+    <form method="post" action="/salir" class="sdesk-profile-form">{{token()}}<button type="submit" class="sdesk-profile-item sdesk-profile-logout" title="Cerrar sesión" aria-label="Cerrar sesión">{{svg('log-out', 21)}}</button></form>
   </div>
-  <hr class="sdesk-profile-sep">
-  <form method="post" action="/salir" class="sdesk-profile-form">{{token()}}<button type="submit" class="sdesk-profile-item sdesk-profile-logout">{{svg('log-out', 15)}}<span>Cerrar sesión</span></button></form>
 </div>
 </div>
 </nav>

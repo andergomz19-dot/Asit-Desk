@@ -271,9 +271,9 @@ def main():
         assert not iam_catalogs.effective(db,agent,"Agente")["help_ai"]
         call("/ayuda",status=403)
         call("/api/ayuda",data=query,api=True,status=403)
-        assert b'href="/ayuda"' not in call("/")
+        assert b'href="/ayuda"' not in call("/configuracion-general")
         call("/roles",cookie="admin",data=matrix("user",agent,{"help":"inherit","help_ai":"inherit"}),status=303)
-        assert b'href="/ayuda"' in call("/")
+        assert b'href="/ayuda"' in call("/configuracion-general")
         with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
             for _ in range(6):call("/api/ayuda",cookie="second",data=query,api=True)
             call("/api/ayuda",cookie="second",data=query,api=True,status=429)
@@ -408,7 +408,14 @@ def main():
         assert db.one("SELECT role FROM users WHERE id=1")["role"]=="Administrador"
         assert not superuser.is_root(db,1)
         assert all(iam_catalogs.effective(db,role_test,"Superusuario").values())
-        assert all(iam_catalogs.effective(db,1,"Administrador").values())
+        # Preserve the former administrator's legacy privileges, without
+        # silently granting new global/team task permissions after promotion.
+        admin_flags=iam_catalogs.effective(db,1,"Administrador")
+        legacy=(access_policy.LEGACY_DEFAULT_KEYS | access_policy.ADMIN_OPERATIONS.keys()) & access_policy.PERMISSIONS.keys()
+        assert all(admin_flags[k] for k in legacy), [k for k in legacy if not admin_flags[k]]
+        assert not admin_flags["tasks_global"]
+        assert not admin_flags["tasks_team"]
+        assert admin_flags["tasks_create"] and admin_flags["tasks_edit"] and admin_flags["tasks_delete"]
         assert not db.one("SELECT token FROM sessions WHERE uid=1")
         session("root",role_test);session("admin",1);db.conn.commit()
         call("/roles",cookie="admin",status=403)

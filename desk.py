@@ -9,7 +9,10 @@ import routing_policy
 import access_policy
 import help_center
 import permission_editor
+import functions_workspace
+import guided_tour
 import classification_catalog
+import classification_workspace
 import closure_catalog
 import iam
 import navigation
@@ -20,6 +23,7 @@ import manual_catalog
 import academy
 import bi
 import bi_dashboard
+import personal_tasks
 import manuals
 import operations
 import notifications
@@ -406,7 +410,9 @@ def initialize():
         security.install(db,PG,ident)
         superuser.install(db,PG)
         navigation.install(db)
+        guided_tour.install(db)
         bi_dashboard.install(db)
+        personal_tasks.install(db,ident)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
         import catalog_reset
@@ -552,7 +558,7 @@ def portal(db, env, append_header):
     iam_api=path.startswith("/api/admin/")
     if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path=="/api/tareas" or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
             if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
@@ -575,7 +581,7 @@ def portal(db, env, append_header):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
-            if length <= 0 or length > 32000:
+            if length <= 0 or length > (900000 if path=="/clasificaciones" else 32000):
                 raise Notice("Formulario no válido.", 400)
             form = {k:v[-1] for k,v in parse_qs(env["wsgi.input"].read(length).decode()).items()}
         if not session or not hmac.compare_digest(session["csrf"].encode(), form.get("csrf","").encode()):
@@ -585,7 +591,7 @@ def portal(db, env, append_header):
     env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(str(form.get("action","")))
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
-    if user and not user["first_login"] and path in ("/clave","/reportar"):
+    if user and not user["first_login"] and path in ("/clave","/control-de-acceso/clave","/reportar"):
         ctx["admin"]=superuser.is_root(db,user["id"])
         ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
         ctx["menu_items"],_=navigation.choices(db,user["id"],ctx["permissions"])
@@ -714,7 +720,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"inicio_sesion","correcto",row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], superuser.is_root(db,user["id"])
@@ -727,8 +733,9 @@ def portal(db, env, append_header):
         db.run("DELETE FROM sessions WHERE token=?", key)
         append_header(("Set-Cookie","desk=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/"+("; Secure" if PG or env.get("wsgi.url_scheme")=="https" else "")))
         return redirect("/login")
-    if path == "/clave":
+    if path in ("/clave","/control-de-acceso/clave"):
         if method == "GET":
+            if user["first_login"] and path!="/clave":return redirect("/clave")
             return page("clave.html", **ctx)
         new = form.get("password","")
         old = form.get("current","")
@@ -752,7 +759,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
     if path=="/api/admin/incidencias/eliminar-seleccion":
@@ -801,7 +808,16 @@ def portal(db, env, append_header):
             updated_ids.append(iid)
         env["desk.action"]=f"Cambio masivo a {target} de {len(updated_ids)} incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"updated":len(updated_ids),"ids":updated_ids,"target":target}).encode()
+    if path=="/api/recorrido":
+        if method!="POST":raise Notice("Método no disponible.",405)
+        return iam.reply(guided_tour.save(db,uid,session["csrf"],form.get("action"),Notice))
     access_policy.check_module(permissions,path,Notice)
+    if path=="/api/admin/funciones":
+        if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)
+        if method=="GET":return iam.reply(functions_workspace.snapshot(db))
+        if method=="POST":
+            return iam.reply(functions_workspace.save(db,form,uid,now,PG,env,Notice))
+        raise Notice("Método no disponible.",405)
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
     access_policy.route(permissions,path,method,Notice)
@@ -824,6 +840,7 @@ def portal(db, env, append_header):
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
     ctx["root_role"]=superuser.root_role(db)
+    ctx["tour"]=guided_tour.context(db,uid,session["csrf"],permissions,user["role"],admin)
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
@@ -958,7 +975,9 @@ def portal(db, env, append_header):
             return 200,[("Content-Type","application/json")],json.dumps({
                 "new_issue":notifications.latest_new_issue(db,uid,admin,permissions["manage"] and permissions["tickets"] and permissions["notifications"]),"count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}:{alerts[0]['stamp']}" if unread else ""
             }).encode()
-        return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
+        return page("notificaciones.html",**ctx,alerts=alerts,unread=unread,
+                    groups=notifications.grouped_browser(db,alerts,seen),
+                    pending=notifications.operational_pending(db,uid,admin,permissions["manage"] and permissions["tickets"]),
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
     staff_file=re.fullmatch(r"/chat-interno/archivo/([1-9][0-9]{0,9})",path)
     if staff_file and method=="GET":
@@ -1077,8 +1096,46 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if any(permissions[k] for k in ("admin_global","admin_catalogs","admin_projects","admin_academy")) else []
+    if path=="/funciones":
+        if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        return page("funciones.html",**ctx)
+    if path=="/configuracion-general":
+        if method!="GET":raise Notice("Método no disponible.",405)
+        cards=[]
+        if admin:cards.append(dict(label="Funciones",icon="list-checks",tone="indigo",href="/funciones",count=len(access_policy.PERMISSIONS)))
+        if permissions.get("admin_users"):
+            counts=iam.public_state(db,uid,now)["kpis"]
+            for key,label,icon,tone,href in (
+                ("users","Usuarios","users","blue","/control-de-acceso?tab=usuarios"),
+                ("roles","Roles","shield-check","violet","/control-de-acceso?tab=roles"),
+                ("departments","Departamentos","building","amber","/control-de-acceso?tab=departamentos"),
+                ("clients","Clientes","network","green","/control-de-acceso/clientes")):
+                if key=="roles" and not (admin or user["role"]=="Administrador"):continue
+                if key=="clients" and not permissions.get("projects"):continue
+                cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=counts.get(key,0)))
+        elif permissions.get("projects"):
+            hidden={x["project"] for x in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
+            cards.append(dict(label="Clientes",icon="network",tone="green",href="/proyectos",count=sum(p["id"] not in hidden and p["name"].strip().lower() not in ("mesa de ayuda por correo","mesa de ayuda pública") for p in projects)))
+        if admin or user["role"] in ("Administrador","Supervisor"):
+            if admin or user["role"]=="Administrador" or routing_policy.actor_department(db,uid):
+                cs=classification_workspace.scope(db,uid,user["role"],admin,Notice)
+                records=classification_workspace.view(db,cs)["records"]
+                cards.append(dict(label="Clasificaciones",icon="tags",tone="cyan",href="/clasificaciones",count=sum(not x["archived"] for x in records)))
+        for permission,label,icon,tone,href in (
+            ("admin_users","Prioridades y SLA","timer","rose","/control-de-acceso?tab=prioridades"),
+            ("templates","Plantillas","files","indigo","/plantillas"),
+            ("admin_mail","Buzones","mail","cyan","/outlook"),
+            ("admin_security","Seguridad","shield-check","violet","/seguridad"),
+            ("profile","Preferencias","user-check","blue","/perfil"),
+            ("reports","Reportes BI","chart-column","teal","/reportes")):
+            if permissions.get(permission):
+                cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=None))
+        if permissions.get("help",False):
+            cards.append(dict(label="Centro de ayuda IA",icon="bot",tone="cyan",href="/ayuda",count=None))
+        return page("configuracion_general.html",**ctx,settings_cards=cards)
     if path == "/clasificaciones/cierre":
-        if not permissions["admin_catalogs"]:
+        if not (admin or user["role"]=="Administrador"):
             raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
         if method=="POST":
             if PG:
@@ -1089,39 +1146,38 @@ def portal(db, env, append_header):
         show_inactive=parse_qs(env.get("QUERY_STRING","")).get("inactivas",["0"])[-1]=="1"
         return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive,
                     departments=closure_catalog.department_options(db),canonical_clients=CLIENTS)
-    if path == "/clasificaciones":
-        if not permissions["admin_catalogs"]:
-            raise Notice("Solo administración puede gestionar clasificaciones.", 403)
-        if method == "POST":
-            if PG:
-                db.one("SELECT pg_advisory_xact_lock(71833423)")
-            if form.get("action")=="hierarchy_seed":
+    if path in ("/clasificaciones","/clasificaciones/carga-masiva"):
+        scope=classification_workspace.scope(db,uid,user["role"],admin,Notice)
+        if path.endswith("/carga-masiva"):
+            if not scope["global"]:raise Notice("Carga masiva reservada a administración.",403)
+            if method!="GET":raise Notice("Método no disponible.",405)
+            return page("clasificaciones_bulk.html",**ctx)
+        if method=="POST":
+            if PG:db.one("SELECT pg_advisory_xact_lock(71833423)")
+            action=form.get("action","")
+            classification_workspace.authorize(db,scope,form,Notice)
+            if action=="hierarchy_seed":
                 sla_catalog.seed(db)
-            elif form.get("action","").startswith("hierarchy_"):
+            elif action in ("bulk_preview","bulk_import"):
+                result=classification_workspace.bulk(db,form,active_priorities,Notice,action=="bulk_preview")
+                env["desk.action"]="Validar carga de clasificaciones" if action=="bulk_preview" else "Importar clasificaciones"
+                return iam.reply(result)
+            elif action in ("hierarchy_save","hierarchy_archive"):
                 sla_catalog.save(db,form,active_priorities,Notice)
             else:
-                classification_catalog.save(db, form, projects, staff, active_priorities, Notice)
+                classification_catalog.save(db,form,projects,staff,active_priorities,Notice)
+            env["desk.action"]="Actualizar clasificación"
             if env.get("HTTP_ACCEPT")=="application/json":
-                return iam.reply(sla_catalog.catalog_view(db))
-            env["desk.action"] = "Archivar clasificación" if form.get("action") == "archive" else "Guardar clasificación"
+                return iam.reply(classification_workspace.view(db,scope))
             return redirect(path)
-        params = parse_qs(env.get("QUERY_STRING",""))
-        query = params.get("q", [""])[-1].strip()
-        entries = [c for c in classification_catalog.records(db) if not c["archived"]]
-        edit = params.get("editar", [""])[-1]
-        record = next((c for c in entries if c["code"] == edit), {})
-        if edit and not record:
-            raise Notice("Clasificación no disponible.", 404)
-        groups = {}
-        for c in entries:
-            areas = c["areas"] or ["Sin área asignada"]
-            if query.casefold() in " ".join([c["name"], c["client"] or "Todos los clientes", *areas]).casefold():
-                for area in areas:
-                    groups.setdefault(area, []).append(c)
-        return page("clasificaciones.html", **ctx, groups=dict(sorted(groups.items())), query=query,
-                    record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=sla_catalog.area_names(db),
-                    units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS,
-                    hierarchy=sla_catalog.catalog_view(db))
+        if method!="GET":raise Notice("Método no disponible.",405)
+        params=parse_qs(env.get("QUERY_STRING",""))
+        hierarchy=classification_workspace.view(db,scope)
+        if params.get("editar") and not any(c["code"]==params["editar"][-1] for c in hierarchy["records"]):
+            raise Notice("Clasificación no disponible.",404)
+        return page("clasificaciones.html",**ctx,query=params.get("q",[""])[-1],
+                    units=classification_catalog.UNITS,intervals=classification_catalog.ALERTS,
+                    hierarchy=hierarchy,classification_global=scope["global"])
     if path in ("/outlook","/outlook/regreso"):
         if not permissions["admin_mail"]:
             raise Notice("Solo administración puede conectar el buzón.",403)
@@ -1195,6 +1251,13 @@ def portal(db, env, append_header):
             db.run("INSERT INTO project_clients VALUES(?,?) ON CONFLICT DO NOTHING",pid,client_key)
         db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
         return redirect(path)
+    if path=="/api/tareas":
+        access_policy.require(permissions,"tasks",Notice)
+        if method=="GET":return iam.reply(personal_tasks.snapshot(db,uid,user["role"]))
+        if method=="POST":
+            env["desk.action"]="Actualización de tarea personal"
+            return iam.reply(personal_tasks.mutate(db,uid,user["role"],form,now,Notice))
+        raise Notice("Método no disponible.",405)
     if path=="/api/reportes/preferencias":
         access_policy.require(permissions,"reports",Notice)
         if method=="GET":
@@ -1265,8 +1328,12 @@ def portal(db, env, append_header):
         if not permissions["admin_academy"] and not db.one("SELECT m.id"+manual_catalog.JOINS+"WHERE m.id=? AND "+manual_catalog.VISIBLE,int(route[1]),uid):
             raise Notice("Manual no disponible.",404)
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
+    if path=="/control-de-acceso/carga-masiva":
+        if not admin:raise Notice("Carga masiva reservada a Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        return page("access_bulk.html",**ctx)
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
-    if profile_route or path in ("/usuarios","/configuraciones/usuarios"):
+    if profile_route or path in ("/usuarios","/configuraciones/usuarios","/control-de-acceso"):
         if not permissions["admin_users"]:
             raise Notice("Solo administración puede gestionar usuarios.",403)
         if method!="GET":
@@ -1274,7 +1341,9 @@ def portal(db, env, append_header):
         if profile_route:
             return redirect("/usuarios?tab=usuarios&editar="+profile_route[1])
         return page("usuarios.html",**ctx,iam=iam.public_state(db,uid,now))
-    if path == "/proyectos":
+    if path in ("/proyectos","/control-de-acceso/clientes"):
+        access_policy.require(permissions,"projects",Notice)
+        if path.startswith("/control-de-acceso/"):access_policy.require(permissions,"admin_users",Notice)
         if method == "POST":
             if not permissions["admin_projects"]:
                 raise Notice("Acceso restringido.",403)
@@ -1285,7 +1354,7 @@ def portal(db, env, append_header):
             if not p:
                 raise Notice("Ya existe un proyecto con ese nombre.")
             db.run("INSERT INTO members VALUES(?,?)",p["id"],owner)
-            return redirect("/proyectos")
+            return redirect(path)
         hidden_project_ids={r["project"] for r in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
         return page("proyectos.html", **ctx, staff=staff,hidden_project_ids=hidden_project_ids)
     if path == "/miembros" and method=="POST" and permissions["admin_projects"]:
@@ -1308,7 +1377,7 @@ def portal(db, env, append_header):
             # Solo incluir responsables de proyectos activos que el actor puede seleccionar.
             directory["users"]={a:[u for u in people if int(u["project"]) in allowed] for a,people in directory["users"].items()}
             return page("nueva.html", **ctx,assignment_directory=directory,
-                        assignment_kinds=sla_catalog.choices(db,allowed) if permissions["manage"] else [])
+                        assignment_kinds=classification_workspace.choices(db,allowed,uid,agent) if permissions["manage"] else [])
         project = number(form,"project")
         if project not in allowed:
             raise Notice("Acceso restringido al proyecto.",403)
@@ -1698,7 +1767,7 @@ def portal(db, env, append_header):
         ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
             ctx.update(closure_client=closure_catalog.client_for_issue(item),
-                       closure_data=dict(closure_catalog.directory(db,uid,item),classifications=sla_catalog.choices(db,{item["project"]})),
+                       closure_data=dict(closure_catalog.directory(db,uid,item),classifications=classification_workspace.choices(db,{item["project"]},uid,agent)),
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
@@ -1842,7 +1911,7 @@ def portal(db, env, append_header):
         staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
         staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
         if permissions["manage"] and page_ids:
-            ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
+            ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=classification_workspace.choices(db,{i["project"] for i in issues},uid,agent))
             placeholders=",".join("?" for _ in page_ids)
             ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows(f"SELECT * FROM issue_closure WHERE issue IN ({placeholders})",*page_ids)}
         else:
@@ -1890,7 +1959,7 @@ def portal(db, env, append_header):
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:
-                ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
+                ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=classification_workspace.choices(db,{i["project"] for i in issues},uid,agent))
                 ids={i["id"] for i in issues}
                 ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows("SELECT * FROM issue_closure") if r["issue"] in ids}
             else:

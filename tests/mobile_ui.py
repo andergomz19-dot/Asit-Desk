@@ -86,6 +86,9 @@ def serve(route):
             route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,csrf="test",**context),content_type="text/html")
+    elif path=="/configuracion-general":
+        cards=[dict(label="Control de Acceso",icon="users",tone="blue",href="/usuarios",count=1),dict(label="Centro de ayuda IA",icon="bot",tone="cyan",href="/ayuda",count=None)]
+        route.fulfill(body=templates.get_template("configuracion_general.html").render(path=path,settings_cards=cards,csrf="test",**context),content_type="text/html")
     elif path=="/ayuda":
         topics=[dict(id="asignacion",title="Asignar responsables",keywords="asignar responsable",steps=["Pulsa Responsable.","Selecciona al agente autorizado."]),dict(id="sla",title="Revisar SLA",keywords="sla",steps=["Consulta el semáforo SLA."])]
         route.fulfill(body=templates.get_template("ayuda.html").render(path=path,articles=topics,ai_enabled=True,csrf="test",**context),content_type="text/html")
@@ -106,7 +109,7 @@ def serve(route):
         data=dict(users=[dict(id=1,name="Ana Prueba",rfc="TEST000101ABC",email="",department="Sistemas",department_id=1,department_name="Sistemas",department_tone=0,role="Administrador",global_access=True,protected=True,status="activo",presence="online",initials="AP",projects=[],overrides={})],
                   departments=[dict(id=1,name="Sistemas",active=1,color="#2563eb")],projects=[dict(id=7,name="PEMEX")],
                   roles={"Administrador":"Administrador","Usuario":"Usuario"},permissions={"manage":"Gestionar incidencias"},
-                  actor=1,kpis=dict(active=1,online=1,temporary=0,inactive=0,departments=1,clients=1))
+                  actor=1,can_manage_permissions=True,kpis=dict(active=1,online=1,temporary=0,inactive=0,departments=1,clients=1))
         if path.startswith("/api/"):
             data["users"][0]["active"]=1
             route.fulfill(json=dict(directory=data,departments=[dict(id=1,name="Sistemas",description="",leader_name=None,color="#2563eb",members=1,tickets=0,active=1)],priorities=[dict(name="Media",weight=2,color="#ca8a04",active=1,is_default=1,sla_value=None,sla_unit=None)],roles=[dict(name="Administrador",members=1,description="",permissions={"manage":True},active=1,protected=True)],permissions=data["permissions"]))
@@ -190,6 +193,8 @@ with sync_playwright() as playwright:
         cc_page.route("**/*",serve)
         cc_page.goto("https://desk.test/incidencias/9")
         cc=cc_page.locator("#issue-cc-email")
+        expect(cc).to_be_hidden()
+        cc_page.locator(".issue-reply-options > summary").click()
         expect(cc).to_be_visible()
         assert cc.evaluate("e=>e.multiple")
         expect(cc_page.locator("[name=cc_follow]")).to_have_value("1")
@@ -201,7 +206,7 @@ with sync_playwright() as playwright:
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
         # Native select avoids iOS checkbox activation quirks; validate the real submitted values.
-        follow=cc_page.get_by_label("Seguimiento CC")
+        follow=cc_page.locator("#issue-cc-follow")
         expect(follow).to_be_visible()
         expect(follow).to_be_enabled()
         follow.select_option("0")
@@ -211,9 +216,9 @@ with sync_playwright() as playwright:
         expect(follow).to_have_value("1")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_follow')")=="1"
         # Paste a table as HTML using the same clipboard event the editor handles.
-        cc_page.locator("textarea[name=body]").focus()
+        cc_page.locator("#rich-reply-editor").focus()
         cc_page.evaluate("""() => {
-          const el=document.querySelector('textarea[name=body]');
+          const el=document.querySelector('#rich-reply-editor');
           const data=new DataTransfer();
           data.setData('text/html','<table><tr><th>Columna</th><th>Valor</th></tr><tr><td><b>Dato</b></td><td>100</td></tr></table><script>window.pasteUnsafe=true</script>');
           el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
@@ -257,10 +262,11 @@ with sync_playwright() as playwright:
         options.click()
         expect(cc).to_be_visible()
         cc_page.goto("https://desk.test/incidencias/9?rol=solicitante")
-        body_selector="textarea[name=body]"
+        body_selector="#rich-reply-editor"
         cc_page.locator(body_selector).fill("Una evidencia para el seguimiento")
         cc_page.evaluate(paste_capture, {"selector":body_selector})
-        expect(cc_page.locator(body_selector)).to_have_value("Una evidencia para el seguimiento")
+        expect(cc_page.locator(body_selector)).to_have_text("Una evidencia para el seguimiento")
+        expect(cc_page.locator("textarea[name=body]")).to_have_value("Una evidencia para el seguimiento")
         expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
         cc_page.goto("https://desk.test/incidencias/9?rol=sin-adjuntos")
@@ -337,15 +343,19 @@ with sync_playwright() as playwright:
                 expect(page.locator(".project-card-item .project-card-top svg")).to_be_visible()
                 expect(page.locator(".project-card-item")).to_have_text("Proyecto de prueba")
                 assert page.locator(".project-card-item p,.project-card-item small,.project-code-badge").count()==0
-                assert not page.locator(".project-management").evaluate("e=>e.open")
+                assert not page.locator("#client-editor").evaluate("e=>e.open")
+                page.get_by_role("button",name="Nuevo cliente / asignar integrante").tap()
+                expect(page.locator("#client-editor")).to_be_visible()
+                page.locator("#client-editor [data-uw-close]").tap()
+                expect(page.locator("#client-editor")).to_be_hidden()
                 expect(page.locator(".project-card-item .project-card-top svg")).to_have_attribute("aria-hidden","true")
                 settings=page.get_by_role("navigation",name="Secciones de Configuraciones")
                 expect(settings).to_be_visible()
-                expect(settings.get_by_role("link",name="Proyectos / clientes")).to_have_attribute("aria-current","page")
-                expect(settings.get_by_role("link",name="Usuarios y equipos")).to_have_attribute("href","/usuarios")
-                expect(settings.get_by_role("link",name="Usuarios y equipos").locator("svg")).to_be_visible()
-                assert not settings.inner_text().strip()
-                expect(settings.get_by_role("link",name="Roles y tipos de usuario")).to_have_attribute("href","/roles")
+                expect(settings.get_by_role("link",name="Control de Acceso")).to_have_attribute("aria-current","page")
+                expect(settings.get_by_role("link",name="Control de Acceso")).to_have_attribute("href","/control-de-acceso")
+                expect(settings.get_by_role("link",name="Control de Acceso").locator("svg")).to_be_visible()
+                expect(settings.get_by_role("link",name="Funciones")).to_have_attribute("href","/funciones")
+                expect(settings.get_by_role("link",name="Configuración general")).to_have_attribute("href","/configuracion-general")
                 expect(page.get_by_role("navigation",name="Navegación principal").get_by_role("link",name="Configuraciones")).to_be_visible()
             # The current interface uses a fixed light theme and inline SVGs.
             expect(page.locator("html")).to_have_attribute("data-theme","light")
@@ -480,7 +490,7 @@ with sync_playwright() as playwright:
         expect(page.locator(".issue-detail-layout")).to_be_visible()
         expect(page.locator(".issue-detail-summary")).to_contain_text("María Pérez")
         expect(page.locator(".issue-detail-summary")).to_contain_text("maria@example.test")
-        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Responder"),(".issue-history h2","Historial de la incidencia")):
+        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Respuesta"),(".issue-history h2","Historial de la incidencia")):
             heading=page.locator(selector).first
             heading.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
             expect(heading).to_have_text(label)
@@ -506,6 +516,9 @@ with sync_playwright() as playwright:
         trigger.tap()
         expect(trigger.get_by_text("Respuestas rápidas",exact=True)).to_be_visible()
         cc=page.locator("#issue-cc-email")
+        expect(cc).to_be_hidden()
+        page.locator(".issue-reply-options > summary").tap()
+        expect(cc).to_be_visible()
         expect(cc).to_have_attribute("type","email")
         assert cc.evaluate("e=>e.multiple")
         expect(page.locator("[name=cc_follow]")).to_have_value("1")
@@ -557,7 +570,7 @@ with sync_playwright() as playwright:
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
         assert set(page.locator("[name=closure_solution] option").all_text_contents())=={"Seleccionar…","Interna","Cliente","Derechohabiente","Proveedor"}
-        page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
+        page.locator("#rich-reply-editor").fill("Respuesta de prueba")
         page.locator("#issue-follow-form select[name=state]").select_option("En atención")
         expect(page.locator("#closure-inline")).to_be_hidden()
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
@@ -602,12 +615,17 @@ with sync_playwright() as playwright:
         expect(page.locator("#new-assignment-status")).to_contain_text("No hay usuarios")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/usuarios")
-        expect(page.locator("#bulk-users")).to_be_visible()
+        expect(page.get_by_role("link",name="Carga masiva de usuarios")).to_have_attribute("href","/control-de-acceso/carga-masiva")
         expect(page.locator("#iam-rows tr")).to_have_count(1)
+        page.locator("#iam-nav-filter").tap()
+        expect(page.locator("#iam-filter-dialog")).to_be_visible()
         page.locator("#iam-search").fill("no existe")
+        page.locator("#iam-filter-done").tap()
         expect(page.locator("#iam-empty")).to_be_visible()
+        page.locator("#iam-nav-filter").tap()
         page.locator("#iam-reset").tap()
-        page.locator("#iam-new").tap()
+        page.locator("#iam-filter-done").tap()
+        page.locator("#iam-nav-new").tap()
         expect(page.locator("#iam-drawer")).to_be_visible()
         expect(page.locator('[name="mfa_policy"]')).to_have_value("role")
         expect(page.locator("#iam-mfa-status")).to_contain_text("Solo contraseña")
@@ -637,13 +655,14 @@ with sync_playwright() as playwright:
         expect(page.locator("#iam-password [data-manual]")).to_be_visible()
         page.locator("#iam-password [data-close]").first.tap()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.get_by_role("tab",name="Departamentos",exact=True).tap()
+        page.locator("#access-nav-toggle").tap()
+        page.get_by_role("tab",name="Grupos",exact=True).tap()
         expect(page.locator("#catalog-content")).to_contain_text("Sistemas")
         page.get_by_role("tab",name="Prioridades y SLA",exact=True).tap()
         expect(page.locator("#catalog-content")).to_contain_text("Media")
-        page.get_by_role("tab",name="Roles y permisos",exact=True).tap()
+        page.get_by_role("tab",name="Roles",exact=True).tap()
         expect(page.locator("#catalog-content")).to_contain_text("Reservado al administrador" if False else "Administración de seguridad")
-        page.get_by_role("tab",name="Usuario ↔ Clientes",exact=True).tap()
+        page.get_by_role("tab",name="Clientes",exact=True).tap()
         expect(page.locator("#catalog-content")).to_contain_text("Acceso global por rol")
         assert "tab=clientes" in page.url
         page.get_by_role("tab",name="Directorio de usuarios",exact=True).tap()
@@ -685,12 +704,22 @@ with sync_playwright() as playwright:
         page.locator("#bi-custom-reset").tap()
         page.locator("#bi-custom-save").tap()
         expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
+        expect(page.locator(".bi-extra")).not_to_have_attribute("open","")
+        page.locator(".bi-extra > summary").tap()
+        expect(page.locator('[data-bi-expand="states"]')).to_be_visible()
         page.locator('[data-bi-expand="states"]').tap()
         expect(page.locator("#bi-expanded-dialog")).to_be_visible()
         page.locator("#bi-expanded-close").tap()
         expect(page.locator("#bi-chart-states")).to_be_visible()
-        for fmt in ("ejecutivo","pdf","areas"):
-            expect(page.locator('[data-bi-delivery="'+fmt+'"]')).to_have_attribute("href",re.compile("entrega="+fmt))
+        # Both PDF entry points are intentional: the header and the delivery panel.
+        for selector,fmt in (("#bi-delivery-xlsx","ejecutivo"),("#bi-print","pdf"),("#bi-delivery-pdf","pdf"),("#bi-delivery-zip","areas")):
+            expect(page.locator(selector)).to_have_attribute("href",re.compile(r"entrega="+fmt+r"(?:&|$)"))
+        expect(page.locator("#bi-print")).to_be_visible()
+        page.locator("#bi-delivery-panel > summary").tap()
+        expect(page.locator("#bi-delivery-pdf")).to_be_visible()
+        expect(page.locator("#bi-delivery-xlsx")).to_be_visible()
+        expect(page.locator("#bi-delivery-zip")).to_be_visible()
+        page.locator("#bi-delivery-panel > summary").tap()
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
         page.locator("#bi-filter-open").tap()
@@ -740,8 +769,8 @@ with sync_playwright() as playwright:
         expect(desktop.get_by_role("link",name="Mesa de ayuda pública",exact=True)).to_have_count(0)
         assert desktop.locator(".project-card-item[href='/proyectos/17'],.project-card-item[href='/proyectos/18']").count()==0
         # Internal projects remain available to administrative membership management.
-        expect(desktop.locator(".project-management select[name=project] option[value='17']")).to_have_count(1)
-        expect(desktop.locator(".project-management select[name=project] option[value='18']")).to_have_count(1)
+        expect(desktop.locator("#client-editor select[name=project] option[value='17']")).to_have_count(1)
+        expect(desktop.locator("#client-editor select[name=project] option[value='18']")).to_have_count(1)
         assert desktop.locator(".project-card-item").evaluate_all("els=>els.every(e=>e.getBoundingClientRect().bottom<=innerHeight&&e.getBoundingClientRect().right<=innerWidth)")
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         desktop.locator(".project-card-item").first.click()
@@ -875,7 +904,7 @@ with sync_playwright() as playwright:
         desktop.locator("#reset").click()
         expect(desktop.locator("#count")).to_have_text("Mostrando 1–3 de 3 incidencias · Página 1 de 1")
         desktop.goto("https://desk.test/roles",wait_until="domcontentloaded")
-        expect(desktop.get_by_role("heading",name="Roles y tipos de usuario")).to_be_visible()
+        expect(desktop.get_by_role("heading",name="Centro de administración IAM",exact=True)).to_be_visible()
         expect(desktop.locator('[name=perm_resolve]')).to_have_value("1")
         desktop.locator("#permission-search").fill("resolver")
         expect(desktop.locator("[data-permission-row]:visible")).to_have_count(1)
@@ -900,7 +929,15 @@ with sync_playwright() as playwright:
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(desktop.locator("#permission-search")).to_be_visible()
         desktop.locator("#sdesk-profile-trigger").click()
-        desktop.get_by_role("link",name="Centro de ayuda IA",exact=True).click()
+        expect(desktop.locator("#sdesk-profile-menu")).to_be_visible()
+        expect(desktop.locator("#sdesk-profile-menu .account-key")).to_have_attribute("href","/control-de-acceso/clave")
+        expect(desktop.locator("#sdesk-profile-menu .account-admin")).to_be_visible()
+        expect(desktop.get_by_role("button",name="Cerrar sesión",exact=True)).to_be_visible()
+        desktop.keyboard.press("Escape")
+        expect(desktop.locator("#sdesk-profile-menu")).to_be_hidden()
+        desktop.get_by_role("link",name="Configuraciones",exact=True).click()
+        expect(desktop.get_by_role("heading",name="Configuración General",exact=True)).to_be_visible()
+        desktop.locator('.uw-orbit[href="/ayuda"]').click()
         expect(desktop.get_by_role("heading",name="Centro de ayuda",exact=True)).to_be_visible()
         desktop.locator("#help-search").fill("responsable")
         expect(desktop.locator("#help-sla")).to_be_hidden()

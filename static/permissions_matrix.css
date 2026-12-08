@@ -18,3 +18,5 @@
 }
 
 .global-role-table table{min-width:max-content}.global-role-table th:first-child,.global-role-table td:first-child{position:sticky;left:0;background:var(--panel,var(--bg));min-width:200px;max-width:340px;z-index:1}.global-role-table td,.global-role-table th{min-width:130px}.permission-role-change form{display:flex;flex-wrap:wrap;align-items:end;gap:.8rem}.permission-role-change form label{min-width:180px;flex:1}.permission-role-change details{flex-basis:100%}.permission-role-change details label{display:block;max-width:350px}@media(max-width:600px){.global-role-table th:first-child,.global-role-table td:first-child{min-width:150px;max-width:180px}.permission-role-change form label{flex-basis:100%}}
+
+.iam-module-nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;padding:10px;border:1px solid #9cb3ce55;border-radius:10px}.iam-module-nav button{font-size:12px;border-radius:7px;padding:7px 10px;min-height:32px}.iam-module-nav button[aria-pressed=true]{background:#2563eb;color:white;border-color:#2563eb}.permissions-page [hidden]{display:none!important}.permission-group h2{font-size:16px}.permission-mode{flex-wrap:wrap}
