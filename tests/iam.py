@@ -100,6 +100,25 @@ def main():
         other=call(api,"POST",dict(payload,rfc="OTRO000101ABC",nombre_completo="Sin historial",proyectos_ids=[]))
         call(api+"/"+str(other["id"]),"DELETE",{"confirm":"OTRO000101ABC"})
         assert not db.one("SELECT id FROM users WHERE id=?",other["id"])
+        # Bulk management validates the entire selection and preserves history.
+        a=call(api,"POST",dict(payload,rfc="MASA000101ABC",nombre_completo="Lote A",proyectos_ids=[]))["id"]
+        b=call(api,"POST",dict(payload,rfc="MASB000101ABC",nombre_completo="Lote B",proyectos_ids=[]))["id"]
+        bulk=api+"/gestion-masiva"
+        def selection(*ids):
+            return [dict(id=x,rfc=db.one("SELECT rfc FROM users WHERE id=?",x)["rfc"],status=desk.iam.account(db.one("SELECT * FROM users WHERE id=?",x)),role=db.one("SELECT role FROM users WHERE id=?",x)["role"],department_id=db.one("SELECT department_id FROM users WHERE id=?",x)["department_id"]) for x in ids]
+        def run_bulk(action,ids,confirmation,expected=200,**extra):
+            return call(bulk,"POST",dict(selection=selection(*ids),action=action,reason="Prueba de lote",confirmation=confirmation,**extra),expected=expected)
+        run_bulk("suspend",(a,b),"SUSPENDER 2")
+        assert all(not db.one("SELECT active FROM users WHERE id=?",x)["active"] for x in (a,b))
+        run_bulk("activate",(a,b),"REACTIVAR 2")
+        run_bulk("suspend",(a,uid),"SUSPENDER 2",expected=409)
+        assert db.one("SELECT active FROM users WHERE id=?",a)["active"]
+        run_bulk("delete",(a,target),"ELIMINAR 2",expected=409)
+        assert db.one("SELECT id FROM users WHERE id=?",a)
+        run_bulk("delete",(a,b),"ELIMINAR 2")
+        assert not db.one("SELECT id FROM users WHERE id=?",a)
+        assert not db.one("SELECT id FROM users WHERE id=?",b)
+        assert db.one("SELECT id FROM security_events WHERE uid=? AND kind=?",uid,"gestion_masiva_usuario: delete #"+str(a))
         # Validate that running the additive migration again preserves the same departments and users.
         desk.initialize()
         assert db.one("SELECT department_id FROM users WHERE id=?",target)["department_id"]==dep

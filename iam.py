@@ -266,6 +266,49 @@ def physical_delete(db,row,actor,notice):
     db.run("RELEASE SAVEPOINT iam_delete")
     return True
 
+def bulk_manage(db,env,data,actor,now,pg,notice):
+    if not superuser.is_root(db,actor):
+        raise notice("Gestión masiva reservada a Superusuario.",403)
+    actions={"suspend":"SUSPENDER","activate":"REACTIVAR","department":"CAMBIAR","delete":"ELIMINAR"}
+    action=data.get("action")
+    selection=data.get("selection")
+    reason=string(data,"reason",200,notice)
+    if action not in actions or not isinstance(selection,list) or not 1<=len(selection)<=100:
+        raise notice("Selecciona una acción y de 1 a 100 usuarios.")
+    if data.get("confirmation")!=actions[action]+" "+str(len(selection)):
+        raise notice("Confirma la operación y el número de usuarios.",409)
+    rows=[];seen=set()
+    for item in selection:
+        if not isinstance(item,dict) or type(item.get("id")) is not int or item["id"] in seen:
+            raise notice("Selección inválida.")
+        uid=item["id"];seen.add(uid)
+        row=target(db,uid,pg,notice)
+        if uid==actor or uid in superuser.protected_ids(db) or row["role"]==superuser.ROLE:
+            raise notice("No se modifican cuentas de control total ni tu propia cuenta en lotes.",409)
+        if (item.get("rfc"),item.get("status"),item.get("role"),item.get("department_id"))!=(row["rfc"],account(row),row["role"],row["department_id"]):
+            raise notice("El directorio cambió. Actualiza la selección.",409)
+        rows.append(row)
+    dep=None
+    if action=="department":
+        did=data.get("department_id")
+        if type(did) is not int or not (dep:=db.one("SELECT id,name FROM iam_departments WHERE id=? AND active=1 AND deleted=0",did)):
+            raise notice("Selecciona un departamento activo.")
+    for row in rows:
+        uid=row["id"]
+        if action=="delete":
+            if not physical_delete(db,row,actor,notice):
+                raise notice("La cuenta #"+str(uid)+" conserva historial. No se eliminó ninguna cuenta del lote; puedes suspenderla.",409)
+        elif action=="department":
+            db.run("UPDATE users SET department=?,department_id=? WHERE id=?",dep["name"],dep["id"],uid)
+            if row["department_id"]!=dep["id"]:
+                db.run("DELETE FROM sessions WHERE uid=?",uid)
+                security.revoke_pending(db,uid)
+        else:
+            status_change(db,row,"baja" if action=="suspend" else "activo",actor,now,notice)
+        security.audit(db,env,now,"gestion_masiva_usuario: "+action+" #"+str(uid),"correcto",actor)
+    env["desk.action"]="Gestión masiva: "+action+" "+str(len(rows))+" usuarios · Motivo: "+reason
+    return reply(dict(ok=True,updated=len(rows)))
+
 def reply(data,status=200):
     return status,[("Content-Type","application/json; charset=utf-8")],json.dumps(data,ensure_ascii=False).encode()
 
@@ -312,6 +355,8 @@ def api(db,env,path,method,data,user,now,pg,notice):
         if path.endswith("bulk-preview"):
             return reply(bulk_users.preview(db,bulk_users.parse(data,notice),actor,notice))
         return bulk_users.commit(db,env,data,actor,now,notice)
+    if path=="/api/admin/usuarios/gestion-masiva" and method=="POST":
+        return bulk_manage(db,env,data,actor,now,pg,notice)
     if path.startswith("/api/admin/catalogos"):
         if not root and path=="/api/admin/catalogos/roles":
             if user["role"]!="Administrador":raise notice("Operación reservada a administración.",403)

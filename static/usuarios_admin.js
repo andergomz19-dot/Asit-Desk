@@ -18,6 +18,10 @@ async function api(path,method,data) {
  return result;
 }
 let directoryPage=0;
+const selected=new Set();let matchingRows=[];
+const eligible=u=>!!u&&state.can_manage_permissions===true&&!u.protected&&u.role!=='Superusuario'&&u.id!==state.actor&&u.manageable!==false;
+function selectionUI(){if(!$('#iam-select-page'))return;for(const id of [...selected])if(!eligible(byId(id)))selected.delete(id);const boxes=all('.iam-row-check');for(const cb of boxes){const id=Number(cb.closest('tr').dataset.id);cb.disabled=!eligible(byId(id));cb.checked=selected.has(id);}const visible=boxes.filter(cb=>!cb.disabled&&!cb.closest('tr').hidden);const n=visible.filter(cb=>cb.checked).length;const master=$('#iam-select-page');master.disabled=!visible.length;master.checked=!!visible.length&&n===visible.length;master.indeterminate=n>0&&n<visible.length;$('#iam-selected').textContent=selected.size+' seleccionados';$('#iam-bulk-open').disabled=!selected.size||busy;$('#iam-clear-selection').disabled=!selected.size;$('#iam-select-filtered').disabled=!matchingRows.some(row=>eligible(byId(row.dataset.id)));}
+function selectRows(rows){const ids=rows.map(row=>Number(row.dataset.id)).filter(id=>eligible(byId(id)));if(new Set([...selected,...ids]).size>100){toast('Selecciona hasta 100 usuarios por operación.',true);return;}ids.forEach(id=>selected.add(id));selectionUI();}
 const filterDialog=$('#iam-filter-dialog'),filterButton=document.querySelector('#iam-nav-filter'),filterBadge=document.querySelector('#iam-filter-badge');
 function apply(reset=false){
  if(reset)directoryPage=0;
@@ -37,6 +41,7 @@ function apply(reset=false){
  for(const row of matching.slice(directoryPage*size,(directoryPage+1)*size))row.hidden=false;
  $('#iam-count').textContent=matching.length+' de '+state.users.length+' usuarios';$('#iam-empty').hidden=matching.length>0;
  $('#iam-page-count').textContent=(directoryPage+1)+' / '+pages;$('#iam-prev').disabled=directoryPage===0;$('#iam-next').disabled=directoryPage>=pages-1;
+ matchingRows=matching;selectionUI();
  const active=[q,d,r,c,s].filter(Boolean).length;if(filterBadge){filterBadge.hidden=!active;filterBadge.textContent=active;}if(filterButton)filterButton.title=active?'Filtrar usuarios · '+active+' activos':'Filtrar usuarios';
 }
 async function refresh(){
@@ -53,6 +58,19 @@ async function refresh(){
  }
  form.elements.rol.replaceChildren(...Object.entries(state.roles).map(([k,v])=>new Option(v,k)));
  apply();
+}
+if($('#iam-select-page')){
+ const dialog=$('#iam-bulk-dialog'),bf=$('#iam-bulk-form');
+ root.addEventListener('change',e=>{if(!e.target.matches('.iam-row-check'))return;const id=Number(e.target.closest('tr').dataset.id);if(e.target.checked&&eligible(byId(id))){if(selected.size>=100){toast('Selecciona hasta 100 usuarios por operación.',true);}else selected.add(id);}else selected.delete(id);selectionUI();});
+ $('#iam-select-page').onchange=e=>{const rows=all('#iam-rows tr').filter(row=>!row.hidden);if(e.target.checked)selectRows(rows);else{rows.forEach(row=>selected.delete(Number(row.dataset.id)));selectionUI();}};
+ $('#iam-select-filtered').onclick=()=>selectRows(matchingRows);$('#iam-clear-selection').onclick=()=>{selected.clear();selectionUI();};
+ const action=$('#iam-bulk-action'),confirmField=$('#iam-bulk-confirm');
+ const phrase=()=>({suspend:'SUSPENDER',activate:'REACTIVAR',department:'CAMBIAR',delete:'ELIMINAR'}[action.value]||'CONFIRMAR')+' '+selected.size;
+ function configure(){const dep=action.value==='department';$('#iam-bulk-department-label').hidden=!dep;$('#iam-bulk-department').required=dep;$('#iam-bulk-confirm-text').textContent=phrase();confirmField.value='';$('#iam-bulk-warning').textContent=action.value==='delete'?'La eliminación es permanente. Si alguna cuenta conserva historial, se cancela todo el lote. Usa Suspender para conservarlo.':action.value==='department'?'Se cerrarán las sesiones de las cuentas cuyo departamento cambie.':'Suspender cierra las sesiones activas; reactivar conserva la contraseña.';}
+ action.onchange=configure;
+ $('#iam-bulk-open').onclick=()=>{if(busy||!selected.size)return;bf.reset();$('#iam-bulk-error').textContent='';$('#iam-bulk-summary').textContent=selected.size+' cuentas seleccionadas (incluidas otras páginas o filtros).';const list=$('#iam-bulk-list');list.replaceChildren();for(const id of selected){const u=byId(id),li=document.createElement('li');li.textContent=u.name+' · '+u.rfc;list.append(li);}$('#iam-bulk-department').replaceChildren(new Option('Seleccionar…',''),...state.departments.filter(d=>d.active).map(d=>new Option(d.name,d.id)));configure();dialog.showModal();};
+ $('#iam-bulk-close').onclick=$('#iam-bulk-cancel').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+ bf.onsubmit=async e=>{e.preventDefault();if(busy)return;const error=$('#iam-bulk-error');error.textContent='';if(confirmField.value.trim()!==phrase()){error.textContent='La confirmación no coincide.';return;}const ids=[...selected];saving(bf,true);try{const result=await api('/api/admin/usuarios/gestion-masiva','POST',{selection:ids.map(id=>({id,rfc:byId(id).rfc,status:byId(id).status,role:byId(id).role,department_id:byId(id).department_id})),action:action.value,department_id:Number($('#iam-bulk-department').value)||null,reason:$('#iam-bulk-reason').value.trim(),confirmation:phrase()});selected.clear();dialog.close();toast(result.updated+' cuentas procesadas.');await refresh();}catch(e){if(dialog.open)error.textContent=e.message;else toast(e.message,true);}finally{saving(bf,false);selectionUI();}};
 }
 const inputs=['#iam-search','#iam-filter-dept','#iam-filter-role','#iam-filter-client','#iam-filter-status'];
 inputs.forEach(s=>$(s).addEventListener(s==='#iam-search'?'input':'change',()=>apply(true)));
@@ -186,5 +204,5 @@ root.addEventListener('click',async e=>{
 const url=new URL(location.href);if(!url.searchParams.has('tab')){url.searchParams.set('tab','usuarios');history.replaceState(null,'',url);}
 const edit=url.searchParams.get('editar');if(edit&&byId(edit))openUser(byId(edit));apply();
 root.addEventListener('iam:refresh',()=>refresh().catch(e=>toast(e.message,true)));
-setInterval(()=>{if(!busy&&!drawer.open&&!pwd.open&&!cred.open&&!document.hidden)refresh().catch(()=>{});},30000);
+setInterval(()=>{if(!busy&&!drawer.open&&!pwd.open&&!cred.open&&!$('#iam-bulk-dialog')?.open&&!document.hidden)refresh().catch(()=>{});},30000);
 })();
