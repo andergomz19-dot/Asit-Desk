@@ -26,22 +26,15 @@
   <span class="sdesk-rail-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
 </button>
 <div id="sdesk-profile-menu" popover="auto" class="sdesk-profile-popover" aria-label="Menú de cuenta">
-  <div class="sdesk-profile-head">
-    <span class="sdesk-profile-head-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
-    <div class="sdesk-profile-meta">
-      <strong>{{user.name}}</strong>
-      <span>{% if admin %}Administrador · Vista global{% else %}{{user.role|default('Usuario')}}{% endif %}</span>
-    </div>
-  </div>
-  <hr class="sdesk-profile-sep">
-  <div class="sdesk-profile-actions">
-    {% if portal_widgets and permissions.get("help",true) and not user.first_login %}
-    <a class="sdesk-profile-item" href="/ayuda">{{svg('bot', 15)}}<span>Centro de ayuda IA</span></a>
+  <div class="sdesk-profile-icon-row">
+    {% if not user.first_login %}
+    {% set account_admin=permissions.get('admin_users',false) %}
+    {% set account_label='Administración · ' ~ user.name if account_admin else 'Mi cuenta · ' ~ user.name %}
+    <a class="sdesk-profile-item account-admin" href="{{'/control-de-acceso' if account_admin else ('/perfil' if permissions.get('profile',false) else '/configuracion-general')}}" title="{{account_label}}" aria-label="{{account_label}}">{{svg('user-check', 21)}}</a>
     {% endif %}
-    <a class="sdesk-profile-item" href="/clave">{{svg('key', 15)}}<span>Cambiar contraseña</span></a>
+    <a class="sdesk-profile-item account-key" href="{{'/clave' if user.first_login else '/control-de-acceso/clave'}}" title="Cambiar contraseña" aria-label="Cambiar contraseña">{{svg('key-round', 21)}}</a>
+    <form method="post" action="/salir" class="sdesk-profile-form">{{token()}}<button type="submit" class="sdesk-profile-item sdesk-profile-logout" title="Cerrar sesión" aria-label="Cerrar sesión">{{svg('log-out', 21)}}</button></form>
   </div>
-  <hr class="sdesk-profile-sep">
-  <form method="post" action="/salir" class="sdesk-profile-form">{{token()}}<button type="submit" class="sdesk-profile-item sdesk-profile-logout">{{svg('log-out', 15)}}<span>Cerrar sesión</span></button></form>
 </div>
 </div>
 </nav>

@@ -585,7 +585,7 @@ def portal(db, env, append_header):
     env["desk.action"]={"assign":"Reasignación","draft":"Guardar borrador","send":"Seguimiento","delete":"Archivar proyecto"}.get(str(form.get("action","")))
     ctx = dict(user=user,permissions={}, csrf=session["csrf"] if session else "", states=STATES, priorities=PRIORITIES, roles=ROLES, path=path)
     # Mantener las mismas opciones de navegación en las vistas autenticadas tempranas.
-    if user and not user["first_login"] and path in ("/clave","/reportar"):
+    if user and not user["first_login"] and path in ("/clave","/control-de-acceso/clave","/reportar"):
         ctx["admin"]=superuser.is_root(db,user["id"])
         ctx["permissions"]=iam_catalogs.effective(db,user["id"],user["role"])
         ctx["menu_items"],_=navigation.choices(db,user["id"],ctx["permissions"])
@@ -727,8 +727,10 @@ def portal(db, env, append_header):
         db.run("DELETE FROM sessions WHERE token=?", key)
         append_header(("Set-Cookie","desk=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/"+("; Secure" if PG or env.get("wsgi.url_scheme")=="https" else "")))
         return redirect("/login")
-    if path == "/clave":
+    if path in ("/clave","/control-de-acceso/clave"):
         if method == "GET":
+            if user["first_login"] and path!="/clave":return redirect("/clave")
+            if not user["first_login"] and path=="/clave":return redirect("/control-de-acceso/clave")
             return page("clave.html", **ctx)
         new = form.get("password","")
         old = form.get("current","")
@@ -1109,7 +1111,8 @@ def portal(db, env, append_header):
             ("reports","Reportes BI","chart-column","teal","/reportes")):
             if permissions.get(permission):
                 cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=None))
-        cards.append(dict(label="Contraseña",icon="key-round",tone="amber",href="/clave",count=None))
+        if permissions.get("help",False):
+            cards.append(dict(label="Centro de ayuda IA",icon="bot",tone="cyan",href="/ayuda",count=None))
         return page("configuracion_general.html",**ctx,settings_cards=cards)
     if path == "/clasificaciones/cierre":
         if not (admin or user["role"]=="Administrador"):
