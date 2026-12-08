@@ -117,6 +117,16 @@ def main():
         assert sum(data["visual_charts"]["priorities"]["values"])==2
         assert sum(data["visual_charts"]["workload"]["values"])==1
         assert sum(data["visual_charts"]["operational"]["values"])==2
+        assert sum(data["visual_charts"]["agents"]["values"])==1
+        assert sum(a["total"] for a in data["visual_charts"]["areas"]["performance"])==2
+        assert sum(a["active"] for a in data["visual_charts"]["areas"]["performance"])==1
+        actor=data["visual_charts"]["agents"]["ids"][0]
+        selected_agent=api(data_path+"?"+params+"&"+urlencode({"resolutor_id":actor,"estado":"Resuelta"}))
+        assert [r["id"] for r in selected_agent["tickets"]]==[first]
+        assert api(data_path+"?"+params+"&"+urlencode({"resolutor_id":actor}),cookie="denied")["tickets"]==[]
+        colors=data["options"]["colors"]
+        assert len(set(colors["clients"].values()))==len(colors["clients"])
+        assert len(set(colors["areas"].values()))==len(colors["areas"])
         import copy
         personal=copy.deepcopy(original)
         personal["theme"]="dark";personal["palette"]="aurora";personal["motion"]=False
