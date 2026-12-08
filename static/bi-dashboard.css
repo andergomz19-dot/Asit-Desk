@@ -163,3 +163,6 @@
 /* Synchronized BI refresh feedback: individual transforms preserve the orbital layout. */
 #bi .bi-agent-fill{transform-origin:bottom}#bi .bi-state-track button,#bi .bi-mini-track span{transform-origin:left}
 #bi .bi-kpi strong,#bi .bi-logo-tile strong,#bi .bi-agent-column strong,#bi .bi-orb-metric strong,#bi .bi-state-chip strong,#bi .bi-state-chip small{font-variant-numeric:tabular-nums}
+
+/* Advanced tools remain available without crowding the main dashboard. */
+#bi .bi-advanced-tools{display:flex;justify-content:flex-end;margin:4px 0}#bi .bi-advanced-tools #bi-filter-open{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:36px;min-height:36px;padding:6px;border-radius:7px}#bi .bi-advanced-tools #bi-filter-count[hidden]{display:none!important}
