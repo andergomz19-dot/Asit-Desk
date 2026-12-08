@@ -47,7 +47,7 @@ async function refresh(){
  if(!data)throw new Error('No se pudo actualizar el directorio.');
  if(generation!==refreshGeneration)return;
  state=JSON.parse(data.textContent);
- for(const id of ['iam-rows','iam-kpis'])$( '#'+id).replaceChildren(...doc.querySelector('#'+id).childNodes);
+ for(const id of ['iam-rows'])$( '#'+id).replaceChildren(...doc.querySelector('#'+id).childNodes);
  for(const id of ['iam-filter-dept','iam-filter-role','iam-filter-client']){
   const el=$('#'+id),v=el.value;el.replaceChildren(...doc.querySelector('#'+id).childNodes);el.value=v;if(el.selectedIndex<0)el.selectedIndex=0;
  }

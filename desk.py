@@ -1077,6 +1077,38 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if any(permissions[k] for k in ("admin_global","admin_catalogs","admin_projects","admin_academy")) else []
+    if path=="/configuracion-general":
+        if method!="GET":raise Notice("Método no disponible.",405)
+        cards=[]
+        if permissions.get("admin_users"):
+            counts=iam.public_state(db,uid,now)["kpis"]
+            for key,label,icon,tone,href in (
+                ("users","Usuarios","users","blue","/control-de-acceso?tab=usuarios"),
+                ("roles","Roles","shield-check","violet","/control-de-acceso?tab=roles"),
+                ("departments","Departamentos","building","amber","/control-de-acceso?tab=departamentos"),
+                ("clients","Clientes","network","green","/control-de-acceso/clientes")):
+                if key=="roles" and not (admin or user["role"]=="Administrador"):continue
+                if key=="clients" and not permissions.get("projects"):continue
+                cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=counts.get(key,0)))
+        elif permissions.get("projects"):
+            hidden={x["project"] for x in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
+            cards.append(dict(label="Clientes",icon="network",tone="green",href="/proyectos",count=sum(p["id"] not in hidden and p["name"].strip().lower() not in ("mesa de ayuda por correo","mesa de ayuda pública") for p in projects)))
+        if admin or user["role"] in ("Administrador","Supervisor"):
+            if admin or user["role"]=="Administrador" or routing_policy.actor_department(db,uid):
+                cs=classification_workspace.scope(db,uid,user["role"],admin,Notice)
+                records=classification_workspace.view(db,cs)["records"]
+                cards.append(dict(label="Clasificaciones",icon="tags",tone="cyan",href="/clasificaciones",count=sum(not x["archived"] for x in records)))
+        for permission,label,icon,tone,href in (
+            ("admin_users","Prioridades y SLA","timer","rose","/control-de-acceso?tab=prioridades"),
+            ("templates","Plantillas","files","indigo","/plantillas"),
+            ("admin_mail","Buzones","mail","cyan","/outlook"),
+            ("admin_security","Seguridad","shield-check","violet","/seguridad"),
+            ("profile","Preferencias","user-check","blue","/perfil"),
+            ("reports","Reportes BI","chart-column","teal","/reportes")):
+            if permissions.get(permission):
+                cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=None))
+        cards.append(dict(label="Contraseña",icon="key-round",tone="amber",href="/clave",count=None))
+        return page("configuracion_general.html",**ctx,settings_cards=cards)
     if path == "/clasificaciones/cierre":
         if not (admin or user["role"]=="Administrador"):
             raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
@@ -1284,7 +1316,9 @@ def portal(db, env, append_header):
         if profile_route:
             return redirect("/usuarios?tab=usuarios&editar="+profile_route[1])
         return page("usuarios.html",**ctx,iam=iam.public_state(db,uid,now))
-    if path == "/proyectos":
+    if path in ("/proyectos","/control-de-acceso/clientes"):
+        access_policy.require(permissions,"projects",Notice)
+        if path.startswith("/control-de-acceso/"):access_policy.require(permissions,"admin_users",Notice)
         if method == "POST":
             if not permissions["admin_projects"]:
                 raise Notice("Acceso restringido.",403)
@@ -1295,7 +1329,7 @@ def portal(db, env, append_header):
             if not p:
                 raise Notice("Ya existe un proyecto con ese nombre.")
             db.run("INSERT INTO members VALUES(?,?)",p["id"],owner)
-            return redirect("/proyectos")
+            return redirect(path)
         hidden_project_ids={r["project"] for r in db.rows("SELECT project FROM intake_projects WHERE channel IN (?,?)","public","mail")}
         return page("proyectos.html", **ctx, staff=staff,hidden_project_ids=hidden_project_ids)
     if path == "/miembros" and method=="POST" and permissions["admin_projects"]:

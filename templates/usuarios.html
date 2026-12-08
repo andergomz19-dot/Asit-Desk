@@ -1,12 +1,8 @@
 {% from "ui-icon.html" import art %}{% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js?v=3"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js?v=6"></script><link rel="stylesheet" href="/static/iam_catalogs.css?v=6">{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js?v=4"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js?v=6"></script><link rel="stylesheet" href="/static/iam_catalogs.css?v=6">{% endblock %}
 {% block content %}
 <section class="iam-page" id="iam" aria-labelledby="iam-title">
 <button type="button" id="iam-new" class="iam-new-proxy" hidden>Nuevo usuario</button>
-<div class="iam-kpis" id="iam-kpis">
-{% for key,label,ico,tone in [('users','Usuarios','users','blue'),('roles','Roles','shield-check','violet'),('departments','Departamentos','building','amber'),('clients','Clientes','network','green')] %}
-<article class="iam-kpi access-kpi {{tone}}" title="{{label}}"><span class="access-kpi-icon" aria-hidden="true">{{art(ico)}}</span><div><span>{{label}}</span><strong>{{iam.kpis[key]}}</strong></div></article>{% endfor %}
-</div>
 <div class="iam-card">
 <section id="iam-directory" role="tabpanel" aria-labelledby="iam-directory-tab">
 <dialog id="iam-filter-dialog" class="iam-modal" aria-labelledby="iam-filter-title"><header><h2 id="iam-filter-title">Filtrar usuarios</h2><button type="button" id="iam-filter-close" aria-label="Cerrar filtros">×</button></header><div class="iam-body iam-filters"><label>Buscar<input type="search" id="iam-search" placeholder="Nombre, RFC, correo o cliente"></label>
