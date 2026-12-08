@@ -503,7 +503,14 @@ def main():
             desk.maildesk.sync(db)
         copy=[(url,m) for url,m in calls if m["toRecipients"]==[{"emailAddress":{"address":"copia@example.test"}}]]
         assert len(copy)==1 and copy[0][0].endswith("/sendMail")
-        assert copy[0][1]["body"]["content"]==record["body"] and "ccRecipients" not in copy[0][1]
+        from rich_reply import mail_html
+        copied=copy[0][1]
+        assert copied["body"]["contentType"]=="HTML" and "ccRecipients" not in copied
+        signed=copied["body"]["content"]
+        assert signed.startswith("<div>"+mail_html(record["body"])+"</div>")
+        assert 'href="mailto:mesadeayuda@amhi.mx"' in signed
+        assert 'href="https://asit-desk-production.up.railway.app/reportar"' in signed
+        assert "Solicitud de prueba" not in signed and "/consultar#" not in signed
         main=[(url,m) for url,m in calls if m["toRecipients"]==[{"emailAddress":{"address":"prueba@example.test"}}] and reply["body"] in m["body"]["content"]]
         assert len(main)==1 and main[0][0].endswith("/reply") and "copia@example.test" not in str(main[0][1])
         assert not db.one("SELECT address FROM mail_out_copies")
@@ -555,7 +562,9 @@ def main():
         assert event["html"]==sanitized
         page=call(detail)[0]
         assert b'<table class="rr-bg-blue">' in page and b'<b>Dato</b>' in page
-        for row in db.rows("SELECT r.html,c.address FROM mail_out_rich r JOIN mail_out o ON o.id=r.outgoing LEFT JOIN mail_out_copies c ON c.outgoing=o.id WHERE o.issue=?",rid):
+        rich_messages=db.rows("SELECT r.html,c.address FROM mail_out_rich r JOIN mail_out o ON o.id=r.outgoing LEFT JOIN mail_out_copies c ON c.outgoing=o.id WHERE o.issue=? AND o.body LIKE ?",rid,"%Encabezado%")
+        assert {row["address"] for row in rich_messages}>={None,"rich@example.test"}
+        for row in rich_messages:
             assert '<table style=' in row["html"] and 'border-collapse:collapse' in row["html"] and 'alert(1)' not in row["html"]
         assert db.one("SELECT r.outgoing FROM mail_out_rich r JOIN mail_out_copies c ON c.outgoing=r.outgoing WHERE c.address=?","rich@example.test")
         # Exercise the actual Graph payload; the transport is entirely mocked.
