@@ -45,9 +45,7 @@
       label.textContent = file.name;
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.textContent = '×';
-      remove.title = 'Quitar '+file.name;
-      remove.setAttribute('data-asit-custom-icon','');
+      remove.textContent = 'Quitar';
       remove.setAttribute('aria-label', 'Quitar ' + file.name);
       remove.addEventListener('click', () => {
         replace(pending.filter((_, i) => i !== index));
