@@ -779,6 +779,22 @@ with sync_playwright() as playwright:
         browser=getattr(playwright,engine).launch()
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
+        for width,height in ((1366,768),(1720,864)):
+            desktop.set_viewport_size({"width":width,"height":height})
+            desktop.goto("https://desk.test/incidencias/9")
+            expect(desktop.locator(".issue-request-column .issue-history")).to_be_visible()
+            expect(desktop.locator(".module-menu-main a[data-menu-key=tareas]")).to_have_attribute("href","/?tab=tareas")
+            assert desktop.locator(".issue-request-column .issue-request-body").bounding_box()["y"] < desktop.locator(".issue-request-column .issue-history").bounding_box()["y"]
+            assert desktop.locator(".issue-follow-form").bounding_box()["x"] > desktop.locator(".issue-request-column").bounding_box()["x"]
+            for label in ("En atención","Resuelta"):
+                desktop.locator("#issue-follow-form select[name=state]").select_option(label)
+                expect(desktop.locator("#issue-follow-form button[value=send]")).to_be_in_viewport()
+                expect(desktop.locator("#rich-reply-editor")).to_be_in_viewport()
+                if label=="Resuelta":
+                    expect(desktop.locator("[name=closure_solution]")).to_be_in_viewport()
+                assert desktop.evaluate("document.documentElement.scrollHeight <= innerHeight+2")
+                assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+        desktop.set_viewport_size({"width":1720,"height":864})
         desktop.goto("https://desk.test/proyectos?all=1")
         expect(desktop.locator(".project-card-item")).to_have_count(10)
         expect(desktop.locator(".project-card-item .project-card-top svg").first).to_be_visible()
