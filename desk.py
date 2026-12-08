@@ -1772,7 +1772,7 @@ def portal(db, env, append_header):
                 public_changes=[x for x in changes if not x.startswith("Estado:") and (mode=="client" or not x.startswith("Archivos adjuntos:"))]
                 maildesk.queue_update(db,iid,item["state"],state,public_changes,
                     body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email,
-                    body_html=body_html if mode=="client" else "")
+                    body_html=body_html if mode=="client" else "",support_reply=mode=="client")
             elif body or files:
                 maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]

@@ -1,6 +1,7 @@
 """Canal opcional de Microsoft Graph para el buzón de soporte."""
 from clients import assign_folio, intake_project, project_client, CLIENTS
 import sla_catalog
+import support_mail_signature
 import unicodedata
 from iam_catalogs import default_priority
 from outlook import MAILBOX, token as delegated_token, active_mailboxes, root as mailbox_root
@@ -26,7 +27,7 @@ def message_key(mailbox, message_id):
     return message_id if mailbox == MAILBOX else mailbox + ":" + message_id
 
 def is_service_address(db,address):
-    return address.casefold() in (MAILBOX.casefold(),BI_FORWARDER) or bool(db.one(
+    return address.casefold() in (MAILBOX.casefold(),BI_FORWARDER,support_mail_signature.ADDRESS) or bool(db.one(
         "SELECT mailbox FROM area_mailboxes WHERE mailbox=?",address.casefold()))
 
 
@@ -321,7 +322,7 @@ def directory_suggestions(db,project,area,query,recipient,actor):
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
         return local,False,"unavailable"
 
-def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email="",body_html=""):
+def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_email="",body_html="",*,support_reply=False):
     """One transactional notification per effective operation, never for a draft."""
     changes=[str(x) for x in changes if x]
     if not (created or old!=new or changes or body or file_ids):
@@ -352,9 +353,13 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         message+="\nSe incluyen archivos adjuntos.\n"
     message+="\nSaludos,\nMesa de servicio ASIT DESK"
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
+    signature = support_mail_signature.MARKER if support_reply and (body or file_ids) else ""
+    html_body = ""
     if body_html and body:
         import rich_reply
-        db.run("INSERT INTO mail_out_rich VALUES(?,?)",outgoing,rich_reply.render_mail(rich_prefix,body_html,rich_suffix))
+        html_body = rich_reply.render_mail(rich_prefix,body_html,rich_suffix)
+    if signature or html_body:
+        db.run("INSERT INTO mail_out_rich VALUES(?,?)",outgoing,signature+html_body)
     for fid in file_ids:
         db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",outgoing,fid)
     # Each follower gets a separate new message, never the requester's quoted
@@ -376,10 +381,13 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         if tag:copy_body+="\nRecibes este correo por el seguimiento autorizado de esta incidencia. Puedes responder a este mensaje para agregar un comentario al mismo folio.\n"
         copy_id=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,copy_body)["id"]
         db.run("INSERT INTO mail_out_copies(outgoing,address) VALUES(?,?)",copy_id,address_copy)
+        copy_html = ""
         if body_html and safe_body:
             import rich_reply
             suffix=copy_body[len(copy_prefix)+len(safe_body):]
-            db.run("INSERT INTO mail_out_rich VALUES(?,?)",copy_id,rich_reply.render_mail(copy_prefix,body_html,suffix))
+            copy_html = rich_reply.render_mail(copy_prefix,body_html,suffix)
+        if signature or copy_html:
+            db.run("INSERT INTO mail_out_rich VALUES(?,?)",copy_id,signature+copy_html)
         if tag:db.run("INSERT INTO mail_follow_delivery VALUES(?,?)",copy_id,tag)
         for fid in file_ids:
             db.run("INSERT INTO outbox_files(outgoing,file) VALUES(?,?)",copy_id,fid)
@@ -750,6 +758,8 @@ def fetch_attachments(message_id,token,graph_root=GRAPH,cids=None):
                 continue
             inline=bool(item.get("isInline") or detail.get("isInline") or detail.get("contentId"))
             cid=str(detail.get("contentId") or "").strip("<> ").lower()
+            if inline and support_mail_signature.is_signature_image(data):
+                continue
             # Only byte-verified passive image types can be displayed in the portal.
             if inline and image_mime(data):
                 files.append((name,data,True))
@@ -995,12 +1005,15 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
         files=db.rows("""SELECT f.filename,f.content FROM outbox_files x JOIN issue_files f ON f.id=x.file
             WHERE x.outgoing=?""",item["id"])
         rich=db.one("SELECT html FROM mail_out_rich WHERE outgoing=?",item["id"])
-        reply={"body":{"contentType":"HTML" if rich else "Text","content":rich["html"] if rich else item["body"]},"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
+        body, branding = support_mail_signature.content(item["body"],rich["html"] if rich else "",mailbox==MAILBOX)
+        reply={"body":body,"toRecipients":[{"emailAddress":{"address":item["copy_address"] or item["address"]}}]}
         if mode=="shared":
             reply["from"]={"emailAddress":{"address":mailbox}}
         if files:
             reply["attachments"]=[{"@odata.type":"#microsoft.graph.fileAttachment","name":f["filename"],
                 "contentBytes":base64.b64encode(bytes(f["content"])).decode()} for f in files]
+        if branding:
+            reply.setdefault("attachments",[]).append(branding)
         # Persist the attempt before the external call. If its outcome is unknown,
         # keep it visible for review instead of mailing the same reply twice.
         db.run("""INSERT INTO outbox_delivery VALUES(?,'por confirmar',0) ON CONFLICT(outgoing)

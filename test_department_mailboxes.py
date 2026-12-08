@@ -493,5 +493,112 @@ class SmartMailTriage(unittest.TestCase):
         result,_=self.classify("Cambio de EAN","Reporte CAT")
         self.assertEqual(result[2:5],(None,None,None))
 
+
+class SupportSignature(unittest.TestCase):
+    # Tiny PNG fixture, not the organization artwork.
+    IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAYoz4ygAAAAASUVORK5CYII="
+
+    def setUp(self):
+        import support_mail_signature as branding
+        self.branding = branding
+        self.db = DB()
+        self.addCleanup(self.db.conn.close)
+        self.env = patch.dict(os.environ, {"ASIT_HELPDESK_SIGNATURE_PNG": self.IMAGE})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.branding.signature_image.cache_clear()
+        self.addCleanup(self.branding.signature_image.cache_clear)
+        db = self.db
+        for statement in (
+            "CREATE TABLE users(id INTEGER PRIMARY KEY,email TEXT)",
+            "CREATE TABLE issues(id INTEGER PRIMARY KEY,reporter INTEGER,title TEXT)",
+            "CREATE TABLE issue_folios(issue INTEGER,folio TEXT)",
+            "CREATE TABLE issue_files(id INTEGER PRIMARY KEY,filename TEXT,content BLOB)",
+            "CREATE TABLE outlook_auth(mailbox TEXT PRIMARY KEY,refresh TEXT)",
+            "CREATE TABLE outlook_threads(issue INTEGER PRIMARY KEY,conversation TEXT,message TEXT)",
+            "CREATE TABLE outbox_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE,status TEXT,retry_at INTEGER)",
+            "CREATE TABLE outbox_files(outgoing INTEGER REFERENCES mail_out(id) ON DELETE CASCADE,file INTEGER)",
+            "CREATE TABLE area_mailboxes(mailbox TEXT)",
+        ):
+            db.run(statement)
+        maildesk.install(db,"INTEGER PRIMARY KEY")
+        db.run("INSERT INTO outlook_auth VALUES(?, 'test')",maildesk.MAILBOX)
+        db.run("INSERT INTO users VALUES(1,'cliente@example.test')")
+        db.run("INSERT INTO issues VALUES(1,1,'Folio de prueba')")
+        db.run("INSERT INTO issue_folios VALUES(1,'FOLIO-00001')")
+        db.run("INSERT INTO issue_files VALUES(1,'prueba.txt',?)",b"archivo")
+        db.conn.commit()
+
+    def deliver(self, mailbox=maildesk.MAILBOX, mode="direct"):
+        from contextlib import ExitStack
+        with ExitStack() as st:
+            st.enter_context(patch.object(maildesk,"delegated_token",return_value={"access_token":"test"}))
+            graph = st.enter_context(patch.object(maildesk,"graph",return_value={"value":[],"@odata.deltaLink":"synthetic"}))
+            st.enter_context(patch.object(maildesk,"recover_attachments"))
+            st.enter_context(patch.object(maildesk,"recover_inline_history"))
+            st.enter_context(patch("notifications.collect_email"))
+            st.enter_context(patch("notifications.deliver_email"))
+            maildesk.sync(self.db,mailbox,mode)
+            return [(c.args[0],c.args[2]["message"]) for c in graph.call_args_list if len(c.args)>2]
+
+    def assert_signed(self, message):
+        self.assertEqual(message["body"]["contentType"], "HTML")
+        body=message["body"]["content"]
+        self.assertEqual(body.count("Mesa de Ayuda · AMHI"), 1)
+        self.assertIn('href="mailto:mesadeayuda@amhi.mx"',body)
+        self.assertIn('href="https://asit-desk-production.up.railway.app/reportar"',body)
+        self.assertIn("cid:"+self.branding.CID,body)
+        self.assertNotIn(self.branding.MARKER,body)
+        a = [f for f in message["attachments"] if f.get("isInline")]
+        self.assertEqual(len(a),1)
+        self.assertEqual(a[0]["contentBytes"],self.IMAGE)
+        self.assertEqual(a[0]["contentId"],self.branding.CID)
+
+    def test_general_thread_and_copy_keep_routing_and_attachments(self):
+        self.db.run("INSERT INTO outlook_threads VALUES(1,?,'thread message')",maildesk.MAILBOX+":example")
+        maildesk.queue_update(self.db,1,"Nueva","En atención",body="Prueba",body_html="<p><b>Prueba</b></p>",
+                              file_ids=(1,),cc_email="copia@example.test",support_reply=True)
+        messages = self.deliver()
+        self.assertEqual(len(messages),2)
+        self.assertTrue(messages[0][0].endswith("/messages/thread%20message/reply"))
+        self.assertTrue(messages[1][0].endswith("/sendMail"))
+        self.assertIn("copia@example.test",str(messages[1][1]["toRecipients"]))
+        for _,message in messages:
+            self.assert_signed(message)
+            self.assertIn("<b>Prueba</b>",message["body"]["content"])
+            self.assertIn("prueba.txt",[a["name"] for a in message["attachments"]])
+
+    def test_public_portal_plain_reply_escapes_text_and_no_mail_on_status_only(self):
+        maildesk.queue_update(self.db,1,"Nueva","En atención",support_reply=True)
+        maildesk.queue_update(self.db,1,"En atención","En atención",body="Validado <equipo>.",support_reply=True)
+        messages=self.deliver()
+        self.assertEqual(len(messages),2)
+        self.assertEqual(messages[0][1]["body"]["contentType"],"Text")
+        self.assertNotIn("attachments",messages[0][1])
+        self.assertTrue(messages[1][0].endswith("/sendMail"))
+        self.assert_signed(messages[1][1])
+        self.assertIn("Validado &lt;equipo&gt;.",messages[1][1]["body"]["content"])
+
+    def test_department_does_not_inherit_general_mailbox_brand(self):
+        target="departamento@example.test"
+        self.db.run("INSERT INTO outlook_auth VALUES(?,'test')",target)
+        self.db.run("INSERT INTO outlook_threads VALUES(1,?,'department-thread')",target+":example")
+        maildesk.queue_update(self.db,1,"Nueva","En atención",body="Respuesta correcta.",support_reply=True)
+        _,message=self.deliver(target, "shared")[0]
+        self.assertEqual(message["from"]["emailAddress"]["address"],target)
+        self.assertEqual(message["body"]["contentType"],"Text")
+        self.assertNotIn("attachments",message)
+        self.assertNotIn("mesadeayuda",message["body"]["content"])
+
+    def test_degraded_asset_preserves_links(self):
+        with patch.dict(os.environ,{"ASIT_HELPDESK_SIGNATURE_PNG":"invalid"}):
+            self.branding.signature_image.cache_clear()
+            body,attachment=self.branding.content("Respuesta",self.branding.MARKER,True)
+            self.assertIsNone(attachment)
+            self.assertNotIn("cid:",body["content"])
+            self.assertIn(self.branding.PORTAL,body["content"])
+            self.assertIn("mailto:"+self.branding.ADDRESS,body["content"])
+
+
 if __name__=="__main__":
     unittest.main()
