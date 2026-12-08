@@ -119,6 +119,19 @@
   });
   form.addEventListener('submit',e=>{if(active&&!sync()){e.preventDefault();e.stopImmediatePropagation();editor.focus();}},true);
   body.addEventListener('invalid',e=>{if(active){e.preventDefault();editor.focus();if(!error.textContent)error.textContent='Escribe una respuesta válida.';}});
-  form.querySelectorAll('[data-template]').forEach(select=>select.addEventListener('change',()=>{if(active&&select.value){editor.replaceChildren(document.createTextNode(select.value));sync();}}));
+  form.addEventListener('change',e=>{
+    const select=e.target;
+    if(!active||!select?.matches?.('[data-template]')||!select.value)return;
+    const text=select.value;
+    e.stopImmediatePropagation();
+    const current=editor.textContent.trim();
+    if(current){editor.append(document.createTextNode('\n'+text));}
+    else{editor.replaceChildren(document.createTextNode(text));}
+    select.selectedIndex=0;
+    const menu=select.closest('details.issue-template-menu');
+    if(menu)menu.open=false;
+    sync();
+    editor.focus();
+  },true);
   open(false);
 })();
