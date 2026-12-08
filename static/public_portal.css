@@ -29,3 +29,14 @@
 @media(hover:hover){.pp-client-card:hover .pp-client-tile{transform:translateY(-2px);border-color:#a5b4fc;box-shadow:0 9px 18px #233b6518}.pp-client-card:hover .pp-client-logo{transform:translateY(-3px)}}
 @media(max-width:480px){.pp-client-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pp-client-tile{min-height:86px;padding:7px 5px}.pp-client-logo,.pp-client-logo img{height:39px}}
 @media(prefers-reduced-motion:reduce){.pp-client-tile,.pp-client-logo{transition:none}.pp-client-card:hover .pp-client-tile,.pp-client-card:hover .pp-client-logo{transform:none}}
+
+/* Original animated mascot, scoped to the public registration sidebar. */
+.pp-mascot{display:grid;justify-items:center;gap:5px;margin:8px auto 12px;width:min(100%,238px)}
+.pp-mascot-stage{width:100%;height:290px;min-width:0;min-height:0;position:relative;overflow:hidden;isolation:isolate;pointer-events:none}
+.pp-mascot-stage>img,.pp-mascot-still{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;min-width:0;min-height:0}.pp-mascot-stage>img,.pp-mascot-still img{display:block;width:100%;height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 10px #0003)}
+.pp-mascot-still{width:100%;height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.pp-mascot-still img{min-height:0;flex:1;max-height:calc(100% - 42px)}
+.pp-mascot-bubble{display:block;border-radius:16px 16px 16px 5px;background:#f0f9ff;border:1px solid #7dd3fc;padding:7px 12px;text-align:center;color:#14213b;font-size:.82rem;font-weight:700;box-shadow:0 4px 12px #091b3a30}
+.pp-mascot-toggle{position:relative;z-index:1;pointer-events:auto;max-width:100%;border:1px solid #8da9d2!important;background:#213a64!important;color:#f0f9ff!important;border-radius:20px!important;min-height:34px;padding:5px 12px!important;font-size:.73rem!important;cursor:pointer}
+.pp-mascot-toggle:focus-visible{outline:2px solid #67e8f9;outline-offset:3px}
+@media(max-width:760px){.pp-mascot{width:128px;max-width:100%;margin:5px auto 7px;gap:2px}.pp-mascot-stage{height:172px}.pp-mascot-bubble{font-size:.68rem;padding:4px 6px}.pp-mascot-still img{max-height:calc(100% - 32px)}.pp-mascot-toggle{min-height:36px;font-size:.68rem!important}}
