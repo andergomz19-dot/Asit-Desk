@@ -223,7 +223,13 @@ if(bi){
  }
  $('#bi-ticket-search').addEventListener('input',()=>{page=0;tickets();});
  $('#bi-prev').onclick=()=>{page--;tickets();};$('#bi-next').onclick=()=>{page++;tickets();};
- function chartSource(key){return data.charts[key]||data.visual_charts?.[key]||{labels:[],values:[]};}
+ function chartSource(key){
+   const source=data.charts[key]||data.visual_charts?.[key]||{labels:[],values:[]};
+   if(key!=='operational')return source;
+   // Keep unclassified incidents in totals and quality metrics, not in client distributions.
+   const indices=source.labels.map((name,i)=>norm(name).trim()==='sin cliente identificado'?-1:i).filter(i=>i>=0);
+   return {...source,labels:indices.map(i=>source.labels[i]),values:indices.map(i=>source.values[i])};
+ }
  function selectChart(key,i,j=0){
   const c=chartSource(key);if(i<0||i>=c.labels.length)return;
   filters.pivot_a=filters.pivot_b=filters.pivot_selected='';
@@ -485,7 +491,7 @@ if(bi){
   const clients=chartSource('operational'),people=data.ranking.filter(x=>x.resolved>0);
   const group=node('div',null,'bi-overview-grid');
   function bars(title,rows,click){const panel=node('article',null,'ab-card bi-mini');panel.append(node('h3',title));const max=Math.max(1,...rows.map(x=>x[1]));rows.forEach(([name,n,key],i)=>{const b=button('',()=>{click(key);load();},'bi-mini-bar');const track=node('span',null,'bi-mini-track'),fill=node('span');fill.style.width=(n/max*100)+'%';fill.style.background=clientColors[name]||fixedColors[i%7];track.append(fill);b.append(node('span',name),track,node('strong',fmt(n)));panel.append(b);});if(!rows.length)panel.append(node('p','Sin datos'));return panel;}
-  const clientPanel=node('article',null,'ab-card bi-mini bi-logo-panel');clientPanel.append(node('h3','Incidencias por cliente'));
+  const clientPanel=node('article',null,'ab-card bi-mini bi-logo-panel');clientPanel.append(node('h3','Incidencias por cliente'),node('small','Porcentajes sobre clientes identificados','bi-note'));
   const logos={'PEMEX':'pemex','CNBV':'cnbv','Nacional Financiera':'nafin','Bancomext':'bancomext','Banrural':'banrural','Banco del Bienestar':'bienestar','Jubilados de Luz y Fuerza':'lyf'};
   const logoGrid=node('div',null,'bi-logo-grid'),total=clients.values.reduce((a,b)=>a+b,0);
   clients.labels.forEach((name,i)=>{const n=clients.values[i],share=total?n*100/total:0,b=button('',()=>executiveSelect('cliente_operativo',name),'bi-logo-tile');b.title=name+' · '+fmt(n)+' incidencias · '+fmt(share)+'%';b.setAttribute('aria-label',b.title);b.style.setProperty('--logo-color',clientColors[name]||fixedColors[i%7]);const visual=node('span',null,'bi-logo-float');if(logos[name]){const img=node('img');img.src='/static/cliente-'+logos[name]+'.webp';img.alt=name;img.addEventListener('error',()=>visual.replaceChildren(node('span',name)),{once:true});visual.append(img);}else visual.append(node('span',name));b.append(visual,node('strong',fmt(n)),node('small',fmt(share)+'%'));logoGrid.append(b);});
