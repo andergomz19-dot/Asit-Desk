@@ -114,13 +114,18 @@
 .issue-inline-figure img,.issue-inline-images img,.issue-inline-row img{display:block;width:auto;height:auto;max-width:min(460px,100%);max-height:280px;object-fit:contain;border:0;border-radius:4px}
 .issue-inline-figure.is-signature{flex:0 1 auto}
 .issue-inline-figure.is-signature img{max-width:min(380px,100%);max-height:135px}
+#rich-reply-editor:empty::before{content:attr(data-placeholder);color:var(--muted,#64748b);pointer-events:none}
 
 /* Rich replies: safe table layout, no arbitrary stylesheet or remote resources. */
 #rich-reply-tools:not([hidden]),.rich-reply-toolbar{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
 #rich-reply-panel[hidden],#rich-reply-tools[hidden],#issue-follow-form textarea.rich-reply-source{display:none!important}
-.rich-reply-toolbar button{padding:.4rem .65rem;min-width:38px;min-height:38px}
+#rich-reply-panel:not([hidden]){border:1px solid var(--line,#cbd5e1);border-radius:8px;background:var(--paper,#fff);overflow:hidden}
+#rich-reply-panel:focus-within{border-color:#4f46e5;box-shadow:0 0 0 3px #eef2ff}
+.rich-reply-toolbar{padding:.35rem .5rem;border-bottom:1px solid var(--line,#e2e8f0);background:#f8fafc}
+.rich-reply-toolbar button{padding:.25rem .55rem;min-width:30px;min-height:28px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink,#0f172a);box-shadow:none;font-size:.82rem}
+.rich-reply-toolbar button:hover{background:#e2e8f0}
 .rich-reply-content{overflow:auto;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink);line-height:1.5}
-#rich-reply-editor{min-height:160px;padding:.8rem;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+#rich-reply-editor{min-height:150px;padding:.75rem .85rem;border:0;border-radius:0;background:transparent;outline:none}
 .rich-reply-content table{border-collapse:collapse;width:100%;table-layout:auto;margin:.5rem 0;white-space:normal}
 .rich-reply-content :is(td,th){border:1px solid #9ca3af;padding:6px 8px;vertical-align:top;white-space:pre-wrap;min-width:48px}
 .rich-reply-content th{background:#e5e7eb;color:#111827;font-weight:bold}

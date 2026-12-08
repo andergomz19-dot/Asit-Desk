@@ -78,8 +78,9 @@
     if (!incoming.length) incoming = [...(clip.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
     incoming = incoming.filter(file => file.type.startsWith('image/'));
     if (!incoming.length) return;
-    // Leave text and HTML tables to the existing rich-text editor when both are present.
-    if (!clip.getData('text/plain').trim() && !/<table[\s>]/i.test(clip.getData('text/html'))) {
+    // Leave HTML tables (e.g. Excel clipboard which also includes a bitmap image) to the rich-text editor.
+    if (/<table[\s>]/i.test(clip.getData('text/html'))) return;
+    if (!clip.getData('text/plain').trim()) {
       event.preventDefault();
       event.stopPropagation();
     }
