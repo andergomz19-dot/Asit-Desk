@@ -10,6 +10,7 @@ import access_policy
 import help_center
 import permission_editor
 import functions_workspace
+import guided_tour
 import classification_catalog
 import classification_workspace
 import closure_catalog
@@ -406,6 +407,7 @@ def initialize():
         security.install(db,PG,ident)
         superuser.install(db,PG)
         navigation.install(db)
+        guided_tour.install(db)
         bi_dashboard.install(db)
         personal_tasks.install(db,ident)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
@@ -804,6 +806,9 @@ def portal(db, env, append_header):
             updated_ids.append(iid)
         env["desk.action"]=f"Cambio masivo a {target} de {len(updated_ids)} incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"updated":len(updated_ids),"ids":updated_ids,"target":target}).encode()
+    if path=="/api/recorrido":
+        if method!="POST":raise Notice("Método no disponible.",405)
+        return iam.reply(guided_tour.save(db,uid,session["csrf"],form.get("action"),Notice))
     access_policy.check_module(permissions,path,Notice)
     if path=="/api/admin/funciones":
         if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)
@@ -833,6 +838,7 @@ def portal(db, env, append_header):
     ctx["portal_widgets"]=True
     ctx["admin"]=admin
     ctx["root_role"]=superuser.root_role(db)
+    ctx["tour"]=guided_tour.context(db,uid,session["csrf"],permissions,user["role"],admin)
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):

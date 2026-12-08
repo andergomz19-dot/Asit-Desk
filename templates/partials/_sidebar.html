@@ -22,7 +22,7 @@
 {% endif %}
 <a class="toolbar-action" href="{{'/clave' if user.first_login else '/configuracion-general'}}" title="Configuraciones" aria-label="Configuraciones" {% if user.first_login or (path|default('')).split('/')[1] in ['configuracion-general','funciones','control-de-acceso','clasificaciones','proyectos','usuarios','configuraciones','clave','plantillas','outlook','seguridad','roles'] %}aria-current="page"{% endif %}>{{svg('configuracion', 18)}}<span class="rail-label">Config.</span></a>
 {% if permissions.get("callmed",true) %}<a class="toolbar-action" title="Abrir Callmed" href="https://admin.callmed.mx/Home.aspx" target="_blank" rel="noopener noreferrer" aria-label="Abrir Callmed">{{svg('heart-pulse', 18)}}<span class="rail-label">Callmed</span></a>{% endif %}
-<button type="button" id="sdesk-profile-trigger" class="sdesk-profile-trigger" popovertarget="sdesk-profile-menu" title="{{user.name}}" aria-label="Cuenta de {{user.name}}">
+{% if tour is defined and not user.first_login %}<button type="button" class="toolbar-action" id="tour-launch" title="Inicio guiado" aria-label="Inicio guiado"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></button>{% endif %}<button type="button" id="sdesk-profile-trigger" class="sdesk-profile-trigger" popovertarget="sdesk-profile-menu" title="{{user.name}}" aria-label="Cuenta de {{user.name}}">
   <span class="sdesk-rail-avatar" aria-hidden="true">{{user.name.strip()[:1]|upper or '?'}}</span>
 </button>
 <div id="sdesk-profile-menu" popover="auto" class="sdesk-profile-popover" aria-label="Menú de cuenta">
