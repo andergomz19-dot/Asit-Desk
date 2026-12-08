@@ -1,4 +1,5 @@
 """Conservative incoming-mail correlation; no network or outbound delivery."""
+import base64
 import hashlib
 import json
 import re
@@ -146,3 +147,50 @@ def match(db,message,mailbox,services,now):
         return next(iter(strong)),"correlated",[]
     if possible:return None,"ambiguous-or-unverified",sorted(possible)[:LIMIT]
     return None,"new",[]
+
+
+def hold(db,key,message,attachments,skipped,mailbox,forced_area,candidates,reason,now):
+    # Keep all evidence, including attachments, without assigning a folio.
+    payload=dict(message={k:v for k,v in message.items() if k!="_inline_cids"},
+        inline_cids=[[k[0],k[1].hex(),v] for k,v in message.get("_inline_cids",{}).items()],
+        attachments=[[a[0],base64.b64encode(bytes(a[1])).decode(),bool(len(a)>2 and a[2])] for a in attachments],
+        skipped=list(skipped),forced_area=forced_area)
+    db.run("""INSERT INTO mail_correlation_review(message,mailbox,sender,subject,candidates,reason,payload,stamp)
+        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(message) DO NOTHING""",key,mailbox,sender(message),
+        str(message.get("subject") or "")[:500],json.dumps(candidates),reason,json.dumps(payload),now)
+
+def review_rows(db):
+    rows=[]
+    for row in db.rows("SELECT message,mailbox,sender,subject,candidates,reason,payload,stamp FROM mail_correlation_review ORDER BY stamp LIMIT 100"):
+        item=dict(row)
+        p=json.loads(item.pop("payload"))
+        item["body"]=str((p["message"].get("body") or {}).get("content") or "")[:4000]
+        item["files"]=[a[0] for a in p["attachments"]]
+        item["candidates"]=[]
+        for iid in json.loads(row["candidates"]):
+            ticket=db.one("""SELECT i.id,i.title,i.impact,f.folio,t.address FROM issues i
+                JOIN mail_threads t ON t.issue=i.id LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?""",iid)
+            if ticket:item["candidates"].append(dict(ticket))
+        rows.append(item)
+    return rows
+
+def resolve_review(db,key,decision):
+    import sqlite3
+    import maildesk
+    lock="" if isinstance(db.conn,sqlite3.Connection) else " FOR UPDATE"
+    row=db.one("SELECT * FROM mail_correlation_review WHERE message=?"+lock,key)
+    if not row:raise ValueError("El correo ya fue revisado o no está disponible.")
+    allowed=json.loads(row["candidates"])
+    if decision=="new":chosen=0
+    elif re.fullmatch(r"[0-9]{1,12}",decision) and int(decision) in allowed:chosen=int(decision)
+    else:raise ValueError("Selecciona una incidencia candidata o crea una nueva.")
+    p=json.loads(row["payload"])
+    message=p["message"]
+    message["_inline_cids"]={(a,bytes.fromhex(b)):c for a,b,c in p["inline_cids"]}
+    files=[(a,base64.b64decode(b),c) for a,b,c in p["attachments"]]
+    identity=maildesk.global_message_identity(message,row["sender"])
+    db.run("DELETE FROM mail_seen WHERE message=?",key)
+    if identity:
+        db.run("DELETE FROM mail_global_seen WHERE identity=? AND issue IS NULL AND mailbox=?",identity,row["mailbox"])
+    maildesk.receive(db,message,files,p["skipped"],row["mailbox"],p["forced_area"],review_decision=chosen)
+    db.run("DELETE FROM mail_correlation_review WHERE message=?",key)
