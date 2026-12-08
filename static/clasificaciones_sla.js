@@ -11,7 +11,9 @@ function select(id,values,label){
 const distinct=values=>[...new Set(values)].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'));
 let selectedArea='',page=0;
 const tones=['blue','violet','teal','amber','rose','indigo'];
-const areaNames=c=>c.areas.length?c.areas:['Sin área asignada'];
+const areaKey=n=>norm(n)==='atencion a clientes (cat)'?'cat':norm(n);
+const canonical=n=>data.departments.find(d=>areaKey(d.name)===areaKey(n))?.name||n;
+const areaNames=c=>c.areas.length?[...new Set(c.areas.map(canonical))]:['Sin área asignada'];
 function configure(){
  const active=data.records.filter(x=>!x.archived),displayed=$('#cls-inactive').checked?data.records:active;
  select('#cls-area',distinct([...data.departments.map(d=>d.name),...displayed.flatMap(areaNames)]),'Todas');
@@ -45,7 +47,7 @@ function draw(){
  if(!items.length)grid.append(el('p','No se encontraron clasificaciones.'));
  if(pages>1){const pager=el('div','','cls-pager'),prev=el('button','‹'),next=el('button','›');prev.disabled=page===0;next.disabled=page===pages-1;prev.setAttribute('aria-label','Página anterior');next.setAttribute('aria-label','Página siguiente');prev.onclick=()=>{page--;draw();};next.onclick=()=>{page++;draw();};pager.append(prev,el('span',(page+1)+' / '+pages),next);host.append(pager);}
 }
-$('#cls-back').onclick=()=>{selectedArea='';page=0;draw();};
+$('#cls-back').onclick=()=>{selectedArea='';$('#cls-area').value='';page=0;draw();};
 const filterDialog=$('#cls-filters-dialog');document.querySelector('#cls-filter').onclick=()=>filterDialog.showModal();
 $('#cls-filter-close').onclick=$('#cls-filter-done').onclick=()=>filterDialog.close();
 $('#cls-reset').onclick=()=>{for(const id of ['#cls-search','#cls-area','#cls-track','#cls-client','#cls-mode'])$(id).value='';$('#cls-inactive').checked=false;selectedArea='';page=0;configure();};

@@ -575,7 +575,7 @@ def portal(db, env, append_header):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
-            if length <= 0 or length > 32000:
+            if length <= 0 or length > (900000 if path=="/clasificaciones" else 32000):
                 raise Notice("Formulario no válido.", 400)
             form = {k:v[-1] for k,v in parse_qs(env["wsgi.input"].read(length).decode()).items()}
         if not session or not hmac.compare_digest(session["csrf"].encode(), form.get("csrf","").encode()):
@@ -1318,7 +1318,7 @@ def portal(db, env, append_header):
             # Solo incluir responsables de proyectos activos que el actor puede seleccionar.
             directory["users"]={a:[u for u in people if int(u["project"]) in allowed] for a,people in directory["users"].items()}
             return page("nueva.html", **ctx,assignment_directory=directory,
-                        assignment_kinds=sla_catalog.choices(db,allowed) if permissions["manage"] else [])
+                        assignment_kinds=classification_workspace.choices(db,allowed,uid,agent) if permissions["manage"] else [])
         project = number(form,"project")
         if project not in allowed:
             raise Notice("Acceso restringido al proyecto.",403)
@@ -1707,7 +1707,7 @@ def portal(db, env, append_header):
         ctx["sla"]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),item["area"],item["state"],now)
         if manage:
             ctx.update(closure_client=closure_catalog.client_for_issue(item),
-                       closure_data=dict(closure_catalog.directory(db,uid,item),classifications=sla_catalog.choices(db,{item["project"]})),
+                       closure_data=dict(closure_catalog.directory(db,uid,item),classifications=classification_workspace.choices(db,{item["project"]},uid,agent)),
                        closure_record=dict(closure_catalog.existing(db,iid),classification=sla_catalog.snapshot(db,iid).get("classification_close","")))
         params=parse_qs(env.get("QUERY_STRING",""))
         loaded=draft if permissions["draft"] and params.get("borrador")==["1"] else {}
@@ -1848,7 +1848,7 @@ def portal(db, env, append_header):
         staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
         staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
         if permissions["manage"] and page_ids:
-            ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
+            ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=classification_workspace.choices(db,{i["project"] for i in issues},uid,agent))
             placeholders=",".join("?" for _ in page_ids)
             ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows(f"SELECT * FROM issue_closure WHERE issue IN ({placeholders})",*page_ids)}
         else:
@@ -1896,7 +1896,7 @@ def portal(db, env, append_header):
             staff_names={u["id"]:u["name"] for staff in directory["users"].values() for u in staff}
             staff_names.update({str(i["assignee"]):i["assigned"] for i in issues if i["assignee"]})
             if permissions["manage"]:
-                ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=sla_catalog.choices(db,{i["project"] for i in issues}))
+                ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=classification_workspace.choices(db,{i["project"] for i in issues},uid,agent))
                 ids={i["id"] for i in issues}
                 ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows("SELECT * FROM issue_closure") if r["issue"] in ids}
             else:

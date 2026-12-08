@@ -64,3 +64,10 @@ def bulk(db,form,priorities,notice,preview):
         db.run("RELEASE SAVEPOINT classification_import")
         raise
     return {"count":len(rows),"preview":preview}
+
+
+def choices(db,projects,uid,agent):
+    rows=sla_catalog.choices(db,projects)
+    if not agent:return rows
+    own=routing_policy.actor_department(db,uid)
+    return [r for r in rows if own and sla_catalog.normalized_area(own) in {sla_catalog.normalized_area(a) for a in r["areas"]}]
