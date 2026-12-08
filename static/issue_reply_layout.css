@@ -212,3 +212,64 @@
     background: #4338ca !important;
     border-color: #4338ca !important;
 }
+
+/* Botón limpio de Adjuntar archivos y Respuestas rápidas alineados */
+.issue-reply-toolbar {
+    align-items: center !important;
+    gap: 8px !important;
+}
+.issue-reply-toolbar .sdp-attach-btn {
+    position: relative !important;
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 34px !important;
+    padding: 0 12px !important;
+    margin: 0 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 7px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    transition: background .12s, border-color .12s !important;
+}
+.issue-reply-toolbar .sdp-attach-btn:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
+.issue-reply-toolbar .sdp-attach-btn:focus-within {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+}
+.issue-reply-toolbar .sdp-attach-btn input[type="file"] {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0 0 0 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+.issue-reply-toolbar .issue-quick-trigger {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 7px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+.issue-reply-toolbar .issue-quick-trigger:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
