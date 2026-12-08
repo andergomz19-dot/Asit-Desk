@@ -271,9 +271,9 @@ def main():
         assert not iam_catalogs.effective(db,agent,"Agente")["help_ai"]
         call("/ayuda",status=403)
         call("/api/ayuda",data=query,api=True,status=403)
-        assert b'href="/ayuda"' not in call("/")
+        assert b'href="/ayuda"' not in call("/configuracion-general")
         call("/roles",cookie="admin",data=matrix("user",agent,{"help":"inherit","help_ai":"inherit"}),status=303)
-        assert b'href="/ayuda"' in call("/")
+        assert b'href="/ayuda"' in call("/configuracion-general")
         with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
             for _ in range(6):call("/api/ayuda",cookie="second",data=query,api=True)
             call("/api/ayuda",cookie="second",data=query,api=True,status=429)
