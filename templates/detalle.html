@@ -14,9 +14,8 @@
   <div class="sdp-main-col">
     <header class="sdp-ticket-header" aria-labelledby="issue-detail-title">
       <div class="sdp-back-row">
-        <a class="sdp-back-link" href="/incidencias">
+        <a class="sdp-back-link" href="/incidencias" title="Volver a incidencias" aria-label="Volver a incidencias">
           <span class="sdesk-page-btn" aria-hidden="true">{{art('chevron-left')}}</span>
-          <span>Volver a incidencias</span>
         </a>
       </div>
 
@@ -24,8 +23,6 @@
         <h1 id="issue-detail-title"><span class="sdp-folio-num">#{{folio_num}}</span> {{item.title}}</h1>
         <div class="sdp-meta-line">
           <span>Solicitado por <strong>{{requester_name|default('Nombre no disponible',true)}}</strong></span>
-          <span class="sdp-meta-sep" aria-hidden="true">·</span>
-          <span>Prioridad: <strong>{{item.priority}}</strong></span>
           <span class="sdp-meta-sep" aria-hidden="true">·</span>
           <span>Última actividad: {{item.updated|fecha}}</span>
         </div>
