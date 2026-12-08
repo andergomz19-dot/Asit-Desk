@@ -490,7 +490,7 @@ with sync_playwright() as playwright:
         expect(page.locator(".issue-detail-layout")).to_be_visible()
         expect(page.locator(".issue-detail-summary")).to_contain_text("María Pérez")
         expect(page.locator(".issue-detail-summary")).to_contain_text("maria@example.test")
-        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Responder"),(".issue-history h2","Historial de la incidencia")):
+        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Respuesta"),(".issue-history h2","Historial de la incidencia")):
             heading=page.locator(selector).first
             heading.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
             expect(heading).to_have_text(label)
