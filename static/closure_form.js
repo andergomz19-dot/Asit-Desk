@@ -83,7 +83,7 @@
       }
       const result=await response.json();
       if(!response.ok||!result.ok)throw new Error(result.error||'No se pudo guardar la incidencia.');
-      if(typeof result.location!=='string'||!/^\/incidencias(?:\/\d+(?:\?resultado=reasignada)?|\?resultado=(?:resuelta|cerrada)&folio=\d+)$/.test(result.location)){
+      if(typeof result.location!=='string'||!/^\/incidencias(?:\/\d+(?:\?resultado=reasignada)?|\?resultado=reasignada|\?resultado=(?:resuelta|cerrada)&folio=\d+)$/.test(result.location)){
         throw new Error('La respuesta del servidor no pudo verificarse. Consulta la bandeja antes de reenviar.');
       }
       location.assign(result.location);

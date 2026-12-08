@@ -159,9 +159,37 @@ def main():
         assert b'<option value="reasignar">Reasignar</option>' in supervisor_html
         assert b'<option value="Redes Farmacia">Redes Farmacia</option>' in supervisor_html
         assert ('<option value="'+area+'">').encode() not in supervisor_html
-        assert b'value="reasignar"' not in call(detail_url)
+        assert b'value="reasignar"' in call(detail_url)
         submit=dict(action="send",version=now,state="reasignar",reassignment_area="Redes Farmacia",body="")
+        # Direct area edits and raw Escalada are still forbidden.
+        call(detail_url,data=dict(submit,state="Escalada"),status=403)
+        call(detail_url,data=dict(submit,state="En atención",area="Redes Farmacia"),status=400)
+        call(detail_url,data=dict(submit,reassignment_area=area),status=400)
+        call(detail_url,data=dict(submit,reassignment_area="Área inexistente"),status=400)
+        call(detail_url,data=submit,csrf="incorrecto",status=403)
+        call(detail_url,cookie="other",data=submit,status=404)
+        db.run("INSERT INTO user_permissions VALUES(?,?,?)",agent,"reassign_department",0);db.conn.commit()
+        assert b'value="reasignar"' not in call(detail_url)
         call(detail_url,data=submit,status=403)
+        db.run("DELETE FROM user_permissions WHERE uid=? AND permission=?",agent,"reassign_department");db.conn.commit()
+        # Separate real agent handoff, including an unclassified issue already routed to own area.
+        handoff=desk.issue_lifecycle.create(db,pid,"Reasignación agente","Prueba","Media","En atención",agent,agent,now)
+        desk.assign_folio(db,handoff,"pemex")
+        db.run("INSERT INTO issue_class VALUES(?,?,?)",handoff,"",area)
+        db.conn.commit()
+        handoff_url="/incidencias/"+str(handoff)
+        assert b'value="reasignar"' in call(handoff_url)
+        call(handoff_url,data=dict(submit,version=now-1),status=409)
+        call(handoff_url,data=dict(submit,assignee=other,kind="official-sla-1",priority="Alta"),status=303)
+        moved=db.one("SELECT state,assignee,priority FROM issues WHERE id=?",handoff)
+        assert moved["state"]=="Escalada" and moved["assignee"] is None and moved["priority"]=="Media"
+        assert db.one("SELECT area,kind FROM issue_class WHERE issue=?",handoff)["area"]=="Redes Farmacia"
+        assert db.one("SELECT kind FROM issue_class WHERE issue=?",handoff)["kind"]==""
+        assert db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",handoff,"%Reasignación:%")
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out WHERE issue=?",handoff)["n"]==1
+        call(handoff_url,status=404)
+        call(handoff_url,cookie="other")
+        assert "Incidencia reasignada correctamente".encode() in call("/incidencias?resultado=reasignada")
         call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area=""),status=400)
         call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area=area),status=400)
         call(detail_url,cookie="supervisor",data=dict(submit,reassignment_area="Área inexistente"),status=400)
