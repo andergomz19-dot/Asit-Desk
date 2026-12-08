@@ -48,6 +48,8 @@ def install(db, ident):
         "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
+    import mail_correlation
+    mail_correlation.install(db)
 
 def display_requester_name(value):
     """A display name, never an address or a fabricated name."""
@@ -625,17 +627,25 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         queue_update(db,iid,follower["state"],follower["state"],["Se recibió un comentario de seguimiento."])
         return
     conversation = mailbox + ":" + (message.get("conversationId") or message["id"])
-    thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
-        WHERE o.conversation=? AND t.address=?""",conversation,address)
+    import mail_correlation
+    thread, correlation_reason = mail_correlation.match(db,message,address,mailbox,conversation,subject,body,automatic)
+
     event_body = "De: " + address + "\n" + body
     chat_id=None
     if thread:
         iid = thread["issue"]
-        if from_bi or mailbox.casefold()==BI_FORWARDER:
-            prefer_bi_duplicate(db,iid,uid,now)
-        db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        original_sender=thread["address"]==address
+        same_mailbox=thread["conversation"].startswith(mailbox+":")
+        if original_sender and same_mailbox:
+            if from_bi or mailbox.casefold()==BI_FORWARDER:
+                prefer_bi_duplicate(db,iid,uid,now)
+            db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        # Keep the original requester and outbound Graph pointer unchanged
+        # for other participants or cross-mailbox replies.
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
-               iid,"Solicitante · correo",body,now)["id"]
+               iid,"Solicitante · correo" if original_sender else "Participante · "+address,body,now)["id"]
+        audit=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Seguimiento por correo: "+correlation_reason,now)["id"]
+        db.run("INSERT INTO internal_events VALUES(?)",audit)
         previous=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
             FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?"""+(" FOR UPDATE OF i" if not isinstance(db.conn,__import__("sqlite3").Connection) else ""),iid)
         if not automatic and previous["state"]=="Resuelta" and db.run(
@@ -699,9 +709,14 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         folio = assign_folio(db,iid,client)
         if client:
             db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
+        if correlation_reason:
+            audit=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Revisión de posible seguimiento: "+correlation_reason+"; se conserva como incidencia independiente.",now)["id"]
+            db.run("INSERT INTO internal_events VALUES(?)",audit)
         if not automatic and not is_service_address(db,address):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
+    if not automatic:
+        mail_correlation.remember(db,iid,message,address,conversation,mailbox,original=not thread)
     if identity:
         db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
@@ -957,6 +972,10 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
                 if exc.code == 404:
                     continue
                 raise
+            # Legacy cases predate participant metadata. Recover only the known
+            # original sender's message from this mailbox when needed.
+            import mail_correlation
+            mail_correlation.hydrate_legacy(db,message,mailbox,lambda mid:graph(graph_root+"/messages/"+quote(mid,safe="")+"?$select=id,conversationId,internetMessageId,from,toRecipients,ccRecipients,internetMessageHeaders,subject",token))
             # Inline-only emails report hasAttachments=false. Enumerate the
             # actual attachment collection instead of trusting that flag.
             inline_cids={}
