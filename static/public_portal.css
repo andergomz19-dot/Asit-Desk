@@ -40,3 +40,12 @@
 .pp-mascot-toggle{position:relative;z-index:1;pointer-events:auto;max-width:100%;border:1px solid #8da9d2!important;background:#213a64!important;color:#f0f9ff!important;border-radius:20px!important;min-height:34px;padding:5px 12px!important;font-size:.73rem!important;cursor:pointer}
 .pp-mascot-toggle:focus-visible{outline:2px solid #67e8f9;outline-offset:3px}
 @media(max-width:760px){.pp-mascot{width:128px;max-width:100%;margin:5px auto 7px;gap:2px}.pp-mascot-stage{height:172px}.pp-mascot-bubble{font-size:.68rem;padding:4px 6px}.pp-mascot-still img{max-height:calc(100% - 32px)}.pp-mascot-toggle{min-height:36px;font-size:.68rem!important}}
+
+/* Contextual guidance beside the current form step; never covers fields. */
+.pp-guide{display:grid;grid-template-columns:clamp(48px,7vw,72px) minmax(0,1fr);align-items:center;gap:10px;margin:0 0 16px;min-width:0;scroll-margin-top:16px}
+.pp-guide>img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:contain;filter:drop-shadow(0 3px 5px #18356822)}
+.pp-guide-bubble{position:relative;min-width:0;background:linear-gradient(125deg,#eef7ff,#f6f8ff);border:1px solid #c9def5;border-radius:14px;padding:11px 13px;box-shadow:0 4px 14px #2041680b}
+.pp-guide-bubble:before{content:"";position:absolute;left:-6px;top:24px;width:10px;height:10px;transform:rotate(45deg);background:#eff7ff;border-left:1px solid #c9def5;border-bottom:1px solid #c9def5}
+.pp-guide-label{display:block;font-size:.65rem;font-weight:750;color:#315b9e;letter-spacing:.07em}
+.pp-guide .pp-guide-bubble p{font-size:.83rem;line-height:1.45;color:#233d60;margin:4px 0 0;overflow-wrap:anywhere}
+@media(max-width:760px){.pp-guide{gap:7px;margin-bottom:12px}.pp-guide-bubble{padding:9px 10px}.pp-guide .pp-guide-bubble p{font-size:.8rem}}
