@@ -47,14 +47,15 @@
   const reassignment = follow.querySelector('#issue-reassign');
   const area = follow.elements.namedItem('reassignment_area');
   const isReassigning = () => state.value==='reasignar';
-  const idleLabel = send.textContent;
+  const idleLabel = send.getAttribute("aria-label")||"Enviar";
+  function labelSend(label){send.setAttribute("aria-label",label);send.title=label==="Enviar"?"Enviar · revisar vista previa":label;}
   function showReassignment(){
     if(!reassignment||!area)return;
     const active=isReassigning();
     reassignment.hidden=!active;
     area.disabled=!active;
     area.required=active;
-    send.textContent=active?'Confirmar reasignación':idleLabel;
+    labelSend(active?'Confirmar reasignación':idleLabel);
   }
   state.addEventListener('change',()=>{showClassification();showReassignment();});
   showReassignment();
@@ -75,7 +76,7 @@
     saving=true;send.disabled=true;follow.setAttribute('aria-busy','true');
     const controls=[...follow.querySelectorAll('button, input, textarea, select')].filter(el=>!el.disabled);
     controls.forEach(el=>el.disabled=true);
-    send.textContent='Enviando…';
+    labelSend('Enviando…');
     try{
       const response=await fetch(location.pathname,{method:'POST',headers:{Accept:'application/json'},body:payload,credentials:'same-origin'});
       if(!response.headers.get('content-type')?.includes('application/json')){
@@ -91,7 +92,7 @@
     }catch(err){
       followError.textContent=err instanceof TypeError?'Error de conexión. Verifica el estado de la solicitud antes de volver a enviar.':err.message;
       controls.forEach(el=>el.disabled=false);
-      saving=false;send.textContent=idleLabel;follow.removeAttribute('aria-busy');
+      saving=false;labelSend(idleLabel);follow.removeAttribute('aria-busy');
       showReassignment();
       showClassification();
       followError.focus();
