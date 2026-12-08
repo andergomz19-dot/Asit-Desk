@@ -958,7 +958,9 @@ def portal(db, env, append_header):
             return 200,[("Content-Type","application/json")],json.dumps({
                 "new_issue":notifications.latest_new_issue(db,uid,admin,permissions["manage"] and permissions["tickets"] and permissions["notifications"]),"count":unread,"direct":sum(a["kind"]=="direct" and a["stamp"]>seen for a in alerts),"latest":f"{alerts[0]['kind']}:{alerts[0]['id']}:{alerts[0]['stamp']}" if unread else ""
             }).encode()
-        return page("notificaciones.html",**ctx,alerts=alerts[:50],unread=unread,
+        return page("notificaciones.html",**ctx,alerts=alerts,unread=unread,
+                    groups=notifications.grouped_browser(db,alerts,seen),
+                    pending=notifications.operational_pending(db,uid,admin,permissions["manage"] and permissions["tickets"]),
                     through=alerts[0]["stamp"] if alerts else seen,seen=seen)
     staff_file=re.fullmatch(r"/chat-interno/archivo/([1-9][0-9]{0,9})",path)
     if staff_file and method=="GET":

@@ -33,7 +33,7 @@ function pagerFor(container,rows){
  prev.onclick=()=>{page--;draw();};next.onclick=()=>{page++;draw();};window.addEventListener('resize',draw);draw();
 }
 if(section==='seguridad'){const table=main.querySelector('table');if(table)pagerFor(table.closest('.table-wrap')||table,[...table.querySelectorAll('tbody tr')]);}
-if(section==='notificaciones'){const notice=main.querySelector('[data-notification-content]');if(notice)pagerFor(notice,[...notice.querySelectorAll('article.row')]);}
+
 function fit(){if(!main.classList.contains('uw-fit'))return;const top=main.getBoundingClientRect().top;main.style.setProperty('--uw-height',Math.max(240,innerHeight-top-8)+'px');}
 fit();window.addEventListener('resize',fit);
 })();

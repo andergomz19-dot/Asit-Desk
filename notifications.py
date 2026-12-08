@@ -137,3 +137,50 @@ def deliver_email(db,token,graph,graph_root,now):
         else:
             status("enviada")
         db.conn.commit()
+
+
+def grouped_browser(db,alerts,seen):
+    """Collapse repeated events without changing delivery or unread cursor semantics."""
+    definitions=(
+        ("reminder","Recordatorios de atención","amber"),
+        ("new_issue","Nuevas incidencias","blue"),
+        ("chat","Conversaciones de incidencias","teal"),
+        ("direct","Mensajes internos","violet"),
+        ("issue","Actividad de incidencias","slate"),
+    )
+    refs=sorted({a["ref"] for a in alerts if a["kind"]!="direct"})
+    states={}
+    if refs:
+        marks=",".join("?" for _ in refs)
+        states={x["id"]:x["state"] for x in db.rows("SELECT id,state FROM issues WHERE id IN ("+marks+")",*refs)}
+    result=[]
+    for kind,label,color in definitions:
+        rows={}
+        for a in alerts:
+            if a["kind"]!=kind:continue
+            key=a["ref"]
+            if key not in rows:
+                state=states.get(key) if kind!="direct" else None
+                rows[key]=dict(ref=key,label=a["label"],stamp=a["stamp"],state=state,count=0,unread=0,
+                    href=("/chat-interno/" if kind=="direct" else "/incidencias/")+str(key)+("/chat" if kind=="chat" else ""))
+            rows[key]["count"]+=1
+            rows[key]["unread"]+=int(a["stamp"]>seen)
+        items=sorted(rows.values(),key=lambda x:(bool(x["unread"]),x["stamp"]),reverse=True)
+        result.append(dict(kind=kind,label=label,color=color,items=items,unread=sum(x["unread"] for x in items),count=sum(x["count"] for x in items)))
+    return result
+
+def operational_pending(db,uid,admin,manage):
+    """Current work, independent of whether a notification has been read."""
+    if not manage:return []
+    import routing_policy
+    predicate,args=routing_policy.issue_scope(db,uid,admin)
+    result=[]
+    for key,label,condition,params in (
+        ("assigned","Mis incidencias pendientes","i.assignee=?",(uid,)),
+        ("unassigned","Incidencias por asignar","i.assignee IS NULL",()),
+    ):
+        where=" WHERE ("+predicate+") AND "+condition+" AND i.state NOT IN ('Resuelta','Cerrada')"
+        total=db.one("SELECT COUNT(*) AS n FROM issues i"+where,*args,*params)["n"]
+        rows=db.rows("SELECT i.id,i.state,COALESCE(f.folio,i.title) AS label FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id"+where+" ORDER BY i.updated DESC,i.id DESC LIMIT 50",*args,*params)
+        result.append(dict(key=key,label=label,total=total,items=[dict(x) for x in rows]))
+    return result
