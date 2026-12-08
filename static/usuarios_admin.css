@@ -13,3 +13,6 @@
 @media(max-width:550px){#iam-directory{padding:.55rem}.iam-kpi{padding:.65rem}.iam-two,.iam-projects{grid-template-columns:1fr}.iam-header button{width:100%}}
 
 .iam-chip.department.tone-0{background:var(--iam-info-bg);color:var(--iam-blue)}.iam-chip.department.tone-1{background:var(--iam-green-bg);color:var(--iam-green)}.iam-chip.department.tone-2{background:var(--iam-violet-bg);color:var(--iam-violet)}.iam-chip.department.tone-3{background:var(--iam-amber-bg);color:var(--iam-amber)}.iam-chip.department.tone-4{background:var(--iam-red-bg);color:var(--iam-red)}.iam-chip.department.tone-5{background:var(--iam-info-bg);color:var(--iam-blue)}
+
+/* Compact, accessible multi-selection in the user directory. */
+#iam .iam-select-cell{width:42px;min-width:42px;text-align:center;padding:4px!important}#iam .iam-select-cell input{width:18px;height:18px;accent-color:var(--iam-blue);cursor:pointer}#iam .iam-select-cell input:disabled{cursor:not-allowed;opacity:.45}#iam .iam-bulk-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}#iam .iam-bulk-toolbar button{padding:4px 9px;font-size:.75rem}#iam .iam-bulk-list{max-height:150px;overflow:auto;margin:0;padding-inline-start:22px;font-size:.8rem}#iam .iam-toolbar{gap:8px;flex-wrap:wrap}#iam .iam-table tr:has(.iam-row-check:checked){background:var(--iam-info-bg)}#iam [hidden]{display:none!important}
