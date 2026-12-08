@@ -45,6 +45,7 @@ function render(){
  host.append(wrap);paginate(wrap,b);
  }else if(tab==='roles'){
  const layout=el('div');layout.className='catalog-role-layout';const list=el('div');list.className='catalog-role-list';const detail=el('div');
+ if(data.directory.can_manage_permissions){const matrixLink=el('a','Matriz avanzada de permisos');matrixLink.href='/roles?kind=all';matrixLink.className='access-client-directory';host.append(matrixLink);}
  const ordered=[...data.roles].sort((a,b)=>{const ranks=['Superusuario','Administrador','Supervisor','Agente','Usuario'];return (ranks.includes(a.name)?ranks.indexOf(a.name):9)-(ranks.includes(b.name)?ranks.indexOf(b.name):9)||a.name.localeCompare(b.name)});const current=ordered.find(r=>r.name===role)||ordered[0];if(!current)return;role=current.name;
  for(const r of ordered){const b=btn(r.name+' · '+r.members,()=>{role=r.name;render();});b.setAttribute('aria-current',String(r.name===role));list.append(b);}
  detail.append(el('h3',current.name),el('p',current.description||'Permisos operativos del perfil.'));

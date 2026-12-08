@@ -25,6 +25,15 @@ if(section==='ayuda')iconize(main.querySelector('#help-send'),'send','green');
 function userIcons(){for(const b of main.querySelectorAll('.iam-actions button[data-action]'))iconize(b,({edit:'edit',clients:'user',password:'key',status:'check',delete:'trash'})[b.dataset.action],b.dataset.action==='delete'?'red':b.dataset.action==='status'?'amber':'blue');}
 if(section==='usuarios'||section==='control-de-acceso')userIcons();
 const directory=main.querySelector('#iam-rows');if(directory)new MutationObserver(userIcons).observe(directory,{childList:true,subtree:true});
+function pagerFor(container,rows){
+ if(!container||rows.length<2)return;
+ let page=0,size=1;
+ const nav=document.createElement('div');nav.className='uw-pager';const prev=document.createElement('button'),next=document.createElement('button'),label=document.createElement('span');prev.type=next.type='button';prev.textContent='‹';next.textContent='›';prev.setAttribute('aria-label','Página anterior');next.setAttribute('aria-label','Página siguiente');label.setAttribute('aria-live','polite');nav.append(prev,label,next);container.after(nav);
+ function draw(){const per=Math.max(1,Math.floor((innerHeight-container.getBoundingClientRect().top-90)/48));size=Math.min(30,per);const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.max(0,Math.min(page,pages-1));rows.forEach((row,index)=>row.hidden=index<page*size||index>=(page+1)*size);label.textContent=(page+1)+' / '+pages+' · '+rows.length+' registros';prev.disabled=page===0;next.disabled=page>=pages-1;}
+ prev.onclick=()=>{page--;draw();};next.onclick=()=>{page++;draw();};window.addEventListener('resize',draw);draw();
+}
+if(section==='seguridad'){const table=main.querySelector('table');if(table)pagerFor(table.closest('.table-wrap')||table,[...table.querySelectorAll('tbody tr')]);}
+if(section==='notificaciones'){const notice=main.querySelector('[data-notification-content]');if(notice)pagerFor(notice,[...notice.querySelectorAll('article.row')]);}
 function fit(){if(!main.classList.contains('uw-fit'))return;const top=main.getBoundingClientRect().top;main.style.setProperty('--uw-height',Math.max(240,innerHeight-top-8)+'px');}
 fit();window.addEventListener('resize',fit);
 })();
