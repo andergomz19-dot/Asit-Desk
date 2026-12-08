@@ -98,7 +98,8 @@ def digest(value):
 
 
 _RE_MAILTO_DUP = re.compile(r"<mailto:[^>]+>", re.IGNORECASE)
-_RE_CID_LINE = re.compile(r"(?m)^\s*\[cid:[^\]]+\]\s*$\n?")
+_RE_CID_LINE = re.compile(r"(?m)^\s*(?:\[cid:[^\]]+\]\s*)+\s*$\n?", re.IGNORECASE)
+_RE_CID_TOKEN = re.compile(r"[ \t]*\[cid:[^\]]+\][ \t]*", re.IGNORECASE)
 _RE_OUTLOOK_WARN = re.compile(
     r"(?im)^\s*(?:No suele recibir correo electr[oó]nico de\b[^\r\n]*|You don'?t often get email from\b[^\r\n]*)\s*$\n?"
 )
@@ -127,7 +128,9 @@ def _clean_mail_text(text):
     out = _RE_MAILTO_DUP.sub("", text or "")
     out = _RE_OUTLOOK_WARN.sub("", out)
     out = _RE_CID_LINE.sub("", out)
+    out = _RE_CID_TOKEN.sub(" ", out)
     out = _RE_HR_LINE.sub("", out)
+    out = re.sub(r"(?m)^[ \t]+$", "", out)
     out = re.sub(r"\n{3,}", "\n\n", out)
     return out.strip()
 
@@ -1667,9 +1670,10 @@ def portal(db, env, append_header):
                     explanation={}
                     client,project,kind,area,assignee=maildesk.classify_mail(db,item["title"],item["impact"],intake["project"],explanation,allow_ai=False)
                     details.update(reason=explanation.get("reason",""),area=area or "",classification=kind["name"] if kind else "",project_pending=explanation.get("project_pending",False))
-        attached=db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage))
         raw_inline=db.rows("""SELECT f.id,f.filename,f.content FROM issue_files f JOIN mail_inline_images m ON m.file=f.id
             WHERE f.issue=? AND (?=1 OR f.id NOT IN(SELECT file FROM internal_files)) ORDER BY f.id""",iid,int(manage))
+        inline_ids={r["id"] for r in raw_inline}
+        attached=[r for r in db.rows("SELECT id,filename FROM issue_files WHERE issue=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files)) ORDER BY id",iid,int(manage)) if r["id"] not in inline_ids]
         inline_all=[]
         for r in raw_inline:
             is_sig=bool(re.search(r"firma|signature|logo|footer|pie|banner",r["filename"] or "",re.I))
@@ -1679,12 +1683,12 @@ def portal(db, env, append_header):
                     from PIL import Image as _PILImage
                     with _PILImage.open(_io.BytesIO(bytes(r["content"]))) as _im:
                         w,h=_im.size
-                        if h>0 and ((w/h>=2.25 and h<=650) or (w<=120 and h<=120)):
+                        if h>0 and ((w/h>=2.25 and h<=650) or (w<=360 and h<=360)):
                             is_sig=True
                 except Exception:
                     pass
             inline_all.append({"id":r["id"],"filename":r["filename"],"is_signature":is_sig})
-        event_files=workflow.history_files(db,iid,manage)
+        event_files={eid:[f for f in grp if f["id"] not in inline_ids] for eid,grp in workflow.history_files(db,iid,manage).items()}
         linked_ids={f["id"] for group in event_files.values() for f in group}
         ctx.update(event_files=event_files,unlinked_files=[f for f in attached if f["id"] not in linked_ids])
         pending=db.rows("""SELECT COALESCE(d.status,'en cola') AS status FROM mail_out o LEFT JOIN outbox_delivery d ON d.outgoing=o.id
@@ -1735,13 +1739,16 @@ def portal(db, env, append_header):
             for idx,chunk in enumerate(parts):
                 if idx%2==0:
                     cleaned=chunk.strip("\n")
-                    if cleaned:
+                    if cleaned.strip():
                         segs.append({"kind":"text","text":cleaned})
                 else:
                     fid=int(chunk)
                     img=inline_by_id.get(fid)
                     if img:
-                        segs.append({"kind":"image","image":img})
+                        if segs and segs[-1]["kind"]=="image_row":
+                            segs[-1]["images"].append(img)
+                        else:
+                            segs.append({"kind":"image_row","images":[img]})
                         placed_inline.add(fid)
             msg["segments"]=segs
         # Unplaced inline images: content photos first, email signatures always at the bottom.

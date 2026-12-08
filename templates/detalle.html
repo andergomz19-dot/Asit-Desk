@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261207-rich4"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=1"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=2"></script><script defer src="/static/rich_reply.js?v=2"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-inline1"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=1"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=2"></script><script defer src="/static/rich_reply.js?v=2"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art %}
 {% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
@@ -62,7 +62,9 @@
         <div class="sdesk-tl-content">
           {% if msg.segments|default([]) %}
             {% for seg in msg.segments %}
-              {% if seg.kind=='image' and permissions.get('download',true) %}
+              {% if seg.kind=='image_row' and permissions.get('download',true) %}
+              <div class="issue-inline-row">{% for img in seg.images %}<figure class="issue-inline-figure {{'is-signature' if img.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{img.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" alt="{{img.filename}}" loading="lazy" decoding="async"></a></figure>{% endfor %}</div>
+              {% elif seg.kind=='image' and permissions.get('download',true) %}
               <figure class="issue-inline-figure {{'is-signature' if seg.image.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{seg.image.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" alt="{{seg.image.filename}}" loading="lazy" decoding="async"></a></figure>
               {% elif seg.kind=='text' %}
               <p class="prose sdesk-tl-body">{{seg.text}}</p>
@@ -80,7 +82,9 @@
   <h3>Descripción e impacto</h3>
   {% if request_thread|default([]) and request_thread[0].segments|default([]) %}
     {% for seg in request_thread[0].segments %}
-      {% if seg.kind=='image' and permissions.get('download',true) %}
+      {% if seg.kind=='image_row' and permissions.get('download',true) %}
+      <div class="issue-inline-row">{% for img in seg.images %}<figure class="issue-inline-figure {{'is-signature' if img.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{img.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" alt="{{img.filename}}" loading="lazy" decoding="async"></a></figure>{% endfor %}</div>
+      {% elif seg.kind=='image' and permissions.get('download',true) %}
       <figure class="issue-inline-figure {{'is-signature' if seg.image.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{seg.image.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" alt="{{seg.image.filename}}" loading="lazy" decoding="async"></a></figure>
       {% elif seg.kind=='text' %}
       <p class="prose">{{seg.text}}</p>

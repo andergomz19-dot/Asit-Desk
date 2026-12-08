@@ -842,25 +842,31 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,bac
             else:missing.append(entry)
         files=missing
     if files:
-        if chat_id is None:
-            chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
-                           iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
-        file_ids=[]
+        real_file_ids=[]
+        real_file_names=[]
         for entry in files:
             filename,data=entry[:2]
+            is_inline=bool(len(entry)>2 and entry[2])
             fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,filename,data)["id"]
-            if len(entry)>2 and entry[2]:
+            if is_inline:
                 db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",fid)
                 key=(filename,hashlib.sha256(data).digest())
                 if key in cids:
                     cid_map[cids[key]]=fid
-            db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
-            file_ids.append(fid)
-        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
-               "Archivos recibidos por correo: "+", ".join(entry[0] for entry in files),now)["id"]
-        from workflow import link_event_files
-        link_event_files(db,event,file_ids)
-        db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
+            else:
+                real_file_ids.append(fid)
+                real_file_names.append(filename)
+        if real_file_ids:
+            if chat_id is None:
+                chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
+                               iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
+            for fid in real_file_ids:
+                db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
+                   "Archivos recibidos por correo: "+", ".join(real_file_names),now)["id"]
+            from workflow import link_event_files
+            link_event_files(db,event,real_file_ids)
+            db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
     if html_body and cid_map and not backfill:
         marked=html_to_body_with_markers(html_body,cid_map)
         if marked:
