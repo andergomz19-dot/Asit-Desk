@@ -526,6 +526,9 @@ def global_message_identity(message,address):
 
 
 def prefer_bi_duplicate(db,iid,uid,now):
+    from incident_merge import principal
+    if principal(db,iid) is not None:
+        return
     # Preserve the folio, existing conversation and work already in progress.
     # Only untouched new tickets are automatically rerouted.
     from routing_policy import active_departments
@@ -638,15 +641,38 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     event_body = "De: " + address + "\n" + body
     chat_id=None
     if thread:
-        iid = thread["issue"]
-        if from_bi or mailbox.casefold()==BI_FORWARDER:
+        source = thread["issue"]
+        from incident_merge import principal
+        target = principal(db,source)
+        # The original validated thread remains the authorization key. Only
+        # consolidate new replies when the main ticket still has the same sender.
+        iid = source
+        if target is not None:
+            destination = db.one("""SELECT t.address,i.project,p.name,COALESCE(c.client,pc.client) AS client
+                FROM mail_threads t JOIN issues i ON i.id=t.issue JOIN projects p ON p.id=i.project
+                LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
+                WHERE t.issue=?""",target)
+            origin = db.one("""SELECT i.project,p.name,COALESCE(c.client,pc.client) AS client
+                FROM issues i JOIN projects p ON p.id=i.project
+                LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
+                WHERE i.id=?""",source)
+            if (destination and destination["address"].strip().casefold()==address
+                    and destination["project"]==origin["project"]
+                    and (destination["client"] or project_client(destination["name"])) ==
+                        (origin["client"] or project_client(origin["name"]))):
+                iid = target
+        if target is None and (from_bi or mailbox.casefold()==BI_FORWARDER):
             prefer_bi_duplicate(db,iid,uid,now)
-        db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],source)
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
                iid,"Solicitante · correo",body,now)["id"]
         previous=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
             FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?"""+(" FOR UPDATE OF i" if not isinstance(db.conn,__import__("sqlite3").Connection) else ""),iid)
-        if not automatic and previous["state"]=="Resuelta" and db.run(
+        if target is not None and iid==source:
+            # The principal context changed. Keep the message only in its
+            # original, permission-scoped history; do not reactivate it or mail anyone.
+            pass
+        elif not automatic and previous["state"]=="Resuelta" and db.run(
             "UPDATE issues SET state='En atención' WHERE id=? AND state='Resuelta'", iid
         ).rowcount:
             sla_catalog.update(db,dict(previous),previous["area"],previous["kind"],"En atención",uid,now,ValueError)
@@ -656,7 +682,8 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         elif not automatic:
             current=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
             queue_update(db,iid,current,current,["Se recibió tu respuesta por correo."])
-        db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
+        if target is None or iid==target:
+            db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?", now, now, iid)
     else:
         owner = __import__("superuser").owner(db)
         pid = intake_project(db,"mail",PROJECT,"Solicitudes recibidas por correo electrónico",owner)

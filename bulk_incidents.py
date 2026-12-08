@@ -4,6 +4,7 @@ import re
 import secrets
 import access_policy
 import incident_triage
+import incident_merge
 import routing_policy
 import sla_catalog
 import closure_catalog
@@ -80,7 +81,10 @@ def execute(db,form,issue_query,uid,admin,permissions,states,priorities,now,noti
             solution=""
     directory=incident_triage.directory(db,uid,True,now)
     results=[]
-    for iid in selected(form,notice):
+    selection=selected(form,notice)
+    for iid in sorted(selection):
+        incident_merge.writable(db,iid,notice)
+    for iid in selection:
         row=db.one(issue_query+" WHERE i.id=?",iid)
         if not row or row["state"] in ("Resuelta","Cerrada"):
             results.append(dict(folio=str(iid),ok=False,message="No disponible o ya finalizada"))

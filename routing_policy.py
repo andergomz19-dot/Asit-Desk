@@ -1,5 +1,6 @@
 """Shared, server-side routing policy for manual, mail and chat assignment."""
 import iam_catalogs
+from incident_merge import ACTIVE
 from sla_catalog import normalized_area
 
 def active_departments(db):
@@ -60,11 +61,12 @@ def global_operations(db,uid,admin=False):
     role=actor_role(db,uid)
     return bool(admin or role=="Supervisor" or (role and iam_catalogs.effective(db,uid,role).get("admin_global",False)))
 
-def issue_scope(db,uid,admin=False):
+def issue_scope(db,uid,admin=False,archived=False):
     """SQL predicate for alias i. Agents cannot bypass department via grants."""
+    active="" if archived else ACTIVE+" AND "
     if global_operations(db,uid,admin):
-        return "1=1",()
-    membership="EXISTS(SELECT 1 FROM members sm WHERE sm.project=i.project AND sm.uid=?)"
+        return active+"1=1",()
+    membership=active+"EXISTS(SELECT 1 FROM members sm WHERE sm.project=i.project AND sm.uid=?)"
     if actor_role(db,uid)!="Agente":
         return membership,(uid,)
     own=actor_department(db,uid)
@@ -74,8 +76,8 @@ def issue_scope(db,uid,admin=False):
     match=" OR ".join("LOWER(TRIM(sc.area))=LOWER(?)" for _ in aliases)
     return membership+" AND EXISTS(SELECT 1 FROM issue_class sc WHERE sc.issue=i.id AND ("+match+"))",(uid,*aliases)
 
-def can_view_issue(db,uid,admin,iid):
-    predicate,args=issue_scope(db,uid,admin)
+def can_view_issue(db,uid,admin,iid,archived=False):
+    predicate,args=issue_scope(db,uid,admin,archived)
     return bool(db.one("SELECT i.id FROM issues i WHERE i.id=? AND "+predicate,iid,*args))
 
 def authorized_areas(db,uid,admin):

@@ -46,7 +46,7 @@ def dispatch(db, now, issue=None, agent=None):
         AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id)
         """+"".join(" AND "+f for f in filters)+"""
         ORDER BY i.id,(SELECT COUNT(*) FROM issues work WHERE work.assignee=u.id
-            AND work.state NOT IN ('Resuelta','Cerrada')),u.id""",*args)
+            AND work.state NOT IN ('Resuelta','Cerrada') AND NOT EXISTS(SELECT 1 FROM issue_merges im WHERE im.duplicate=work.id)),u.id""",*args)
     eligible={}
     permissions={}
     match=None

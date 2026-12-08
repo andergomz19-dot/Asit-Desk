@@ -25,6 +25,8 @@ def delete(db,iid,actor,version,confirmation,reason,now,pg,notice):
     if pg and not db.one("SELECT pg_try_advisory_xact_lock(71833421) AS acquired")["acquired"]:
         raise notice("El servicio de correo está sincronizando. Intenta eliminar nuevamente.",409)
     item=db.one("SELECT id,updated FROM issues WHERE id=?"+(" FOR UPDATE" if pg else ""),iid)
+    if db.one("SELECT 1 FROM issue_merges WHERE duplicate=? OR principal=?",iid,iid):
+        raise notice("No se puede eliminar un folio vinculado a una unión de incidencias.",409)
     if not item:
         raise notice("Incidencia no disponible.",404)
     row=db.one("SELECT folio FROM issue_folios WHERE issue=?",iid)
