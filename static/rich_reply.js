@@ -4,7 +4,7 @@
   const editor=document.querySelector('#rich-reply-editor'),field=form?.elements.namedItem('body_html');
   const tools=document.querySelector('#rich-reply-tools'),panel=document.querySelector('#rich-reply-panel'),toggle=document.querySelector('#rich-reply-toggle'),error=document.querySelector('#rich-reply-error');
   if(!body||body.disabled||!editor||!field)return;
-  tools.hidden=false;
+  if(tools)tools.hidden=true;
   let active=false;
   const tags=new Set('p div br b strong i em u s strike span ul ol li table thead tbody tfoot tr td th blockquote h1 h2 h3 h4 sub sup'.split(' '));
   const drop=new Set('script style iframe object embed svg math template head title noscript textarea select button audio video'.split(' '));
@@ -75,19 +75,23 @@
     error.textContent='';body.setCustomValidity('');body.value=text;field.value=text?html:'';
     body.dispatchEvent(new Event('input',{bubbles:true}));return true;
   }
-  function open(){
+  function open(shouldFocus=true){
     if(active)return;
-    active=true;panel.hidden=false;body.classList.add('rich-reply-source');toggle.textContent='Usar texto sin formato';
+    active=true;panel.hidden=false;body.classList.add('rich-reply-source');
+    if(toggle)toggle.textContent='Usar texto sin formato';
     editor.replaceChildren();
     if(field.value)editor.append(safeFragment(field.value));
-    else editor.append(document.createTextNode(body.value));
-    editor.focus();sync();
+    else if(body.value)editor.append(document.createTextNode(body.value));
+    if(shouldFocus)editor.focus();
+    sync();
   }
   function plain(){
     if(!sync())return;
-    active=false;field.value='';panel.hidden=true;body.classList.remove('rich-reply-source');toggle.textContent='Editar con formato';body.focus();
+    active=false;field.value='';panel.hidden=true;body.classList.remove('rich-reply-source');
+    if(toggle)toggle.textContent='Editar con formato';
+    body.focus();
   }
-  toggle.addEventListener('click',()=>active?plain():open());
+  if(toggle)toggle.addEventListener('click',()=>active?plain():open());
   function paste(event){
     const clip=event.clipboardData,html=clip?.getData('text/html');
     if(!html&&!active)return;
@@ -116,5 +120,5 @@
   form.addEventListener('submit',e=>{if(active&&!sync()){e.preventDefault();e.stopImmediatePropagation();editor.focus();}},true);
   body.addEventListener('invalid',e=>{if(active){e.preventDefault();editor.focus();if(!error.textContent)error.textContent='Escribe una respuesta válida.';}});
   form.querySelectorAll('[data-template]').forEach(select=>select.addEventListener('change',()=>{if(active&&select.value){editor.replaceChildren(document.createTextNode(select.value));sync();}}));
-  if(field.value)open();
+  open(false);
 })();

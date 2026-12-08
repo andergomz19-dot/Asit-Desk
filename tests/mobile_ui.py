@@ -193,6 +193,8 @@ with sync_playwright() as playwright:
         cc_page.route("**/*",serve)
         cc_page.goto("https://desk.test/incidencias/9")
         cc=cc_page.locator("#issue-cc-email")
+        expect(cc).to_be_hidden()
+        cc_page.locator(".issue-reply-options > summary").click()
         expect(cc).to_be_visible()
         assert cc.evaluate("e=>e.multiple")
         expect(cc_page.locator("[name=cc_follow]")).to_have_value("1")
@@ -204,7 +206,7 @@ with sync_playwright() as playwright:
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
         # Native select avoids iOS checkbox activation quirks; validate the real submitted values.
-        follow=cc_page.get_by_label("Seguimiento CC")
+        follow=cc_page.locator("#issue-cc-follow")
         expect(follow).to_be_visible()
         expect(follow).to_be_enabled()
         follow.select_option("0")
@@ -214,9 +216,9 @@ with sync_playwright() as playwright:
         expect(follow).to_have_value("1")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_follow')")=="1"
         # Paste a table as HTML using the same clipboard event the editor handles.
-        cc_page.locator("textarea[name=body]").focus()
+        cc_page.locator("#rich-reply-editor").focus()
         cc_page.evaluate("""() => {
-          const el=document.querySelector('textarea[name=body]');
+          const el=document.querySelector('#rich-reply-editor');
           const data=new DataTransfer();
           data.setData('text/html','<table><tr><th>Columna</th><th>Valor</th></tr><tr><td><b>Dato</b></td><td>100</td></tr></table><script>window.pasteUnsafe=true</script>');
           el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
@@ -260,10 +262,11 @@ with sync_playwright() as playwright:
         options.click()
         expect(cc).to_be_visible()
         cc_page.goto("https://desk.test/incidencias/9?rol=solicitante")
-        body_selector="textarea[name=body]"
+        body_selector="#rich-reply-editor"
         cc_page.locator(body_selector).fill("Una evidencia para el seguimiento")
         cc_page.evaluate(paste_capture, {"selector":body_selector})
-        expect(cc_page.locator(body_selector)).to_have_value("Una evidencia para el seguimiento")
+        expect(cc_page.locator(body_selector)).to_have_text("Una evidencia para el seguimiento")
+        expect(cc_page.locator("textarea[name=body]")).to_have_value("Una evidencia para el seguimiento")
         expect(cc_page.locator(".issue-pending-file img")).to_be_visible()
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('files').type")=="image/png"
         cc_page.goto("https://desk.test/incidencias/9?rol=sin-adjuntos")
@@ -513,6 +516,9 @@ with sync_playwright() as playwright:
         trigger.tap()
         expect(trigger.get_by_text("Respuestas rápidas",exact=True)).to_be_visible()
         cc=page.locator("#issue-cc-email")
+        expect(cc).to_be_hidden()
+        page.locator(".issue-reply-options > summary").tap()
+        expect(cc).to_be_visible()
         expect(cc).to_have_attribute("type","email")
         assert cc.evaluate("e=>e.multiple")
         expect(page.locator("[name=cc_follow]")).to_have_value("1")
@@ -564,7 +570,7 @@ with sync_playwright() as playwright:
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
         assert set(page.locator("[name=closure_solution] option").all_text_contents())=={"Seleccionar…","Interna","Cliente","Derechohabiente","Proveedor"}
-        page.locator("#issue-follow-form textarea[name=body]").fill("Respuesta de prueba")
+        page.locator("#rich-reply-editor").fill("Respuesta de prueba")
         page.locator("#issue-follow-form select[name=state]").select_option("En atención")
         expect(page.locator("#closure-inline")).to_be_hidden()
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")

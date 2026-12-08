@@ -84,3 +84,192 @@
 }
 
 .issue-pending-file img[hidden] { display: none; }
+
+/* CC compacto y plegado por defecto */
+.issue-reply-options.sdp-cc-compact {
+    padding: .4rem .7rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+.issue-reply-options.sdp-cc-compact > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    line-height: 1.3;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #334155;
+    list-style: none;
+}
+.issue-reply-options.sdp-cc-compact > summary::-webkit-details-marker { display: none; }
+.issue-reply-options.sdp-cc-compact > summary::before {
+    content: "+";
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+}
+.issue-reply-options.sdp-cc-compact[open] > summary::before { content: "−"; }
+.issue-reply-options.sdp-cc-compact > summary small {
+    font-size: 11px;
+    font-weight: 500;
+    color: #64748b;
+}
+.issue-reply-options.sdp-cc-compact[open] > summary {
+    margin-bottom: .55rem;
+    padding-bottom: .45rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+.sdp-cc-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 10px;
+}
+@media (max-width: 640px) {
+    .sdp-cc-grid { grid-template-columns: 1fr; }
+}
+.sdp-cc-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+}
+.sdp-cc-grid input,
+.sdp-cc-grid select {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 12.5px;
+    font-weight: 400;
+    margin: 0;
+}
+.sdp-cc-grid input:focus,
+.sdp-cc-grid select:focus {
+    outline: none;
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px #eef2ff;
+}
+
+/* Botones de acción unificados (Enviar, Cancelar, Guardar/Mostrar borrador) */
+.sdp-follow-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-top: 4px !important;
+}
+.sdp-follow-actions .sdp-action-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 13px !important;
+    margin: 0 !important;
+    border-radius: 7px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    text-decoration: none !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+    transition: background .12s, border-color .12s, color .12s !important;
+}
+.sdp-follow-actions .sdp-action-btn:hover:not(:disabled) {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
+.sdp-follow-actions .sdp-action-btn:disabled {
+    opacity: .48 !important;
+    cursor: not-allowed !important;
+}
+.sdp-follow-actions .sdp-action-btn.is-primary {
+    background: #4f46e5 !important;
+    border-color: #4f46e5 !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+.sdp-follow-actions .sdp-action-btn.is-primary:hover:not(:disabled) {
+    background: #4338ca !important;
+    border-color: #4338ca !important;
+}
+
+/* Botón limpio de Adjuntar archivos y Respuestas rápidas alineados */
+.issue-reply-toolbar {
+    align-items: center !important;
+    gap: 8px !important;
+}
+.issue-reply-toolbar .sdp-attach-btn {
+    position: relative !important;
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 34px !important;
+    padding: 0 12px !important;
+    margin: 0 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 7px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    transition: background .12s, border-color .12s !important;
+}
+.issue-reply-toolbar .sdp-attach-btn:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
+.issue-reply-toolbar .sdp-attach-btn:focus-within {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+}
+.issue-reply-toolbar .sdp-attach-btn input[type="file"] {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0 0 0 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+.issue-reply-toolbar .issue-quick-trigger {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 7px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+.issue-reply-toolbar .issue-quick-trigger:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
