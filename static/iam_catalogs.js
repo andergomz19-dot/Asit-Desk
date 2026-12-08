@@ -54,7 +54,7 @@ function render(){
  detail.append(wrap);
  const rootAccess=data.directory.can_manage_permissions;const operational=['Usuario','Agente','Supervisor'].includes(current.name)&&!Object.entries(current.permissions).some(([k,v])=>v&&(k.startsWith('admin_')||k==='audit'||k==='tasks_global'));if(!current.protected&&(rootAccess||operational)){detail.append(actions(btn('Editar permisos',()=>edit(current)),...(rootAccess?[btn('Eliminar rol',()=>remove('/roles',{nombre:current.name}))]:[])));}else detail.append(el('p','Perfil protegido. Los privilegios administrativos requieren Superusuario.'));$('#catalog-new').hidden=!rootAccess;
  layout.append(list,detail);host.append(layout);paginate(wrap,b);
- }else if(tab==='clientes')matrix();
+ }else if(tab==='clientes'){const link=el('a','Directorio de clientes');link.href='/control-de-acceso/clientes';link.className='access-client-directory';host.append(link);matrix();}
  syncCreate();
 }
 function matrix(){

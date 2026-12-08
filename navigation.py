@@ -11,7 +11,7 @@ CATALOG = (
     ("tareas","Tareas","/?tab=tareas","tareas","tasks"),
     ("recordatorios","Recordatorios","/?tab=recordatorios","alarm-clock","reminders"),
     ("anuncios","Anuncios","/?tab=anuncios","megaphone","announcements"),
-    ("proyectos","Proyectos / clientes","/proyectos","folder-kanban","projects"),
+    ("proyectos","Clientes","/proyectos","folder-kanban","projects"),
     ("plantillas","Plantillas","/plantillas","files","templates"),
     ("portal","Portal público","/reportar","globe",None),
 )
