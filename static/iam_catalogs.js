@@ -4,7 +4,7 @@ const root=document.querySelector('#iam');if(!root)return;
 const $=s=>root.querySelector(s),panel=$('#iam-catalog-panel');if(!panel)return;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
-const tabs={usuarios:'Directorio de usuarios',departamentos:'Departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Usuario ↔ Clientes'};
+const tabs={usuarios:'Directorio de usuarios',departamentos:'Grupos / departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Clientes y accesos'};
 const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. La cuenta de control total está protegida; los demás roles admiten permisos editables. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
 const csrf=$('#iam-csrf').value, dialog=$('#catalog-dialog'),form=$('#catalog-form'),host=$('#catalog-content'),status=$('#catalog-status');
 let data=null,tab='usuarios',role='',project='',changes=new Map(),busy=false,serial=0;
@@ -36,14 +36,14 @@ function render(){
  host.append(wrap);
  }else if(tab==='roles'){
  const layout=el('div');layout.className='catalog-role-layout';const list=el('div');list.className='catalog-role-list';const detail=el('div');
- const current=data.roles.find(r=>r.name===role)||data.roles[0];if(!current)return;role=current.name;
- for(const r of data.roles){const b=btn(r.name+' · '+r.members,()=>{role=r.name;render();});b.setAttribute('aria-current',String(r.name===role));list.append(b);}
+ const ordered=[...data.roles].sort((a,b)=>{const ranks=['Superusuario','Administrador','Supervisor','Agente','Usuario'];return (ranks.includes(a.name)?ranks.indexOf(a.name):9)-(ranks.includes(b.name)?ranks.indexOf(b.name):9)||a.name.localeCompare(b.name)});const current=ordered.find(r=>r.name===role)||ordered[0];if(!current)return;role=current.name;
+ for(const r of ordered){const b=btn(r.name+' · '+r.members,()=>{role=r.name;render();});b.setAttribute('aria-current',String(r.name===role));list.append(b);}
  detail.append(el('h3',current.name),el('p',current.description||'Permisos operativos del perfil.'));
  const [wrap,b]=table(['Permiso operativo','Acceso']);
  for(const [k,label] of Object.entries(data.permissions))row(b,[label,current.permissions[k]?'Permitido':'Denegado']);
  row(b,['Administración de seguridad y catálogos',current.protected?'Permitido por rol protegido':'Reservado al administrador']);
  detail.append(wrap);
- if(!current.protected)detail.append(actions(btn('Editar matriz de permisos',()=>edit(current)),btn('Eliminar rol',()=>remove('/roles',{nombre:current.name}))));
+ const rootAccess=data.directory.can_manage_permissions;const operational=['Usuario','Agente','Supervisor'].includes(current.name)&&!Object.entries(current.permissions).some(([k,v])=>v&&(k.startsWith('admin_')||k==='audit'||k==='tasks_global'));if(!current.protected&&(rootAccess||operational)){detail.append(actions(btn('Editar permisos',()=>edit(current)),...(rootAccess?[btn('Eliminar rol',()=>remove('/roles',{nombre:current.name}))]:[])));}else detail.append(el('p','Perfil protegido. Los privilegios administrativos requieren Superusuario.'));$('#catalog-new').hidden=!rootAccess;
  layout.append(list,detail);host.append(layout);
  }else if(tab==='clientes')matrix();
 }
@@ -85,7 +85,7 @@ function edit(item=null){
  field('Predeterminada','predeterminada',item?.is_default,'checkbox');
  }else{
  name.readOnly=!!item;field('Descripción','descripcion',item?.description);
- for(const [key,label] of Object.entries(data.permissions))field(label,'perm_'+key,item?.permissions[key]||false,'checkbox');
+ for(const [group,perms] of Object.entries(data.groups||{'Permisos':data.permissions})){const heading=el('h3',group);heading.className='catalog-permission-heading';fields.append(heading);for(const [key,label] of Object.entries(perms)){const input=field(label,'perm_'+key,item?.permissions[key]||false,'checkbox');if(!data.directory.can_manage_permissions&&(key.startsWith('admin_')||key==='audit'||key==='tasks_global'))input.disabled=true;}}
  }
  form.onsubmit=e=>{
  e.preventDefault();const x=form.elements,p={nombre:x.nombre.value,activo:x.activo.checked};
@@ -96,7 +96,7 @@ function edit(item=null){
  };dialog.showModal();
 }
 function activate(next){
- if(!tabs[next])next='usuarios';
+ if(!tabs[next]||(next!=='usuarios'&&!root.querySelector('[data-catalog-tab="'+next+'"]')))next='usuarios';
  if(changes.size&&!confirm('¿Descartar cambios de asignación sin guardar?'))return;
  changes.clear();tab=next;
  const dir=next==='usuarios';$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;

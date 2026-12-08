@@ -1,8 +1,8 @@
 {% from "ui-icon.html" import art %}{% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js"></script><link rel="stylesheet" href="/static/iam_catalogs.css">{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js?v=3"></script><link rel="stylesheet" href="/static/iam_catalogs.css?v=3">{% endblock %}
 {% block content %}
 <section class="iam-page" id="iam" aria-labelledby="iam-title">
-<header class="iam-header"><div><p class="iam-eyebrow">ADMINISTRACIÓN / SEGURIDAD</p><h1 id="iam-title">Gestión de Usuarios, Accesos y Catálogos</h1><p>Administra cuentas, accesos y credenciales desde un solo lugar.</p></div><button class="iam-primary" type="button" id="iam-new">＋ Nuevo usuario</button></header>
+<header class="iam-header"><div><p class="iam-eyebrow">ADMINISTRACIÓN / SEGURIDAD</p><h1 id="iam-title">Control de Acceso</h1><p>Usuarios, grupos, roles y clientes en un solo espacio.</p></div><button class="iam-primary" type="button" id="iam-new">＋ Nuevo usuario</button></header>
 <div class="iam-kpis" id="iam-kpis">
 <article class="iam-kpi green"><span>Usuarios activos</span><strong>{{iam.kpis.active}}</strong><small>{{iam.kpis.online}} en línea</small></article>
 <article class="iam-kpi amber"><span>Accesos temporales</span><strong>{{iam.kpis.temporary}}</strong><small>Pendientes de cambiar clave</small></article>
@@ -11,8 +11,8 @@
 </div>
 <div class="iam-card">
 <div class="iam-tabs icon-submenu" role="tablist" aria-label="Administración">
-<button role="tab" aria-selected="true" aria-controls="iam-directory" id="iam-directory-tab" type="button" title="Directorio de usuarios" aria-label="Directorio de usuarios">{{art('contact')}}</button>
-{% for key,label,icon in [('departamentos','Departamentos','building'),('prioridades','Prioridades y SLA','timer'),('roles','Roles y permisos','shield-check'),('clientes','Usuario ↔ Clientes','network')] if key!='roles' or iam.can_manage_permissions|default(true) %}<button type="button" role="tab" data-catalog-tab="{{key}}" aria-controls="iam-catalog-panel" aria-selected="false" title="{{label}}" aria-label="{{label}}">{{art(icon)}}</button>{% endfor %}
+<button role="tab" aria-selected="true" aria-controls="iam-directory" id="iam-directory-tab" type="button" title="Directorio de usuarios" aria-label="Directorio de usuarios">{{art('contact')}}<span>Usuarios</span></button>
+{% for key,label,icon in [('departamentos','Grupos','building'),('roles','Roles','shield-check'),('clientes','Clientes','network'),('prioridades','Prioridades y SLA','timer')] if key!='roles' or iam.can_manage_permissions|default(true) or iam.can_manage_operational_roles|default(false) %}<button type="button" role="tab" data-catalog-tab="{{key}}" aria-controls="iam-catalog-panel" aria-selected="false" title="{{label}}" aria-label="{{label}}">{{art(icon)}}<span>{{label}}</span></button>{% endfor %}
 </div>
 <section id="iam-directory" role="tabpanel" aria-labelledby="iam-directory-tab">
 <div class="iam-filters"><label>Buscar<input type="search" id="iam-search" placeholder="Nombre, RFC, correo o cliente"></label>

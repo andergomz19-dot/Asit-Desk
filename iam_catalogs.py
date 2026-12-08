@@ -73,7 +73,7 @@ def state(db,uid,now):
     roles=[]
     for r in db.rows("SELECT * FROM iam_roles ORDER BY name"):
         roles.append(dict(r,permissions=role_flags(db,r["name"]),members=db.one("SELECT COUNT(*) AS n FROM users WHERE role=? AND password<>'disabled'",r["name"])["n"],builtin=r["name"] in BUILTINS,protected=r["name"]==superuser.root_role(db)))
-    return dict(directory=directory,departments=departments,roles=roles,priorities=[dict(r) for r in db.rows("SELECT * FROM iam_priority_config ORDER BY weight")],permissions=operations.PERMISSIONS)
+    return dict(directory=directory,departments=departments,roles=roles,priorities=[dict(r) for r in db.rows("SELECT * FROM iam_priority_config ORDER BY weight")],permissions=operations.PERMISSIONS,groups=access_policy.GROUPS)
 
 def color(data,notice):
     c=data.get("color")

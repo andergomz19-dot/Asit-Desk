@@ -10,6 +10,7 @@ import incident_triage
 import operations
 import iam_catalogs
 import superuser
+import routing_policy
 import security_core as security
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -144,7 +145,7 @@ def public_state(db,uid,now):
         p["manageable"]=root or delegated_target(db,uid,r)
         people.append(p)
     return dict(users=people,departments=departments,projects=projects,roles={k:v for k,v in iam_catalogs.active_roles(db).items() if root or delegated_role(db,k)},
-        permissions=operations.PERMISSIONS,actor=uid,can_manage_permissions=root,kpis=dict(
+        permissions=operations.PERMISSIONS,actor=uid,can_manage_permissions=root,can_manage_operational_roles=root or routing_policy.actor_role(db,uid)=="Administrador",kpis=dict(
         active=sum(p["status"]=="activo" for p in people),
         online=sum(p["active"] and p["presence"]=="online" for p in people),
         temporary=sum(p["status"]=="temporal" for p in people),
@@ -311,8 +312,16 @@ def api(db,env,path,method,data,user,now,pg,notice):
             return reply(bulk_users.preview(db,bulk_users.parse(data,notice),actor,notice))
         return bulk_users.commit(db,env,data,actor,now,notice)
     if path.startswith("/api/admin/catalogos"):
-        if not root and (path=="/api/admin/catalogos/roles" or (path.startswith("/api/admin/catalogos/departamentos") and method=="DELETE")):
-            raise notice("Operación reservada a Superusuario.",403)
+        if not root and path=="/api/admin/catalogos/roles":
+            if user["role"]!="Administrador":raise notice("Operación reservada a administración.",403)
+            name=data.get("nombre","")
+            if name not in ("Usuario","Agente","Supervisor") or not delegated_role(db,name) or method!="PUT":
+                raise notice("La administración de roles privilegiados o nuevos requiere Superusuario.",403)
+            flags=data.get("permisos")
+            if not isinstance(flags,dict) or any(v and (key.startswith("admin_") or key in ("audit","tasks_global")) for key,v in flags.items()):
+                raise notice("Los privilegios globales requieren Superusuario.",403)
+        if not root and path.startswith("/api/admin/catalogos/departamentos") and method=="DELETE":
+            raise notice("La eliminación de grupos requiere Superusuario.",403)
         return iam_catalogs.api(db,env,path,method,data,actor,now,notice)
     if path=="/api/admin/departamentos" and method=="POST":
         name=string(data,"nombre",100,notice)
