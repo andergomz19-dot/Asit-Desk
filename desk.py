@@ -20,6 +20,7 @@ import manual_catalog
 import academy
 import bi
 import bi_dashboard
+import personal_tasks
 import manuals
 import operations
 import notifications
@@ -404,6 +405,7 @@ def initialize():
         superuser.install(db,PG)
         navigation.install(db)
         bi_dashboard.install(db)
+        personal_tasks.install(db,ident)
         sla_catalog.install(db,PG,ident,workflow.AREAS)
         sla_catalog.seed(db)
         import catalog_reset
@@ -549,7 +551,7 @@ def portal(db, env, append_header):
     iam_api=path.startswith("/api/admin/")
     if method == "POST" or (iam_api and method in ("PUT","PATCH","DELETE")):
         length = int(env.get("CONTENT_LENGTH") or 0)
-        is_api = iam_api or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
+        is_api = iam_api or path=="/api/tareas" or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
             if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
@@ -711,7 +713,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"inicio_sesion","correcto",row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], superuser.is_root(db,user["id"])
@@ -749,7 +751,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
     if path=="/api/admin/incidencias/eliminar-seleccion":
@@ -1192,6 +1194,13 @@ def portal(db, env, append_header):
             db.run("INSERT INTO project_clients VALUES(?,?) ON CONFLICT DO NOTHING",pid,client_key)
         db.run("UPDATE projects SET name=?,description=? WHERE id=?",name,value(form,"description",4000,False),pid)
         return redirect(path)
+    if path=="/api/tareas":
+        access_policy.require(permissions,"tasks",Notice)
+        if method=="GET":return iam.reply(personal_tasks.snapshot(db,uid,user["role"]))
+        if method=="POST":
+            env["desk.action"]="Actualización de tarea personal"
+            return iam.reply(personal_tasks.mutate(db,uid,user["role"],form,now,Notice))
+        raise Notice("Método no disponible.",405)
     if path=="/api/reportes/preferencias":
         access_policy.require(permissions,"reports",Notice)
         if method=="GET":
