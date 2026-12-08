@@ -17,10 +17,10 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as PDFTable, TableStyle, PageBreak
-from reportlab.graphics.shapes import Drawing, Rect, String
+from reportlab.graphics.shapes import Drawing, Rect, String, Circle, Line
 from reportlab.lib.units import mm
 
 NAVY="142A47";BLUE="2563EB";TEAL="087F8C";LIGHT="EDF3F8";MUTED="52677C";RED="B42318"
@@ -209,7 +209,7 @@ def executive_excel(data,area,now):
     wb.active=0
     out=io.BytesIO();wb.save(out);return out.getvalue()
 
-def executive_pdf(data,area,now):
+def _detail_pdf(data,area,now):
     a=analytics(data);meta=metadata(data,area,now)
     out=io.BytesIO()
     doc=SimpleDocTemplate(out,pagesize=A4,rightMargin=36,leftMargin=36,topMargin=45,bottomMargin=40,
@@ -267,6 +267,105 @@ def executive_pdf(data,area,now):
         p("Definiciones y límites","BISection")]+[p("• "+s,"BISmall") for s in METHODS]
     doc.build(story,onFirstPage=page,onLaterPages=page)
     return out.getvalue()
+
+def executive_pdf(data,area,now):
+    """Vector executive dashboard followed by the existing audit and action report."""
+    a=analytics(data);meta=metadata(data,area,now)
+    out=io.BytesIO()
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.utils import ImageReader
+    from pathlib import Path
+    from reportlab.lib.utils import simpleSplit
+    from pypdf import PdfReader, PdfWriter
+    W,H=landscape(A4)
+    c=canvas.Canvas(out,pagesize=(W,H))
+    c.setTitle("ASIT DESK | Command Center BI")
+    def ink(hex):return colors.HexColor(hex)
+    def box(x,y,w,h,fill="#102842",stroke="#294b68",r=8):
+        c.setFillColor(ink(fill));c.setStrokeColor(ink(stroke));c.roundRect(x,y,w,h,r,fill=1,stroke=1)
+    def label(x,y,text,size=9,color="#d8ebff",bold=False,center=False):
+        c.setFont("Helvetica-Bold" if bold else "Helvetica",size);c.setFillColor(ink(color))
+        (c.drawCentredString if center else c.drawString)(x,y,str(text))
+    def fit(x,y,text,width,size=9,color="#d8ebff",bold=False,center=False):
+        font="Helvetica-Bold" if bold else "Helvetica"
+        while size>6 and c.stringWidth(str(text),font,size)>width:size-=.5
+        label(x,y,text,size,color,bold,center)
+    c.setFillColor(ink("#07182b"));c.rect(0,0,W,H,fill=1,stroke=0)
+    margin=24;usable=W-48
+    box(margin,H-67,usable,47,"#123651","#365f7d")
+    label(37,H-39,"ASIT DESK  /  COMMAND CENTER BI",18,"#ffffff",True)
+    label(37,H-54,"INTELIGENCIA OPERATIVA  |  INFORME EJECUTIVO",8,"#9fd9f6",True)
+    c.setFont("Helvetica",8);c.setFillColor(ink("#c4d9ec"));c.drawRightString(W-37,H-39,meta["generated"])
+    c.drawRightString(W-37,H-54,meta["period"])
+    fit(26,H-82,area+" | Fecha base: "+meta["basis"],usable,9)
+    cards=[("INCIDENCIAS",a["total"],"#38bdf8"),("ACTIVAS",a["active"],"#fbbf24"),("FINALIZADAS",a["closed"],"#34d399"),("VENCIDAS",a["overdue"],"#fb7185"),("SLA CIERRE",fmt(a["sla"],"%"),"#2dd4bf"),("MTTR",fmt(a["mttr"]," h"),"#a78bfa")]
+    cw=(usable-5*6)/6
+    for i,(name,v,col) in enumerate(cards):
+        x=margin+i*(cw+6);box(x,H-143,cw,50);c.setFillColor(ink(col));c.rect(x+5,H-98,cw-10,2,fill=1,stroke=0)
+        label(x+9,H-112,name,7,"#b3cde2",True);fit(x+9,H-133,fmt(v) if isinstance(v,(int,float)) else v,cw-18,20,col,True)
+    pw=(usable-8)/2;py=H-282;ph=130
+    box(margin,py,pw,ph);box(margin+pw+8,py,pw,ph)
+    label(margin+10,py+ph-15,"INCIDENCIAS POR CLIENTE",10,"#edf7ff",True)
+    label(margin+pw+18,py+ph-15,"PRODUCTIVIDAD | TOP 7 AGENTES",10,"#edf7ff",True)
+    logos={"PEMEX":"pemex","CNBV":"cnbv","Nacional Financiera":"nafin","Bancomext":"bancomext","Banrural":"banrural","Banco del Bienestar":"bienestar","Jubilados de Luz y Fuerza":"lyf"}
+    palette=["#38bdf8","#2dd4bf","#a78bfa","#fbbf24","#f472b6","#818cf8","#34d399"]
+    clients=a["clients"][:7];step=(pw-14)/max(1,len(clients))
+    for i,(name,n) in enumerate(clients):
+        x=margin+7+step*(i+.5);logo=logos.get(name)
+        if logo:
+            try:c.drawImage(ImageReader(str(Path(__file__).resolve().parent/"static"/("cliente-"+logo+".webp"))),x-20,py+54,40,39,preserveAspectRatio=True,anchor="c",mask="auto")
+            except (OSError,ValueError):pass
+        fit(x,py+42,compact(name,25),step-3,7,"#b7d1e7",center=True)
+        label(x,py+24,fmt(n),14,palette[i],True,True)
+        label(x,py+12,fmt(percent(n,a["total"]),"%"),7,"#b7d1e7",center=True)
+    agents=[r for r in data["ranking"] if r["resolved"]>0][:7];step=(pw-14)/max(1,len(agents));maximum=max((r["resolved"] for r in agents),default=1)
+    for i,r in enumerate(agents):
+        x=margin+pw+15+step*(i+.5);height=56*r["resolved"]/maximum
+        c.setFillColor(ink(palette[i]));c.roundRect(x-9,py+29,18,height,4,fill=1,stroke=0)
+        label(x,py+33+height,fmt(r["resolved"]),9,"#ffffff",True,True)
+        fit(x,py+14,compact(r["name"],22),step-2,7,"#b7d1e7",center=True)
+    if not clients:label(margin+12,py+55,"Sin datos",10)
+    if not agents:label(margin+pw+20,py+55,"Sin resoluciones atribuidas",10)
+    by_area=data.get("executive",{}).get("areas",[])
+    if not by_area:
+        by_area=[]
+        for name,n in groups(data["tickets"],"area"):
+            rr=[r for r in data["tickets"] if r["area"]==name];closed=[r for r in rr if r["state"] in TERMINAL and r["tone"] in ("green","red")]
+            by_area.append(dict(area=name,total=n,late=sum(r["state"] not in TERMINAL and r["tone"]=="red" for r in rr),sla=percent(sum(r["tone"]=="green" for r in closed),len(closed))))
+    by_area=sorted(by_area,key=lambda x:-x["total"]);shown=by_area[:7]
+    y=H-437;box(margin,y,usable,147,"#081f39","#28516e")
+    label(margin+10,y+131,"DESEMPEÑO POR DEPARTAMENTO",10,"#e9f7ff",True)
+    fit(margin+usable-220,y+131,"Tamaño relativo · volumen de incidencias",210,8,"#a5c5e2")
+    step=(usable-20)/max(1,len(shown));maxarea=max((r["total"] for r in shown),default=1)
+    for i,r in enumerate(shown):
+        x=margin+10+step*(i+.5);rad=min(step*.45,52,32+20*math.sqrt(r["total"]/maxarea));cy=y+65
+        col=palette[i%len(palette)];c.setFillColor(ink("#113452"));c.setStrokeColor(ink(col));c.setLineWidth(1.2);c.circle(x,cy,rad,fill=1,stroke=1);c.setLineWidth(.45);c.circle(x,cy,rad+3,fill=0,stroke=1)
+        lines=simpleSplit(r["area"],"Helvetica-Bold",7,rad*1.6)[:2]
+        for j,line in enumerate(lines):label(x,cy+13-j*8,line,7,"#eef7ff",True,True)
+        label(x,cy-9,fmt(r["total"]),15,col,True,True)
+        label(x,cy-20,"SLA "+fmt(r["sla"],"%"),7,"#ffffff",False,True)
+        label(x,cy-30,str(r["late"])+" vencidas",6,"#fda4af",False,True)
+    if len(by_area)>len(shown):label(margin+10,y+7,"Se muestran 7 áreas de "+str(len(by_area))+"; consulte el detalle.",7)
+    sy=H-490;box(margin,sy,usable,45)
+    label(margin+10,sy+30,"ESTADOS DE INCIDENCIAS",8,"#c7def0",True)
+    stcolors={"Nueva":"#38bdf8","En atención":"#818cf8","En espera":"#fbbf24","Escalada":"#fb7185","Resuelta":"#34d399","Cerrada":"#94a3b8"}
+    x=margin+10;barw=usable-20
+    for state,n in a["states"]:
+        w=barw*n/max(1,a["total"]);c.setFillColor(ink(stcolors.get(state,"#64748b")));c.rect(x,sy+20,w,5,fill=1,stroke=0);x+=w
+    for i,(state,n) in enumerate(a["states"]):fit(margin+10+i*(barw/max(1,len(a["states"]))),sy+7,state+" "+str(n),barw/max(1,len(a["states"]))-2,7)
+    iy=H-546;box(margin,iy,usable,48)
+    risk=max(by_area,key=lambda r:r["late"],default=None)
+    best=max((r for r in by_area if r["sla"] is not None),key=lambda r:r["sla"],default=None)
+    insights=[("Mayor demanda",clients[0][0] if clients else "Sin datos"),("Mayor productividad",agents[0]["name"] if agents else "Sin datos"),("Mejor SLA",best["area"]+" · "+fmt(best["sla"],"%") if best else "Sin datos"),("Atención prioritaria",risk["area"]+" · "+str(risk["late"])+" vencidas" if risk and risk["late"] else "Sin vencidas")]
+    for i,(k,v) in enumerate(insights):
+        x=margin+10+i*usable/4;label(x,iy+31,k.upper(),7,"#9ac5e5",True);fit(x,iy+15,v,usable/4-18,9,"#fda4af" if i==3 else "#e8f7ff",True)
+    label(margin,20,"Uso interno · Datos autorizados · Estado actual al generar · Consulte las páginas siguientes para metodología y acciones.",7,"#9bb6cf")
+    c.showPage();c.save()
+    writer=PdfWriter()
+    for source in (out.getvalue(),_detail_pdf(data,area,now)):
+        for pg in PdfReader(io.BytesIO(source)).pages:writer.add_page(pg)
+    result=io.BytesIO();writer.write(result);return result.getvalue()
+
 
 def deliver(db,uid,admin,env,now,notice,kind):
     if kind not in ("ejecutivo","pdf","areas"):raise notice("Formato de entrega no válido.")
