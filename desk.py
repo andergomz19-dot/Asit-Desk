@@ -1882,7 +1882,7 @@ def portal(db, env, append_header):
             msg["segments"]=segs
         # Unplaced inline images: content photos first, email signatures always at the bottom.
         inline_images=sorted([img for img in inline_all if img["id"] not in placed_inline],key=lambda x:(1 if x["is_signature"] else 0,x["id"]))
-        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, notification_recipient=maildesk.status_recipient(db,iid) or "", zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}

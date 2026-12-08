@@ -1,0 +1,70 @@
+/* Dedicated incident workbench. Keep the request and composer independent of timeline scrolling. */
+.issue-workspace{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px!important;align-items:start!important}
+.issue-workspace .issue-detail-hero{grid-column:1/-1;padding:10px 14px!important}
+.issue-workspace .issue-detail-top{margin-bottom:3px!important}
+.issue-workspace .issue-detail-hero h1#issue-detail-title{font-size:1.2rem!important;margin:2px 0 5px!important}
+.issue-workspace .issue-detail-status{margin-bottom:5px!important}
+.issue-workspace .issue-detail-summary{padding:7px 10px!important;gap:5px 12px!important;margin:5px 0!important}
+.issue-workspace .issue-detail-links{position:static;justify-content:flex-end;border:0;padding:0!important}
+.issue-workspace .issue-request-column{grid-column:1;gap:8px}
+.issue-workspace .issue-follow-form{grid-column:2;gap:7px!important;padding:12px!important}
+.issue-workspace .issue-request-body{padding:12px!important}
+.issue-workspace h2{font-size:1rem!important}
+.issue-workspace .issue-history{grid-column:1/-1;margin:0!important;display:flex;flex-direction:column;min-height:0}
+.issue-workspace .sdesk-history-summary{flex:none;border-bottom:1px solid var(--line);cursor:default!important}
+.issue-workspace .sdesk-history-body{overflow:auto;overscroll-behavior:contain;max-height:min(60dvh,620px);padding:10px!important;min-width:0}
+.issue-workspace .sdesk-timeline{margin:0;padding-inline-start:14px;display:grid;gap:10px}
+.issue-workspace .sdesk-tl-card{border:1px solid var(--sd-border,var(--line));border-inline-start:3px solid #64748b;border-radius:9px}
+.issue-workspace .is-reply>.sdesk-tl-card{border-inline-start-color:#2563eb}
+.issue-workspace .is-internal>.sdesk-tl-card{border-inline-start-color:#d97706}
+.issue-workspace .sdesk-tl-header{padding:9px 10px!important}
+.issue-workspace .sdesk-tl-content{padding:9px 10px!important}
+.iw-event-type{display:inline-block;background:#2563eb18;color:var(--blue);font-size:.7rem;border-radius:5px;padding:2px 5px}
+.is-internal .iw-event-type{color:#b45309;background:#f59e0b20}
+.issue-workspace .history-attachments li,.issue-workspace .sdesk-attach-chip,.issue-workspace .issue-pending-file{border:1px solid #2563eb66!important;background:#2563eb0d!important;border-radius:7px!important}
+.issue-workspace .history-attachments li span{min-width:0;overflow-wrap:anywhere}
+.issue-workspace .history-attachments li .iw-icon{flex:none}
+.issue-workspace .issue-state-row{width:100%}
+.issue-workspace .issue-state-row label{display:grid;gap:4px;font-size:.82rem}
+.issue-workspace .issue-follow-form .sdp-follow-actions{display:flex!important;justify-content:flex-end!important;flex-wrap:wrap!important;border-top:1px solid var(--line);padding-top:7px;gap:7px!important}
+.issue-workspace .sdp-follow-actions .sdp-action-btn,.issue-workspace .issue-reply-toolbar .iw-icon,.iw-icon{box-sizing:border-box;display:inline-flex!important;align-items:center;justify-content:center;flex:none!important;width:38px!important;height:38px!important;min-height:38px!important;min-width:38px!important;padding:0!important;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;text-decoration:none}
+.iw-icon:focus-visible,.iw-icon:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.iw-icon:hover{border-color:var(--blue);color:var(--blue)}
+.iw-icon.iw-danger{color:#dc2626}
+.issue-workspace .issue-quick-trigger::after{display:none}
+.issue-workspace .issue-reply-toolbar .issue-quick-trigger .issue-quick-icon{width:32px;height:32px}
+.issue-workspace .issue-reply-toolbar{align-items:flex-start!important}
+.issue-workspace .issue-template-menu{min-width:0}
+.issue-workspace .issue-template-menu[open]{flex:1 1 100%}
+.issue-workspace .rich-reply-toolbar{padding:3px 5px}
+.issue-workspace #rich-reply-editor{min-height:112px;max-height:180px;overflow:auto}
+.issue-workspace .issue-response-target,.issue-workspace .issue-follow-form>small{font-size:.74rem;margin:0}
+.issue-workspace #closure-inline{gap:5px;padding:7px}
+.issue-workspace #closure-inline .closure-fields{gap:5px}
+.issue-workspace #closure-inline select{padding:5px}
+.issue-workspace .issue-reply-options{padding:4px 8px}
+.iw-extra{margin-top:8px!important;padding:8px 12px!important}
+.iw-extra>summary,.iw-secondary>summary{cursor:pointer;font-size:.8rem;font-weight:650}
+.iw-dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);width:min(680px,calc(100vw - 24px));max-height:92dvh;padding:0;overflow:auto;box-sizing:border-box}
+.iw-dialog::backdrop{background:#0f172a88}
+.iw-dialog header,.iw-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:var(--paper);border-bottom:1px solid var(--line)}
+.iw-dialog header h2{margin:0;font-size:1rem}
+.iw-dialog footer{position:sticky;bottom:0;border-top:1px solid var(--line);border-bottom:0;justify-content:flex-end;flex-wrap:wrap}
+.iw-dialog-body{padding:14px 16px;min-width:0;overflow-wrap:anywhere}
+.iw-preview-note{font-size:.8rem;color:var(--muted);margin:0 0 10px}
+.iw-preview-meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;font-size:.85rem;margin:0 0 14px}
+.iw-preview-meta dt{font-weight:650;color:var(--muted)}
+.iw-preview-meta dd{margin:0;overflow-wrap:anywhere}
+.iw-preview-message{border:1px solid #cbd5e1;border-radius:8px;padding:14px;background:#fff;color:#172033}
+.iw-preview-message .rich-reply-content{color:#172033;margin:12px 0;max-height:280px}
+#iw-preview-status,#iw-preview-signature{white-space:pre-wrap;font-size:.85rem;margin-top:8px}
+#iw-preview-files ul{padding:0;list-style:none;display:grid;gap:5px}
+#iw-preview-files li{padding:8px;border:1px solid #2563eb66;border-radius:6px;background:#2563eb0d}
+@media(min-width:1200px) and (min-height:650px){
+ .issue-workspace{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1fr)}
+ .issue-workspace .issue-history{grid-column:3;grid-row:2;max-height:calc(100dvh - 220px)}
+ .issue-workspace .sdesk-history-body{max-height:none;flex:1;overflow:auto}
+ .issue-workspace #iw-original-content{max-height:200px;overflow:hidden;mask-image:linear-gradient(#000 90%,transparent)}
+ .issue-workspace .sdesk-attachments-list{max-height:125px;overflow:auto}
+}
+@media(max-width:780px){.issue-workspace{grid-template-columns:minmax(0,1fr)!important}.issue-workspace .issue-request-column,.issue-workspace .issue-follow-form,.issue-workspace .issue-history{grid-column:1}.issue-workspace .iw-icon,.issue-workspace .sdp-follow-actions .sdp-action-btn{min-width:44px!important;min-height:44px!important}.issue-workspace .sdesk-history-body{max-height:70dvh}.issue-workspace .issue-detail-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
