@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-2"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=4"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=3"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script><script defer src="/static/detalle_tabs.js?v=20261208-1"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-2"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=5"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=3"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script><script defer src="/static/detalle_tabs.js?v=20261208-1"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
 {% set folio_num = item.folio or item.id %}
@@ -18,14 +18,6 @@
           <span class="sdesk-page-btn" aria-hidden="true">{{art('chevron-left')}}</span>
           <span>Volver a incidencias</span>
         </a>
-        <div class="sdp-header-actions">
-          {% if permissions.get("respond",true) %}
-          <button type="button" class="sdp-btn" data-sdp-reply-focus>{{svg('ayuda', 14)}}<span>Responder</span></button>
-          {% endif %}
-          {% if can_chat %}
-          <a class="sdp-btn" href="/incidencias/{{item.id}}/chat">{{svg('chat', 14)}}<span>Chat</span></a>
-          {% endif %}
-        </div>
       </div>
 
       <div class="sdp-title-block">
@@ -43,7 +35,6 @@
     <div class="sdp-tabs-wrap" data-sdp-tabs>
       <div class="sdp-tablist" focusgroup="tablist nomemory" aria-label="Secciones de la incidencia">
         <button type="button" id="sdp-tab-conv" data-sdp-tab="conversacion" aria-selected="true" focusgroupstart>Conversación</button>
-        <button type="button" id="sdp-tab-adjuntos" data-sdp-tab="adjuntos" aria-selected="false">Archivos adjuntos{% if total_files %} <span class="sdp-tab-badge">{{total_files}}</span>{% endif %}</button>
         <button type="button" id="sdp-tab-detalles" data-sdp-tab="detalles" aria-selected="false">Detalles</button>
       </div>
 
@@ -139,6 +130,21 @@
                 <a href="/incidencias/{{item.id}}/archivos/{{image.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{image.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{image.id}}?ver=1" alt="{{image.filename}}" loading="lazy" decoding="async"></a>
               </figure>{% endfor %}
             </section>
+            {% endif %}
+            {% if (attached or unlinked_files|default([])) and permissions.get('download',true) %}
+            <div class="sdp-desc-attachments" aria-label="Archivos adjuntos">
+              <div class="sdp-desc-attach-head">{{art('paperclip')}}<span>Archivos adjuntos</span><span class="sdp-tab-badge">{{total_files}}</span></div>
+              <ul class="sdesk-attachments-list">
+                {% for file in attached %}
+                <li><a class="sdesk-attach-chip" href="/incidencias/{{item.id}}/archivos/{{file.id}}" download title="{{file.filename}}">{{art('paperclip')}}<span class="sdesk-attach-name">{{file.filename}}</span></a></li>
+                {% endfor %}
+                {% for file in unlinked_files|default([]) %}
+                {% if file.id not in (attached|map(attribute='id')|list) %}
+                <li><a class="sdesk-attach-chip" href="/incidencias/{{item.id}}/archivos/{{file.id}}" download title="{{file.filename}}">{{art('paperclip')}}<span class="sdesk-attach-name">{{file.filename}}</span></a></li>
+                {% endif %}
+                {% endfor %}
+              </ul>
+            </div>
             {% endif %}
           </section>
 
@@ -318,26 +324,6 @@
             {% endif %}
             </div>
           </details>
-        </div>
-      </div>
-
-      <div role="tabpanel" aria-labelledby="sdp-tab-adjuntos" data-sdp-panel="adjuntos" hidden="until-found">
-        <div class="sdp-panel-inner">
-          {% if attached and permissions.get('download',true) %}
-          <section class="sdp-detail-card">
-            <h2>Archivos adjuntos</h2>
-            {{history_attachments(attached)}}
-          </section>
-          {% endif %}
-          {% if unlinked_files|default([]) and permissions.get("download",true) %}
-          <section class="sdp-detail-card">
-            <h2>Adjuntos históricos</h2>
-            {{history_attachments(unlinked_files)}}
-          </section>
-          {% endif %}
-          {% if not attached and not unlinked_files|default([]) %}
-          <p class="sdp-empty-muted">Esta incidencia no tiene archivos adjuntos.</p>
-          {% endif %}
         </div>
       </div>
 
