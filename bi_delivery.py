@@ -30,7 +30,7 @@ MAX_AREAS=20
 FILTER_NAMES={"date_from":"Desde","date_to":"Hasta","date_basis":"Fecha base","cliente":"Cliente oficial al cierre",
     "area":"Área","responsable":"Responsable / resolutor","prioridad":"Prioridad","estado":"Estado","sla":"Semáforo SLA",
     "cliente_operativo":"Cliente operativo","clasificacion":"Clasificación","solucion":"Solución","canal":"Canal",
-    "tipo":"Tipo de solicitud","resolutor":"Resolutor","antiguedad":"Antigüedad","proyecto":"Proyecto","asignado":"Responsable actual",
+    "tipo":"Tipo de solicitud","resolutor":"Resolutor","antiguedad":"Antigüedad","proyecto":"Proyecto","asignado":"Responsable actual","resolutor_id":"Resolutor registrado (ID)",
     "drill_date":"Día seleccionado","drill_type":"Tipo de día"}
 BASIS={"created":"Creación","resolved":"Resolución / cierre registrado","updated":"Última actualización"}
 METHODS=[

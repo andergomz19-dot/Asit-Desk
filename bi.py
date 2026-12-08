@@ -16,7 +16,7 @@ import bi_dashboard as dashboard
 TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
-ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
+ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned","resolutor_id":"resolver_key"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
 METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
 
@@ -107,6 +107,7 @@ def records(db,uid,admin,now):
         t["mttr"]=round((t["resolved"]-t["created"])/3600,2) if t["resolved"] is not None and t["created"] is not None and t["resolved"]>=t["created"] else None
         t["folio"]=t["folio"] or "INC-"+str(t["id"]).zfill(4)
         t["resolved_by"]=t["resolved_by"] if terminal and t["resolved_by"] else "Sin resolución atribuida"
+        t["resolver_key"]=str(t["resolver"] or 0) if terminal else "0"
         t["sla_group"]={"green":"Verde","yellow":"Amarillo","red":"Rojo","neutral":"Sin SLA evaluable"}[t["tone"]]
         t["age_hours"]=round((now-t["created"])/3600,2) if not terminal and t["created"] is not None and now>=t["created"] else None
         h=t["age_hours"]
@@ -203,6 +204,10 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         areas=sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=staff_options,
         advanced={k:sorted({explorer.dim(r,field) for r in all_rows},key=str.casefold) for k,field in ADVANCED.items()})
+    options["advanced"]["cliente_operativo"]=sorted(set(options["advanced"]["cliente_operativo"])|set(CLIENTS.values()),key=str.casefold)
+    options["resolver_labels"]={r["resolver_key"]:r["resolved_by"] for r in all_rows if r["state"] in TERMINAL}
+    options["resolver_labels"].setdefault("0","Sin resolución atribuida")
+    options["colors"]=dashboard.color_catalog(options["advanced"]["cliente_operativo"],list(options["areas"])+["Sin área"]+[r["area"] for r in all_rows])
     matrix=explorer.matrix(current,f)
     detail_rows=explorer.drill(current,f)
     detail=[dict(id=r["id"],folio=r["folio"],title=r["title"],client=r["client"],project=r["project_name"],area=r["area"],state=r["state"],priority=r["priority"],sla=r["sla_label"],tone=r["tone"],assigned=r["assigned"],created=day(r["created"]).isoformat() if r["created"] is not None else "",resolved=day(r["resolved"]).isoformat() if r["resolved"] else "",mttr=r["mttr"],operational_client=r["operational_client"],classification=r["classification"],

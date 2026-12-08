@@ -72,16 +72,22 @@ def serve(route):
         route.fulfill(json={"settings":bi_preferences.get(key,bi_dashboard.defaults())})
     elif path in ("/reportes","/api/reportes/bi-data"):
         import bi_dashboard
-        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[])
+        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[],resolutor_id=[])
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
-        data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
+        data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado","resolutor_id")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
+        data["options"]["advanced"]["cliente_operativo"]=["PEMEX"]
+        data["options"]["resolver_labels"]={"1":"Ana"}
+        data["options"]["colors"]={"clients":{"PEMEX":"#2563eb"},"areas":{"Sistemas":"#0891b2"}}
         data["visual_kpis"]=[]
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
+        data["visual_charts"]["operational"]=dict(labels=["PEMEX"],values=[1],population=1,omitted=0)
+        data["visual_charts"]["agents"]=dict(labels=["Ana"],ids=["1"],values=[1],population=1,omitted=0)
+        data["visual_charts"]["areas"]=dict(labels=["Sistemas"],active=[1],closed=[0],performance=[dict(label="Sistemas",total=1,active=1,closed=0,overdue=1,unassigned=0,sla=None,evaluated=0,mttr=None,time_sample=0)])
         if path.startswith("/api/"):
             route.fulfill(json=data)
         else:
@@ -678,7 +684,8 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi")).to_have_attribute("data-bi-palette","aurora")
         expect(page.locator('[data-bi-widget="trend"]')).to_have_attribute("data-bi-width","full")
         assert page.evaluate("Chart.getChart(document.querySelector('#bi-chart-trend')).config.type")=="bar"
-        expect(page.locator("#bi-widget-grid > article").first).to_have_attribute("data-bi-widget","states")
+        expect(page.locator("#bi-widget-grid > article").first).to_have_attribute("data-bi-widget","operational")
+        assert page.evaluate("Array.from(document.querySelectorAll('#bi-widget-grid > article')).findIndex(x=>x.dataset.biWidget==='trend') > Array.from(document.querySelectorAll('#bi-widget-grid > article')).findIndex(x=>x.dataset.biWidget==='states')")
         page.reload()
         expect(page.locator("#bi")).to_have_attribute("data-bi-theme","dark")
         page.locator("#bi-customize").tap()
@@ -689,6 +696,26 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-expanded-dialog")).to_be_visible()
         page.locator("#bi-expanded-close").tap()
         expect(page.locator("#bi-chart-states")).to_be_visible()
+        expect(page.locator(".bi-filter-bar")).to_be_visible()
+        expect(page.locator(".bi-filter-bar > details")).to_have_count(3)
+        expect(page.locator("#bi-delivery-pdf")).to_have_text("Generar PDF")
+        expect(page.locator("#bi-refresh svg")).to_be_visible()
+        expect(page.locator("#bi-customize svg")).to_be_visible()
+        expect(page.locator("#bi-values-areas")).to_contain_text("1 incidencias")
+        page.wait_for_function("Chart.getChart(document.querySelector('#bi-chart-states')).$asitLabels?.includes('1')")
+        page.wait_for_function("Chart.getChart(document.querySelector('#bi-chart-agents')).$asitLabels?.includes('1')")
+        page.locator("#bi-date-popup summary").tap()
+        expect(page.locator("#bi-calendar-grid")).to_be_visible()
+        page.locator('#bi-calendar-grid button[data-date="2026-11-03"]').tap()
+        page.locator('#bi-calendar-grid button[data-date="2026-11-12"]').tap()
+        page.locator("#bi-date-apply").tap()
+        expect(page.locator("#bi-delivery-pdf")).to_have_attribute("href",re.compile("date_from=2026-11-03.*date_to=2026-11-12"))
+        page.locator('[data-bi-color-popup="area"] summary').tap()
+        expect(page.locator('[data-bi-choices="area"] [data-bi-choice="Sistemas"] .bi-filter-dot')).to_be_visible()
+        page.locator('[data-bi-choices="area"] [data-bi-choice="Sistemas"]').tap()
+        expect(page.locator("#bi-delivery-pdf")).to_have_attribute("href",re.compile("area=Sistemas.*entrega=pdf"))
+        page.locator("#bi-quick-reset").tap()
+        expect(page.locator("#bi-filter-count")).not_to_be_visible()
         for fmt in ("ejecutivo","pdf","areas"):
             expect(page.locator('[data-bi-delivery="'+fmt+'"]')).to_have_attribute("href",re.compile("entrega="+fmt))
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")

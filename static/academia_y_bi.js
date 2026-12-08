@@ -147,17 +147,18 @@ const bi=document.querySelector('#bi');
 if(bi){
  const $=s=>bi.querySelector(s),all=s=>[...bi.querySelectorAll(s)];
  let data=JSON.parse($('#bi-data').textContent),filters={...data.filters},page=0,request=0,controller=null,charts={},printTheme=false;
- const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto','asignado']);
+ const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto','asignado','resolutor_id']);
  const filterDialog=$('#bi-filter-dialog'),filterForm=$('#bi-filter-form'),filterOpen=$('#bi-filter-open');
  const values=v=>Array.isArray(v)?v:v?[v]:[];
  function queryParams(){const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))for(const x of values(v))q.append(k,x);return q;}
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
  const toneClass=t=>({green:'good',yellow:'warn',red:'bad'})[t]||'';
- const titles={estado:'Estado',cliente:'Cliente al cierre',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha',cliente_operativo:'Cliente operativo',clasificacion:'Clasificación',solucion:'Solución',canal:'Canal',tipo:'Tipo de solicitud',resolutor:'Resolutor',antiguedad:'Antigüedad',proyecto:'Proyecto',asignado:'Responsable actual'};
+ const titles={estado:'Estado',cliente:'Cliente al cierre',area:'Área',sla:'Semáforo SLA',drill_date:'Fecha',cliente_operativo:'Cliente operativo',clasificacion:'Clasificación',solucion:'Solución',canal:'Canal',tipo:'Tipo de solicitud',resolutor:'Resolutor',antiguedad:'Antigüedad',proyecto:'Proyecto',asignado:'Responsable actual',resolutor_id:'Resolutor'};
  const clone=x=>JSON.parse(JSON.stringify(x));
  let preferences=clone(data.dashboard.settings),editing=null,expandedChart=null;
  const widgetCatalog=data.dashboard.catalog;
- const kpiLabels=Object.fromEntries([...data.kpis,...(data.visual_kpis||[])].map(k=>[k.key,k.label]));
+ const friendlyKpis={total:'Incidencias totales',open:'Incidencias activas',resolution:'Resueltas / cerradas (%)',sla:'SLA en verde',mttr:'Tiempo medio de resolución',risk:'Críticas / sin asignar',compliance:'Cumplimiento SLA al cierre',overdue:'Activas vencidas',unassigned:'Activas sin asignar',median:'Mediana de resolución'};
+ const kpiLabels=Object.fromEntries([...data.kpis,...(data.visual_kpis||[])].map(k=>[k.key,friendlyKpis[k.key]||k.label]));
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
  const palettes={ocean:['#1677ff','#06b6d4','#8b5cf6','#f59e0b','#10b981','#f43f5e','#64748b'],aurora:['#7c3aed','#14b8a6','#3b82f6','#f472b6','#f59e0b','#22c55e','#64748b'],sunset:['#ea580c','#0ea5e9','#d946ef','#f59e0b','#10b981','#6366f1','#64748b']};
  function palette(){return palettes[preferences.palette]||palettes.ocean;}
@@ -182,14 +183,14 @@ if(bi){
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of [...multi,'drill_date'])for(const v of values(filters[k])){
-   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
+   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:k==='resolutor_id'?(data.options.resolver_labels?.[v]||v):v;
    drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}));
   }
  }
  function kpis(){
   const host=$('#bi-kpis');host.replaceChildren();
   const metrics=[...data.kpis,...(data.visual_kpis||[])];
-  for(const key of preferences.kpis){
+  for(const key of ['total',...preferences.kpis.filter(k=>k!=='total')]){
    const k=metrics.find(x=>x.key===key);if(!k)continue;
    const card=node('article',null,'ab-card bi-kpi');card.dataset.biKpi=k.key;
    const value=k.value==null?'Sin datos':fmt(k.value)+(['mttr','median'].includes(k.key)?' h':['resolution','sla','compliance'].includes(k.key)?'%':'');
@@ -199,7 +200,7 @@ if(bi){
     label=sign+fmt(k.delta)+unit+(k.relative!=null?' · '+(k.relative>0?'+':'')+fmt(k.relative)+'%':'')+' vs. anterior';
     if(['resolution','sla','compliance','open','mttr','median','risk','overdue','unassigned'].includes(k.key)&&k.delta!==0){const good=['resolution','sla','compliance'].includes(k.key)?k.delta>0:k.delta<0;tone=good?'good':'bad';}
    }
-   const strong=node('strong',value);card.append(node('span',k.label),strong,node('small',label,tone));host.append(card);
+   const strong=node('strong',value);card.append(node('span',kpiLabels[k.key]||k.label),strong,node('small',label,tone));host.append(card);
    if(animations()&&k.value!=null&&typeof k.value==='number'&&typeof requestAnimationFrame==='function'){
     const start=performance.now(),suffix=value.slice(fmt(k.value).length);
     function frame(now){if(!strong.isConnected)return;const t=Math.min(1,(now-start)/450);strong.textContent=fmt(k.value*(1-Math.pow(1-t,3)))+suffix;if(t<1)requestAnimationFrame(frame);else strong.textContent=value;}requestAnimationFrame(frame);
@@ -234,6 +235,8 @@ if(bi){
   else if(key==='clients'){filters.cliente=[c.ids[i]];filters.date_basis='resolved';filters.drill_date=filters.drill_type='';}
   else if(key==='sla'){filters.area=[c.labels[i]];filters.sla=[['green','yellow','red','neutral'][j]];}
   else if(key==='trend'){filters.drill_date=c.labels[i];filters.drill_type=j===1?'resolved':'created';}
+  else if(key==='agents'){filters.resolutor_id=[c.ids[i]];const terminal=['Resuelta','Cerrada'];const existing=values(filters.estado);filters.estado=existing.length?existing.filter(s=>terminal.includes(s)):terminal;if(!filters.estado.length)filters.estado=terminal;}
+  else if(key==='areas'){filters.area=[c.labels[i]];const chosen=j===0?['Resuelta','Cerrada']:['Nueva','En atención','En espera','Escalada'];const existing=values(filters.estado);filters.estado=existing.length?existing.filter(s=>chosen.includes(s)):chosen;if(!filters.estado.length)filters.estado=chosen;}
   else {
     const field={priorities:'prioridad',operational:'cliente_operativo',classifications:'clasificacion',channels:'canal',aging:'antiguedad',workload:'asignado'}[key];
     if(!field)return;
@@ -245,7 +248,7 @@ if(bi){
       if(!filters.estado.length)filters.estado=active;
     }
   }
-  $('#bi-expanded-dialog').close();openDetail();load();
+  if($('#bi-expanded-dialog').open)$('#bi-expanded-dialog').close();openDetail();load();
  }
  function graphData(key,kind){
    const c=chartSource(key),colors=palette(),type=kind,datasets=[];
@@ -253,24 +256,70 @@ if(bi){
      for(const [i,label,vals] of [[0,'Creadas',c.created],[1,'Resueltas',c.resolved]])datasets.push({label,data:vals,borderColor:colors[i===0?0:4],backgroundColor:ctx=>{
        if(type!=='line')return colors[i===0?0:4];const chart=ctx.chart,area=chart.chartArea;if(!area)return colors[i===0?0:4]+'30';
        const g=chart.ctx.createLinearGradient(0,area.top,0,area.bottom);g.addColorStop(0,colors[i===0?0:4]+'65');g.addColorStop(1,colors[i===0?0:4]+'05');return g;},fill:type==='line',tension:.36,borderWidth:2.7,pointRadius:2,pointHoverRadius:6,borderRadius:6});
+   }else if(key==='areas'){
+     datasets.push({label:'Resueltas / cerradas',data:c.closed||[],backgroundColor:'#059669',borderRadius:4},{label:'Activas',data:c.active||[],backgroundColor:'#f59e0b',borderRadius:4});
    }else if(key==='sla')for(const [i,t] of ['green','yellow','red','neutral'].entries())datasets.push({label:names[t],data:c[t],backgroundColor:['#16a34a','#eab308','#e11d48','#64748b'][i],borderRadius:4});
    else {
-     const semantic=key==='priorities'?c.labels.map(l=>({'Crítica':'#e11d48','Alta':'#f59e0b','Media':'#2563eb','Baja':'#10b981'}[l]||'#64748b')):c.labels.map((_,i)=>colors[i%colors.length]);
+     const semantic=key==='operational'||key==='clients'?c.labels.map(l=>data.options.colors?.clients?.[l]||'#64748b'):key==='priorities'?c.labels.map(l=>({'Crítica':'#e11d48','Alta':'#f59e0b','Media':'#2563eb','Baja':'#10b981'}[l]||'#64748b')):c.labels.map((_,i)=>colors[i%colors.length]);
      datasets.push({label:'Incidencias',data:c.values,backgroundColor:semantic,borderWidth:0,borderRadius:type==='bar'?7:0,hoverOffset:7});
    }
    return {type,data:{labels:c.labels,datasets}};
  }
  function chartOptions(key,type,animate){
    const light=printTheme||preferences.theme==='light',fg=light?'#334155':'#dbeafe',grid=light?'#e2e8f0':'#29415d',radial=['pie','doughnut'].includes(type);
-   const horizontal=type==='bar'&&['clients','operational','classifications','workload','aging'].includes(key);
+   const horizontal=type==='bar'&&['clients','operational','classifications','workload','aging','agents','areas'].includes(key);
    const options={responsive:true,maintainAspectRatio:false,animation:animate&&animations()?{duration:650,easing:'easeOutQuart'}:false,color:fg,
      interaction:{mode:'nearest',intersect:true},
-     plugins:{legend:{position:radial?'bottom':'top',labels:{color:fg,boxWidth:9,boxHeight:9,usePointStyle:true,padding:12},display:radial||['trend','sla'].includes(key)},tooltip:{backgroundColor:'#142a47',padding:12,cornerRadius:8}},
+     plugins:{legend:{position:radial?'bottom':'top',labels:{color:fg,boxWidth:9,boxHeight:9,usePointStyle:true,padding:12},display:radial||['trend','sla','areas'].includes(key)},tooltip:{backgroundColor:'#142a47',padding:12,cornerRadius:8}},
      onHover:(e,items)=>{if(e.native?.target)e.native.target.style.cursor=items.length?'pointer':'default';},
      onClick:(e,items)=>{if(items.length)selectChart(key,items[0].index,items[0].datasetIndex);}};
-   if(radial){if(type==='doughnut')options.cutout='68%';}
-   else{const stacked=key==='sla';options.indexAxis=horizontal?'y':'x';options.scales={x:{ticks:{color:fg,maxTicksLimit:key==='trend'?8:undefined,precision:0},grid:{color:horizontal?grid:'transparent'},stacked,beginAtZero:horizontal},y:{ticks:{color:fg,precision:0},grid:{color:horizontal?'transparent':grid},stacked,beginAtZero:!horizontal}};}
+   if(radial){if(type==='doughnut')options.cutout='68%';options.plugins.legend.display=false;}
+   else{const stacked=key==='sla'||key==='areas';options.indexAxis=horizontal?'y':'x';options.scales={x:{ticks:{color:fg,maxTicksLimit:key==='trend'?8:undefined,precision:0},grid:{color:horizontal?grid:'transparent'},stacked,beginAtZero:horizontal},y:{ticks:{color:fg,precision:0},grid:{color:horizontal?'transparent':grid},stacked,beginAtZero:!horizontal}};}
+   options.layout={padding:{top:18,right:horizontal?38:10,left:8,bottom:5}};
+   options.plugins.asitBIValueLabels={enabled:true,stacked:key==='sla'||key==='areas',foreground:light?'#142a47':'#f1f5f9',background:light?'#ffffffed':'#14253ded'};
+   options.plugins.tooltip.callbacks={label:ctx=>{
+     const v=Number(ctx.raw),label=radial?ctx.label:ctx.dataset.label;
+     if(radial){const total=ctx.dataset.data.reduce((s,n)=>s+Number(n),0);return label+': '+fmt(v)+(total?' ('+fmt(v*100/total)+'%)':'');}
+     return label+': '+fmt(v);
+   }};
+   if(!radial){const axis=horizontal?'x':'y';options.scales[axis].grace='15%';}
    return options;
+ }
+ function graphValues(key,config){
+   const host=$('#bi-values-'+key);if(!host)return;
+   host.replaceChildren();
+   const radial=['pie','doughnut'].includes(config.type),source=chartSource(key);
+   if(key==='areas'){
+     for(const a of source.performance||[]){
+       const card=node('div',null,'bi-area-performance'),heading=button(a.label,()=>{filters.area=[a.label];filters.pivot_a=filters.pivot_b=filters.pivot_selected='';openDetail();load();});
+       heading.className='bi-area-link';const dot=node('span',null,'bi-filter-dot');dot.style.backgroundColor=data.options.colors?.areas?.[a.label]||'#64748b';heading.prepend(dot);
+       card.append(heading,node('strong',fmt(a.total)+' incidencias'));
+       for(const [label,value] of [['Resueltas / cerradas',a.closed],['Activas',a.active],['Vencidas',a.overdue],['Sin asignar',a.unassigned],['SLA de cierre',a.sla==null?'Sin datos':fmt(a.sla)+'% · '+a.evaluated+' evaluables'],['Tiempo medio',a.mttr==null?'Sin datos':fmt(a.mttr)+' h · '+a.time_sample+' casos']]){
+         const line=node('div',null,'bi-area-line');line.append(node('span',label),node('b',String(value)));card.append(line);
+       }
+       if(a.overdue||a.unassigned)card.append(node('small','Oportunidad: revisar '+[a.overdue?'vencidas':'',a.unassigned?'sin asignar':''].filter(Boolean).join(' y ')+'.','bi-area-alert'));
+       host.append(card);
+     }
+     return;
+   }
+   if(!radial&&key!=='sla')return;
+   if(radial){
+     const numbers=config.data.datasets[0].data,total=numbers.reduce((s,n)=>s+Number(n),0);
+     config.data.labels.forEach((label,i)=>{
+       const n=Number(numbers[i]);if(!n)return;
+       const item=button('',()=>selectChart(key,i,0));item.className='bi-value-chip';
+       const dot=node('span',null,'bi-value-dot');dot.dataset.biColor=String(i%7);
+       if(key==='operational'||key==='clients')dot.style.backgroundColor=data.options.colors?.clients?.[label]||'#64748b';
+       if(key==='priorities')dot.dataset.biPriority=({'Crítica':'critical','Alta':'high','Media':'medium','Baja':'low'}[label]||'other');
+       item.append(dot,node('span',label),node('strong',fmt(n)+' · '+fmt(total?n*100/total:0)+'%'));host.append(item);
+     });
+     if(!total)host.append(node('small','Sin incidencias para mostrar.'));
+   }else{
+     source.labels.forEach((label,i)=>{
+       const g=Number(source.green[i]||0),y=Number(source.yellow[i]||0),r=Number(source.red[i]||0),u=Number(source.neutral[i]||0),n=g+y+r;
+       const item=node('div',null,'bi-sla-value');item.append(node('span',label),node('strong',n?fmt(g*100/n)+'% en verde':'Sin SLA evaluable'),node('small',n+' evaluables · '+u+' sin SLA'));host.append(item);
+     });
+   }
  }
  function graphs(animate=true){
    applyLayout();
@@ -278,7 +327,7 @@ if(bi){
     const key=w.key,alt=$('#bi-alt-'+key),box=$('#bi-box-'+key);if(!alt||!box)continue;
     if(charts[key]){charts[key].destroy();delete charts[key];}
     if(!w.visible)continue;
-    const config=graphData(key,w.type),source=chartSource(key);alt.replaceChildren();
+    const config=graphData(key,w.type),source=chartSource(key);alt.replaceChildren();graphValues(key,config);
     const meta=$('#bi-meta-'+key);
     if(meta)meta.textContent=source.omitted?source.population+' incidencias · '+source.omitted+' grupos adicionales (ajusta filtros)':'';
     const table=node('table',null,'ab-table'),head=table.createTHead().insertRow();head.append(node('th','Grupo'));
@@ -288,7 +337,7 @@ if(bi){
     alt.append(table);
     if(!window.Chart){box.hidden=true;alt.parentElement.open=true;continue;}
     box.hidden=false;
-    charts[key]=new Chart($('#bi-chart-'+key),{...config,options:chartOptions(key,w.type,animate)});
+    charts[key]=new Chart($('#bi-chart-'+key),{...config,plugins:window.ASITBIValueLabels?[window.ASITBIValueLabels]:[],options:chartOptions(key,w.type,animate)});
    }
  }
  function openExpanded(key){
@@ -296,7 +345,7 @@ if(bi){
    if(expandedChart)expandedChart.destroy();
    $('#bi-expanded-title').textContent=widgetCatalog[key].label;
    $('#bi-expanded-dialog').showModal();
-   expandedChart=new Chart($('#bi-expanded-canvas'),{...graphData(key,w.type),options:chartOptions(key,w.type,true)});
+   expandedChart=new Chart($('#bi-expanded-canvas'),{...graphData(key,w.type),plugins:window.ASITBIValueLabels?[window.ASITBIValueLabels]:[],options:chartOptions(key,w.type,true)});
  }
  for(const el of all('[data-bi-expand]'))el.onclick=()=>openExpanded(el.dataset.biExpand);
  $('#bi-expanded-close').onclick=()=>$('#bi-expanded-dialog').close();
@@ -335,7 +384,25 @@ if(bi){
  $('#bi-pivot-apply').onclick=()=>applyPivot($('#bi-pivot-row').value,$('#bi-pivot-col').value,$('#bi-pivot-metric').value);
  $('#bi-pivot-clear').onclick=()=>{filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
  for(const b of all('[data-bi-preset]'))b.onclick=()=>applyPivot(...b.dataset.biPreset.split(','));
- function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
+ function insights(){
+   const host=$('#bi-insights');host.replaceChildren();
+   const allMetrics=[...data.kpis,...(data.visual_kpis||[])],metric=k=>allMetrics.find(x=>x.key===k);
+   const active=metric('open'),overdue=metric('overdue'),sla=metric('compliance');
+   const notes=[];
+   const client=data.visual_charts?.operational,agents=data.visual_charts?.agents,areas=data.visual_charts?.areas?.performance||[];
+   if(client?.values?.[0])notes.push('Mayor volumen: '+client.labels[0]+' ('+fmt(client.values[0])+').');
+   if(agents?.values?.length){const i=agents.ids.findIndex(id=>id!=='0');if(i>=0)notes.push('Más resoluciones atribuidas: '+agents.labels[i]+' ('+fmt(agents.values[i])+').');}
+   const opportunity=[...areas].sort((a,b)=>b.overdue-a.overdue||b.unassigned-a.unassigned||b.active-a.active)[0];
+   if(opportunity&&(opportunity.overdue||opportunity.unassigned))notes.push('Revisar '+opportunity.label+': '+opportunity.overdue+' vencidas y '+opportunity.unassigned+' sin asignar.');
+   if(active?.value!=null)notes.push(fmt(active.value)+' incidencias activas'+(active.delta!=null&&active.delta!==0?' ('+(active.delta>0?'+':'')+fmt(active.delta)+' vs. periodo anterior)':'')+'.');
+   if(overdue?.value!=null)notes.push(fmt(overdue.value)+' activas con SLA vencido.');
+   if(sla?.value!=null)notes.push('SLA de cierre: '+fmt(sla.value)+'% de los casos evaluables.');
+   else if(sla)notes.push('No hay cierres con SLA evaluable.');
+   if(notes.length){host.append(node('strong','Lectura rápida'),node('span',notes.join(' ')));}
+   host.hidden=!notes.length;
+ }
+ for(const link of all('[data-bi-detail-link]'))link.addEventListener('click',openDetail);
+ function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();insights();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
  async function load(){
   const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
@@ -371,6 +438,39 @@ if(bi){
  for(const b of all('[data-period]'))b.onclick=()=>period(b.dataset.period);
  $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;else if(field.dataset.biFilter==='date_basis')field.value='created';period('month');};
  if($('#bi-print'))$('#bi-print').onclick=()=>window.print();
+ // One discreet calendar field with a single range; native date inputs are an accessible alternative.
+ let calendarMonth=filters.date_from.slice(0,7),calendarPickingEnd=false;
+ const displayDate=s=>s?s.split('-').reverse().join('/'):'';
+ const calendar=$('#bi-date-popup'),dateStart=$('[data-bi-quick="date_from"]'),dateEnd=$('[data-bi-quick="date_to"]');
+ function calendarRender(){
+   const [year,month]=calendarMonth.split('-').map(Number),first=new Date(year,month-1,1),last=new Date(year,month,0).getDate();
+   const grid=$('#bi-calendar-grid');grid.replaceChildren();$('#bi-month-name').textContent=first.toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+   for(const w of ['L','M','M','J','V','S','D'])grid.append(node('small',w));
+   for(let i=0;i<(first.getDay()+6)%7;i++)grid.append(node('span',''));
+   for(let d=1;d<=last;d++){
+     const value=calendarMonth+'-'+String(d).padStart(2,'0'),el=button(String(d),()=>{
+       if(!calendarPickingEnd){dateStart.value=value;dateEnd.value=value;calendarPickingEnd=true;}
+       else{if(value<dateStart.value){dateEnd.value=dateStart.value;dateStart.value=value;}else dateEnd.value=value;calendarPickingEnd=false;}
+       calendarRender();
+     });
+     el.dataset.date=value;el.disabled=value>data.today;el.setAttribute('aria-label',displayDate(value));
+     if(value===dateStart.value||value===dateEnd.value)el.dataset.selected='true';
+     else if(value>dateStart.value&&value<dateEnd.value)el.dataset.inRange='true';
+     grid.append(el);
+   }
+   $('#bi-date-hint').textContent=calendarPickingEnd?'Selecciona la fecha final.':'Selecciona la fecha inicial y la final.';
+   $('#bi-month-next').disabled=calendarMonth>=data.today.slice(0,7);
+ }
+ function moveMonth(delta){const [y,m]=calendarMonth.split('-').map(Number);calendarMonth=iso(new Date(y,m-1+delta,1)).slice(0,7);calendarRender();}
+ $('#bi-month-prev').onclick=()=>moveMonth(-1);$('#bi-month-next').onclick=()=>moveMonth(1);
+ for(const field of [dateStart,dateEnd])field.addEventListener('change',()=>{if(field.value){calendarMonth=field.value.slice(0,7);calendarPickingEnd=false;calendarRender();}});
+ calendar.addEventListener('toggle',()=>{if(calendar.open){calendarPickingEnd=false;calendarRender();}});
+ $('#bi-date-apply').onclick=()=>{if(dateStart.value&&dateEnd.value&&dateStart.value<=dateEnd.value&&dateEnd.value<=data.today){calendar.open=false;$('#bi-quick-apply').click();}else $('#bi-date-hint').textContent='Selecciona un rango válido.';};
+ for(const popup of all('.bi-field-popup,.bi-export-menu')){
+   popup.addEventListener('toggle',()=>{if(popup.open)for(const other of all('.bi-field-popup,.bi-export-menu'))if(other!==popup)other.open=false;});
+   popup.addEventListener('keydown',e=>{if(e.key==='Escape'){popup.open=false;popup.querySelector('summary').focus();}});
+ }
+ document.addEventListener('click',e=>{for(const popup of all('.bi-field-popup,.bi-export-menu'))if(popup.open&&!popup.contains(e.target))popup.open=false;});
  // Quick filters retain all other advanced selections until explicitly cleared.
  function syncQuick(){
    const choices={cliente_operativo:(data.options.advanced?.cliente_operativo||[]).map(x=>[x,x]),area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x]),responsable:data.options.responsables};
@@ -381,11 +481,24 @@ if(bi){
      el.replaceChildren(new Option('Todos',''),...choices[key].map(([v,l])=>new Option(l,v)));
      if(selected.length>1){const option=new Option(selected.length+' seleccionados','__multi__');option.disabled=true;el.append(option);el.value='__multi__';}
      else if(selected.length){if(!Array.from(el.options).some(o=>o.value===selected[0]))el.append(new Option(selected[0],selected[0]));el.value=selected[0];}
+     const popup=$('[data-bi-color-popup="'+key+'"]');
+     if(popup){
+       const colors=data.options.colors?.[key==='area'?'areas':'clients']||{};
+       const list=popup.querySelector('[data-bi-choices]'),selectedLabel=popup.querySelector('[data-bi-selected]'),selectedDot=popup.querySelector('.bi-field-selected .bi-filter-dot');
+       selectedLabel.textContent=selected.length>1?selected.length+' seleccionados':selected[0]||'Todos';selectedDot.hidden=selected.length!==1;selectedDot.style.backgroundColor=colors[selected[0]]||'#64748b';
+       list.replaceChildren();
+       for(const [v,label] of [['','Todos'],...choices[key]]){
+         const btn=button(label,()=>{el.value=v;popup.open=false;$('#bi-quick-apply').click();});btn.className='bi-color-choice';btn.setAttribute('aria-pressed',String(v===el.value));btn.dataset.biChoice=v;
+         const dot=node('span',null,'bi-filter-dot');dot.style.backgroundColor=colors[v]||'#94a3b8';btn.prepend(dot);list.append(btn);
+       }
+     }
    }
+   $('#bi-range-label').textContent=displayDate(filters.date_from)+' – '+displayDate(filters.date_to);
+   calendarMonth=filters.date_from.slice(0,7);calendarPickingEnd=false;calendarRender();
  }
  $('#bi-quick-apply').onclick=()=>{
    const start=$('[data-bi-quick="date_from"]').value,end=$('[data-bi-quick="date_to"]').value;
-   if(!start||!end||start>end||end>data.today){$('#bi-status').textContent='Selecciona un periodo válido sin fechas futuras.';return;}
+   if(!start||!end||start>end||end>data.today||Date.parse(end)-Date.parse(start)>366*86400000){$('#bi-status').textContent='Selecciona un periodo válido de hasta 367 días, sin fechas futuras.';return;}
    for(const el of all('[data-bi-quick]')){
      const key=el.dataset.biQuick;
      if(multi.has(key)){if(el.value!=='__multi__')filters[key]=el.value?[el.value]:[];}
@@ -393,7 +506,7 @@ if(bi){
    }
    filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();
  };
- for(const el of all('[data-bi-quick-period]'))el.onclick=()=>{period(el.dataset.biQuickPeriod);for(const k of ['date_from','date_to'])$('[data-bi-quick="'+k+'"]').value=fields.find(f=>f.dataset.biFilter===k).value;};
+ for(const el of all('[data-bi-quick-period]'))el.onclick=()=>{period(el.dataset.biQuickPeriod);for(const k of ['date_from','date_to'])$('[data-bi-quick="'+k+'"]').value=fields.find(f=>f.dataset.biFilter===k).value;calendarMonth=dateStart.value.slice(0,7);calendarPickingEnd=false;calendarRender();};
  $('#bi-quick-reset').onclick=()=>{for(const k of multi)filters[k]=[];period('month');for(const k of ['date_from','date_to'])filters[k]=fields.find(f=>f.dataset.biFilter===k).value;filters.date_basis='created';filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
  $('#bi-refresh').onclick=()=>load();
  // Accessible controls for reordering are usable on touch and keyboard.
@@ -402,7 +515,7 @@ if(bi){
    $('#bi-palette').value=editing.palette;$('#bi-theme').value=editing.theme;$('#bi-density').value=editing.density;$('#bi-motion').checked=editing.motion;
    const kh=$('#bi-custom-kpis');kh.replaceChildren();
    for(const [key,label] of Object.entries(kpiLabels)){
-     const el=node('label',null,'bi-check'),check=node('input');check.type='checkbox';check.checked=editing.kpis.includes(key);check.addEventListener('change',()=>{editing.kpis=check.checked?[...editing.kpis,key]:editing.kpis.filter(x=>x!==key);});el.append(check,node('span',label));kh.append(el);
+     const el=node('label',null,'bi-check'),check=node('input');check.type='checkbox';check.checked=key==='total'||editing.kpis.includes(key);check.disabled=key==='total';check.addEventListener('change',()=>{editing.kpis=check.checked?[...editing.kpis,key]:editing.kpis.filter(x=>x!==key);});el.append(check,node('span',label));kh.append(el);
    }
    const host=$('#bi-custom-widgets');host.replaceChildren();
    editing.widgets.forEach((w,i)=>{
@@ -421,7 +534,7 @@ if(bi){
  $('#bi-custom-close').onclick=$('#bi-custom-cancel').onclick=()=>custom.close();
  $('#bi-custom-reset').onclick=()=>{editing=clone(data.dashboard.defaults);error.textContent='';customRender();};
  custom.querySelector('form').addEventListener('submit',async e=>{
-   e.preventDefault();captureSettings();error.textContent='';
+   e.preventDefault();captureSettings();editing.kpis=['total',...editing.kpis.filter(k=>k!=='total')];error.textContent='';
    if(!editing.widgets.some(w=>w.visible)||!editing.kpis.length){error.textContent='Conserva al menos una gráfica y un indicador.';return;}
    const save=$('#bi-custom-save');save.disabled=true;
    try{
