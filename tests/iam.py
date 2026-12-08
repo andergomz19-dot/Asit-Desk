@@ -47,12 +47,13 @@ def main():
         assert b'data-menu-key="reportes"' in call("/")[0]
         data=call(api)
         assert data["users"] and all("password" not in u for u in data["users"])
-        payload=dict(nombre_completo="Prueba Agente",rfc="TEST000101ABC",email="test@example.invalid",rol="Agente",
+        payload=dict(nombre_completo="PRUEBA AGENTE",rfc="TEST000101ABC",email="test@example.invalid",rol="Agente",
             departamento_id=dep,proyectos_ids=[pid],modo_password="temporal",estatus_cuenta="activo",permisos={"manage":"1"})
         call(api,"POST",payload,csrf="malo",expected=403)
         created=call(api,"POST",payload)
         target=created["id"]; temporary=created["temp_password"]
         row=db.one("SELECT * FROM users WHERE id=?",target)
+        assert row["name"]=="Prueba Agente"
         assert row["first_login"] and row["active"] and desk.iam.verify_password(row["password"],temporary)
         assert db.one("SELECT uid FROM members WHERE uid=? AND project=?",target,pid)
         assert temporary not in json.dumps(call(api))

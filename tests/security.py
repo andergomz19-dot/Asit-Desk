@@ -16,6 +16,19 @@ def main():
         sec=desk.security
         desk.initialize()
         db=desk.DB()
+        from user_names import normalize, normalize_existing
+        assert normalize("  JOSÉ   MARÍA DE LA CRUZ  ")=="José María de la Cruz"
+        assert normalize("ANA SOFÍA GÓMEZ-RAMÍREZ")=="Ana Sofía Gómez-Ramírez"
+        assert normalize("luis del río")=="Luis del Río"
+        assert normalize("María McDonald")=="María McDonald"
+        original=dict(db.one("SELECT id,rfc,name,password,role FROM users WHERE id=1"))
+        db.run("UPDATE users SET name=? WHERE id=1","JOSÉ DE LA CRUZ")
+        assert normalize_existing(db)["corregidos"]==1
+        actual=dict(db.one("SELECT id,rfc,name,password,role FROM users WHERE id=1"))
+        assert actual==dict(original,name="José de la Cruz")
+        assert normalize_existing(db)["corregidos"]==0
+        assert db.one("SELECT id FROM security_events WHERE kind=? AND outcome='correcto'","normalizacion_nombre: usuario #1")
+        db.run("UPDATE users SET name=? WHERE id=1",original["name"])
         db.run("UPDATE users SET first_login=0 WHERE id=1")
         db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("legacy"),1,"csrf",int(time.time())+7200)
         db.conn.commit()

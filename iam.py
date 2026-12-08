@@ -10,6 +10,7 @@ import incident_triage
 import operations
 import iam_catalogs
 import superuser
+import user_names
 import routing_policy
 import security_core as security
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -198,7 +199,7 @@ def wanted_projects(db,data,notice):
     return set(wanted)
 
 def profile(db,data,uid,notice):
-    name=string(data,"nombre_completo",200,notice)
+    name=user_names.normalize(string(data,"nombre_completo",200,notice))
     rfc=string(data,"rfc",13,notice).upper()
     if not RFC.fullmatch(rfc) or db.one("SELECT id FROM users WHERE rfc=? AND id<>?",rfc,uid or 0):
         raise notice("El RFC debe ser válido y único.")

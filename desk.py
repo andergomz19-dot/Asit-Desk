@@ -15,6 +15,7 @@ import classification_catalog
 import classification_workspace
 import closure_catalog
 import iam
+import user_names
 import navigation
 import security_core as security
 import iam_catalogs
@@ -409,6 +410,7 @@ def initialize():
         outlook.install(db)
         security.install(db,PG,ident)
         superuser.install(db,PG)
+        name_counts=user_names.normalize_existing(db)
         navigation.install(db)
         guided_tour.install(db)
         bi_dashboard.install(db)
@@ -418,6 +420,7 @@ def initialize():
         import catalog_reset
         reset_counts=catalog_reset.apply_once(db,PG,os.getenv("ASIT_CATALOG_RESET",""))
         db.conn.commit()
+        print("ASIT_USER_NAMES_OK "+json.dumps(name_counts,ensure_ascii=False),flush=True)
         if reset_counts is not None:
             print("ASIT_CATALOG_RESET_OK "+json.dumps(reset_counts,ensure_ascii=False),flush=True)
     finally:
