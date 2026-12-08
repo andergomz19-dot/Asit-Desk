@@ -8,7 +8,7 @@ const csrf=$('#iam-csrf').value, drawer=$('#iam-drawer'), pwd=$('#iam-password')
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const cmp=new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
 const byId=id=>state.users.find(u=>u.id===Number(id));
-const names=u=>u.role==='Administrador'?'Acceso global '+state.projects.map(p=>p.name).join(' '):state.projects.filter(p=>u.projects.includes(p.id)).map(p=>p.name).join(' ');
+const names=u=>u.global_access?'Acceso global '+state.projects.map(p=>p.name).join(' '):state.projects.filter(p=>u.projects.includes(p.id)).map(p=>p.name).join(' ');
 const dept=u=>u.department_name||u.department||(u.role==='Administrador'?'Global · Todas las áreas':'Sin departamento');
 const toast=(message,error=false)=>{const el=$('#iam-toast');el.textContent=message;el.classList.toggle('error',error);el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,6500);};
 async function api(path,method,data) {
@@ -17,17 +17,27 @@ async function api(path,method,data) {
  if(!r.ok){const e=new Error(result.error||'No se pudo completar la operación.');e.data=result;throw e;}
  return result;
 }
-function apply(){
- const q=norm($('#iam-search').value), d=$('#iam-filter-dept').value, r=$('#iam-filter-role').value,c=$('#iam-filter-client').value,s=$('#iam-filter-status').value;
- let n=0; const rows=all('#iam-rows tr');
- const value=u=>sort==='projects'?names(u):sort==='department'?dept(u):u[sort];
+let directoryPage=0;
+const filterDialog=$('#iam-filter-dialog'),filterButton=document.querySelector('#iam-nav-filter'),filterBadge=document.querySelector('#iam-filter-badge');
+function apply(reset=false){
+ if(reset)directoryPage=0;
+ const q=norm($('#iam-search').value),d=$('#iam-filter-dept').value,r=$('#iam-filter-role').value,c=$('#iam-filter-client').value,s=$('#iam-filter-status').value;
+ const rows=all('#iam-rows tr'),value=u=>sort==='projects'?names(u):sort==='department'?dept(u):u[sort];
  rows.sort((a,b)=>direction*cmp(value(byId(a.dataset.id)),value(byId(b.dataset.id))));
+ const matching=[];
  for(const row of rows){
-  const u=byId(row.dataset.id);if(!u)continue;
-  row.hidden=!(norm([u.name,u.rfc,u.email,dept(u),names(u)].join(' ')).includes(q)&&(!d||(d==='global'?u.role==='Administrador'&&u.department_id==null:String(u.department_id)===d))&&(!r||u.role===r)&&(!c||u.role==='Administrador'||u.projects.includes(Number(c)))&&(!s||u.status===s));
-  if(!row.hidden)n++;$('#iam-rows').append(row);
+  const u=byId(row.dataset.id);if(!u){row.hidden=true;continue;}
+  const match=norm([u.name,u.rfc,u.email,dept(u),names(u)].join(' ')).includes(q)&&(!d||(d==='global'?u.global_access&&u.department_id==null:String(u.department_id)===d))&&(!r||u.role===r)&&(!c||u.global_access||u.projects.includes(Number(c)))&&(!s||u.status===s);
+  if(match)matching.push(row);row.hidden=true;$('#iam-rows').append(row);
  }
- $('#iam-count').textContent=n+' de '+state.users.length+' usuarios';$('#iam-empty').hidden=n>0;
+ const wrap=$('#iam-directory .iam-table-wrap');
+ const available=Math.max(160,window.innerHeight-wrap.getBoundingClientRect().top-24);
+ const size=Math.max(1,Math.min(40,Math.floor((available-36)/78)));
+ const pages=Math.max(1,Math.ceil(matching.length/size));directoryPage=Math.min(Math.max(0,directoryPage),pages-1);
+ for(const row of matching.slice(directoryPage*size,(directoryPage+1)*size))row.hidden=false;
+ $('#iam-count').textContent=matching.length+' de '+state.users.length+' usuarios';$('#iam-empty').hidden=matching.length>0;
+ $('#iam-page-count').textContent=(directoryPage+1)+' / '+pages;$('#iam-prev').disabled=directoryPage===0;$('#iam-next').disabled=directoryPage>=pages-1;
+ const active=[q,d,r,c,s].filter(Boolean).length;if(filterBadge){filterBadge.hidden=!active;filterBadge.textContent=active;}if(filterButton)filterButton.title=active?'Filtrar usuarios · '+active+' activos':'Filtrar usuarios';
 }
 async function refresh(){
  const generation=++refreshGeneration;
@@ -45,8 +55,13 @@ async function refresh(){
  apply();
 }
 const inputs=['#iam-search','#iam-filter-dept','#iam-filter-role','#iam-filter-client','#iam-filter-status'];
-inputs.forEach(s=>$(s).addEventListener(s==='#iam-search'?'input':'change',apply));
-$('#iam-reset').onclick=()=>{inputs.forEach(s=>$(s).value='');apply();};
+inputs.forEach(s=>$(s).addEventListener(s==='#iam-search'?'input':'change',()=>apply(true)));
+filterButton?.addEventListener('click',()=>{filterDialog.showModal();$('#iam-search').focus();});
+$('#iam-filter-close').onclick=$('#iam-filter-done').onclick=()=>filterDialog.close();
+$('#iam-prev').onclick=()=>{directoryPage--;apply();};$('#iam-next').onclick=()=>{directoryPage++;apply();};
+let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!$('#iam-directory').hidden)apply();},100);});
+root.addEventListener('iam:directory-visible',()=>requestAnimationFrame(()=>apply()));
+$('#iam-reset').onclick=()=>{inputs.forEach(s=>$(s).value='');apply(true);};
 all('[data-sort]').forEach(b=>b.onclick=()=>{direction=sort===b.dataset.sort?-direction:1;sort=b.dataset.sort;all('[data-sort]').forEach(x=>x.parentElement.setAttribute('aria-sort',x===b?(direction===1?'ascending':'descending'):'none'));apply();});
 function passwordMode(f){
  const manual=f.elements.modo_password.value==='manual', block=f.querySelector('[data-manual]'), force=f.elements.must_change_password;

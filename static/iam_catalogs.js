@@ -98,10 +98,10 @@ function activate(next){
  if(!tabs[next]||(next!=='usuarios'&&!root.querySelector('[data-catalog-tab="'+next+'"]')))next='usuarios';
  if(changes.size&&!confirm('¿Descartar cambios de asignación sin guardar?'))return;
  changes.clear();tab=next;
- const dir=next==='usuarios';const navNew=document.querySelector('#iam-nav-new');if(navNew)navNew.hidden=!dir;$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;
+ const dir=next==='usuarios';const navNew=document.querySelector('#iam-nav-new');if(navNew)navNew.hidden=!dir;const navFilter=document.querySelector('#iam-nav-filter');if(navFilter)navFilter.hidden=!dir;$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;
  $('#iam-directory-tab').setAttribute('aria-selected',String(dir));for(const b of root.querySelectorAll('[data-catalog-tab]'))b.setAttribute('aria-selected',String(b.dataset.catalogTab===next));
  const url=new URL(location.href);url.searchParams.set('tab',next);history.replaceState(null,'',url);
- if(!dir){data=null;host.replaceChildren();$('#catalog-new').hidden=true;load();}
+ if(!dir){data=null;host.replaceChildren();$('#catalog-new').hidden=true;load();}else root.dispatchEvent(new Event('iam:directory-visible'));
 }
 $('#iam-directory-tab').onclick=()=>activate('usuarios');for(const b of root.querySelectorAll('[data-catalog-tab]'))b.onclick=()=>activate(b.dataset.catalogTab);
 $('#catalog-new').onclick=()=>{if(data&&!busy)edit();};$('#catalog-close').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});

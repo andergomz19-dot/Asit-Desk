@@ -1,5 +1,5 @@
 {% from "ui-icon.html" import art %}{% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js?v=2"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js?v=4"></script><link rel="stylesheet" href="/static/iam_catalogs.css?v=4">{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/usuarios_admin.css"><script defer src="/static/usuarios_admin.js?v=3"></script><link rel="stylesheet" href="/static/bulk_users.css"><script defer src="/static/bulk_users.js"></script><script defer src="/static/iam_catalogs.js?v=5"></script><link rel="stylesheet" href="/static/iam_catalogs.css?v=5">{% endblock %}
 {% block content %}
 <section class="iam-page" id="iam" aria-labelledby="iam-title">
 <button type="button" id="iam-new" class="iam-new-proxy" hidden>Nuevo usuario</button>
@@ -13,12 +13,13 @@
 {% for key,label,icon in [('departamentos','Grupos','building'),('roles','Roles','shield-check'),('clientes','Clientes','network'),('prioridades','Prioridades y SLA','timer')] if key!='roles' or iam.can_manage_permissions|default(true) or iam.can_manage_operational_roles|default(false) %}<button type="button" role="tab" data-catalog-tab="{{key}}" aria-controls="iam-catalog-panel" aria-selected="false" title="{{label}}" aria-label="{{label}}">{{art(icon)}}<span>{{label}}</span></button>{% endfor %}
 </div>
 <section id="iam-directory" role="tabpanel" aria-labelledby="iam-directory-tab">
-<div class="iam-filters"><label>Buscar<input type="search" id="iam-search" placeholder="Nombre, RFC, correo o cliente"></label>
+<dialog id="iam-filter-dialog" class="iam-modal" aria-labelledby="iam-filter-title"><header><h2 id="iam-filter-title">Filtrar usuarios</h2><button type="button" id="iam-filter-close" aria-label="Cerrar filtros">×</button></header><div class="iam-body iam-filters"><label>Buscar<input type="search" id="iam-search" placeholder="Nombre, RFC, correo o cliente"></label>
 <label>Departamento<select id="iam-filter-dept"><option value="">Todos</option><option value="global">Administradores sin departamento</option>{% for d in iam.departments %}<option value="{{d.id}}">{{d.name}}</option>{% endfor %}</select></label>
 <label>Rol<select id="iam-filter-role"><option value="">Todos</option>{% for k,v in iam.roles.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
 <label>Cliente<select id="iam-filter-client"><option value="">Todos</option>{% for p in iam.projects %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>
 <label>Estatus<select id="iam-filter-status"><option value="">Todos</option><option value="activo">Activo</option><option value="temporal">Acceso temporal</option><option value="baja">Baja / suspendido</option></select></label></div>
-<div class="iam-toolbar"><output id="iam-count" aria-live="polite">{{iam.users|length}} usuarios</output><button type="button" id="iam-reset">Limpiar filtros</button></div>
+<footer><button type="button" id="iam-reset">Limpiar filtros</button><button type="button" id="iam-filter-done" class="iam-primary">Listo</button></footer></dialog>
+<div class="iam-toolbar access-directory-toolbar"><output id="iam-count" aria-live="polite">{{iam.users|length}} usuarios</output><div class="access-pager"><button type="button" id="iam-prev" title="Página anterior" aria-label="Página anterior">‹</button><span id="iam-page-count" aria-live="polite"></span><button type="button" id="iam-next" title="Página siguiente" aria-label="Página siguiente">›</button></div></div>
 <div class="iam-table-wrap" tabindex="0" aria-label="Directorio de usuarios"><table class="iam-table"><thead><tr>{% for key,label in [('name','Usuario / RFC'),('department','Departamento'),('role','Rol y permisos'),('projects','Clientes asignados'),('status','Estatus')] %}<th scope="col" aria-sort="none"><button type="button" data-sort="{{key}}">{{label}} ↕</button></th>{% endfor %}<th scope="col">Acciones rápidas</th></tr></thead>
 <tbody id="iam-rows">{% for u in iam.users %}<tr data-id="{{u.id}}">
 <td><div class="iam-identity"><span class="iam-avatar">{{u.initials}}<i class="iam-presence {{u.presence}}"></i></span><div><strong>{{u.name}}</strong><small class="iam-rfc">{{u.rfc}}</small>{% if u.email %}<small>{{u.email}}</small>{% endif %}<small>{{{'online':'En línea','away':'Ausente','offline':'Desconectado'}[u.presence]}}</small></div></div></td>
