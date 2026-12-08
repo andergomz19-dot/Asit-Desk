@@ -1,0 +1,86 @@
+/* Compact reply tools and attachment staging, scoped to the incident composer. */
+.issue-reply-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .6rem;
+    min-width: 0;
+}
+.issue-reply-toolbar > * { min-width: 0; max-width: 100%; }
+.issue-reply-toolbar .issue-attach-label { flex: 1 1 14rem; }
+.issue-reply-options {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: .65rem .8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-elevated, var(--paper));
+    color: var(--ink);
+}
+.issue-reply-options > summary {
+    min-height: 2.25rem;
+    line-height: 2.25rem;
+    font-weight: 650;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.issue-reply-options > summary:focus-visible,
+.issue-pending-file button:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+.issue-reply-options[open] > summary {
+    margin-bottom: .6rem;
+    border-bottom: 1px solid var(--line);
+}
+.issue-reply-options > :not(summary) { min-width: 0; max-width: 100%; }
+.issue-reply-options[open] > :not(summary) + :not(summary) { margin-top: .55rem; }
+.issue-pending-files {
+    display: grid;
+    gap: .4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+}
+.issue-pending-files[hidden], .issue-upload-feedback[hidden] { display: none; }
+.issue-pending-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: .35rem .5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md, 8px);
+    background: var(--bg-elevated, var(--paper));
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+.issue-pending-file img {
+    display: block;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 5px;
+    object-fit: contain;
+    background: var(--bg, var(--paper));
+}
+.issue-pending-file > :is(span, p, div) { flex: 1 1 6rem; min-width: 0; margin: 0; }
+.issue-pending-file button {
+    margin: 0 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+.issue-upload-feedback {
+    margin: 0;
+    color: var(--muted);
+    font-size: .85rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.issue-pending-file img[hidden] { display: none; }
