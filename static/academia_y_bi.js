@@ -166,7 +166,7 @@ if(bi){
    bi.dataset.biTheme=preferences.theme;bi.dataset.biPalette=preferences.palette;bi.dataset.biDensity=preferences.density;bi.dataset.biMotion=animations()?'on':'off';
    for(const w of preferences.widgets){const el=$('[data-bi-widget="'+w.key+'"]');if(!el)continue;el.hidden=!w.visible;el.dataset.biWidth=w.width;$('#bi-widget-grid').append(el);}
  }
- function openDetail(){const d=$('#bi-detail-panel');if(d)d.open=true;}
+ function openDetail(){const d=$('#bi-detail-panel');if(d){$('.bi-extra').open=true;d.open=true;}}
  const names={green:'Verde',yellow:'Amarillo',red:'Rojo',neutral:'Sin SLA evaluable'};
  function syncFields(){
   for(const field of fields){const key=field.dataset.biFilter;if(field.type==='checkbox')field.checked=values(filters[key]).includes(field.value);else field.value=filters[key]||'';}
@@ -189,7 +189,7 @@ if(bi){
  function kpis(){
   const host=$('#bi-kpis');host.replaceChildren();
   const metrics=[...data.kpis,...(data.visual_kpis||[])];
-  for(const key of preferences.kpis){
+  for(const key of ['total',...preferences.kpis.filter(k=>k!=='total')].slice(0,7)){
    const k=metrics.find(x=>x.key===key);if(!k)continue;
    const card=node('article',null,'ab-card bi-kpi');card.dataset.biKpi=k.key;
    const value=k.value==null?'Sin datos':fmt(k.value)+(['mttr','median'].includes(k.key)?' h':['resolution','sla','compliance'].includes(k.key)?'%':'');
