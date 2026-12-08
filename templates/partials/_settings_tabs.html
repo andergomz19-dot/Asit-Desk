@@ -1,11 +1,11 @@
 {% from "ui-icon.html" import art %}
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['configuracion-general','proyectos','clasificaciones','usuarios','control-de-acceso','configuraciones','clave','plantillas','outlook','reportes','seguridad','roles'] %}
+{% if section in ['configuracion-general','funciones','proyectos','clasificaciones','usuarios','control-de-acceso','configuraciones','clave','plantillas','outlook','reportes','seguridad','roles'] %}
 {% set client_home=(section=='proyectos' or path=='/control-de-acceso/clientes') and permissions.get('admin_users',false) %}{% set cls_home=section=='clasificaciones' and hierarchy is defined %}{% set access_home=section in ["usuarios","control-de-acceso","configuraciones"] and iam is defined %}{% if access_home %}<div class="access-nav-shell">{% endif %}<nav class="home-tabs settings-tabs icon-submenu {{ 'access-settings-bar' if access_home else ('cls-nav' if cls_home else '') }}" aria-label="Secciones de Configuraciones">
 {% if cls_home %}<div class="cls-nav-title"><h1>Asignación y Clasificación</h1><small>Catálogos de cierre por departamento</small></div><div class="cls-nav-links">{% endif %}{% if access_home %}<div class="access-bar-title"><h1 id="iam-title">Control de Acceso</h1><small>Usuarios, grupos, roles y clientes</small></div><div class="access-bar-links">{% endif %}
 {% macro link(url,label,icon,sections) %}<a href="{{url}}" {% if access_home and url=="/control-de-acceso" %}id="access-nav-toggle" aria-controls="access-subnav" aria-expanded="false"{% endif %} title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
-{{link('/configuracion-general','Configuración general','folder-kanban',['configuracion-general'])}}
+{{link('/configuracion-general','Configuración general','folder-kanban',['configuracion-general'])}}{% if admin %}{{link('/funciones','Funciones','list-checks',['funciones'])}}{% endif %}
 {% if permissions.get('admin_catalogs',false) or user.role in ['Supervisor','Administrador'] %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
 {% if permissions.get('admin_users',admin|default(false)) %}{{link('/control-de-acceso','Control de Acceso','users',['usuarios','control-de-acceso','configuraciones','proyectos','roles'])}}{% endif %}
 {% endif %}

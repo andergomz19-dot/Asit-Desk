@@ -9,6 +9,7 @@ import routing_policy
 import access_policy
 import help_center
 import permission_editor
+import functions_workspace
 import classification_catalog
 import classification_workspace
 import closure_catalog
@@ -804,6 +805,12 @@ def portal(db, env, append_header):
         env["desk.action"]=f"Cambio masivo a {target} de {len(updated_ids)} incidencias"
         return 200,[("Content-Type","application/json")],json.dumps({"updated":len(updated_ids),"ids":updated_ids,"target":target}).encode()
     access_policy.check_module(permissions,path,Notice)
+    if path=="/api/admin/funciones":
+        if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)
+        if method=="GET":return iam.reply(functions_workspace.snapshot(db))
+        if method=="POST":
+            return iam.reply(functions_workspace.save(db,form,uid,now,PG,env,Notice))
+        raise Notice("Método no disponible.",405)
     if iam_api:
         return iam.api(db,env,path,method,form,user,now,PG,Notice)
     access_policy.route(permissions,path,method,Notice)
@@ -1081,9 +1088,14 @@ def portal(db, env, append_header):
     allowed = {p["id"] for p in projects}
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if any(permissions[k] for k in ("admin_global","admin_catalogs","admin_projects","admin_academy")) else []
+    if path=="/funciones":
+        if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        return page("funciones.html",**ctx)
     if path=="/configuracion-general":
         if method!="GET":raise Notice("Método no disponible.",405)
         cards=[]
+        if admin:cards.append(dict(label="Funciones",icon="list-checks",tone="indigo",href="/funciones",count=len(access_policy.PERMISSIONS)))
         if permissions.get("admin_users"):
             counts=iam.public_state(db,uid,now)["kpis"]
             for key,label,icon,tone,href in (
