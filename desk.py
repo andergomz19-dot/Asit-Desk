@@ -424,10 +424,14 @@ def initialize():
         sla_catalog.seed(db)
         import catalog_reset
         reset_counts=catalog_reset.apply_once(db,PG,os.getenv("ASIT_CATALOG_RESET",""))
+        import demo_seed
+        demo_counts=demo_seed.apply_once(db,PG,os.getenv("ASIT_SEED_DEMO",""))
         db.conn.commit()
         print("ASIT_USER_NAMES_OK "+json.dumps(name_counts,ensure_ascii=False),flush=True)
         if reset_counts is not None:
             print("ASIT_CATALOG_RESET_OK "+json.dumps(reset_counts,ensure_ascii=False),flush=True)
+        if demo_counts is not None:
+            print("ASIT_SEED_DEMO_OK "+json.dumps(demo_counts,ensure_ascii=False),flush=True)
     finally:
         db.conn.close()
 
