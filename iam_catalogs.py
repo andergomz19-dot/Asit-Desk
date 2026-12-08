@@ -172,7 +172,10 @@ def roles(db,method,data,notice):
     import iam
     name=iam.string(data,"nombre",60,notice)
     old=db.one("SELECT * FROM iam_roles WHERE name=?",name)
-    if name.casefold()==superuser.ROLE.casefold() or name==superuser.root_role(db):raise notice("El rol de control total está protegido.",409)
+    # The exact protected role is immutable. An obsolete case-variant may only
+    # be removed after all its users are reassigned, never created or edited.
+    if name in (superuser.ROLE,superuser.root_role(db)) or (name.casefold()==superuser.ROLE.casefold() and method!="DELETE"):
+        raise notice("El rol de control total está protegido.",409)
     used=bool(db.one("SELECT id FROM users WHERE role=?",name))
     if method=="DELETE":
         if not old or name in BUILTINS or used:raise notice("Reasigna los usuarios antes de eliminar; los roles base están protegidos.",409)
@@ -221,5 +224,9 @@ def api(db,env,path,method,data,actor,now,notice):
     elif path==root+"/roles":roles(db,method,data,notice)
     elif path==root+"/asignaciones" and method=="PUT":matrix(db,data,notice,actor)
     else:raise notice("Ruta de catálogo no disponible.",404)
+    if path==root+"/roles":env["desk.audit_target"]="Rol: "+str(data.get("nombre",""))[:60]
+    elif path==root+"/prioridades":env["desk.audit_target"]="Prioridad: "+str(data.get("original") or data.get("nombre",""))[:60]
+    elif path.startswith(root+"/departamentos"):env["desk.audit_target"]="Departamento: "+str(data.get("nombre") or data.get("confirm",""))[:100]
+    elif path==root+"/asignaciones":env["desk.audit_target"]="Proyecto #"+str(data.get("proyecto",""))[:20]
     env["desk.action"]="Administración de catálogos IAM"
     return iam.reply(state(db,actor,now))

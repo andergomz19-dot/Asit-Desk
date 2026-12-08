@@ -32,6 +32,16 @@ def main():
         flags=dict(create=False,manage=False,reports=False,audit=False,slack=False)
         role=dict(nombre="Consulta limitada",descripcion="Prueba",activo=True,permisos=flags)
         call(base+"/roles","POST",role)
+        # Old case-variant is removable only if it is unused; never re-create it.
+        db.run("INSERT INTO iam_roles(name,description,active,global_access) VALUES(?,?,1,0)","SUPERUSUARIO","Alias legado")
+        db.conn.commit()
+        call(base+"/roles","PUT",dict(role,nombre="SUPERUSUARIO"),expected=409)
+        call(base+"/roles","DELETE",{"nombre":"SUPERUSUARIO"})
+        call(base+"/roles","POST",dict(role,nombre="SUPERUSUARIO"),expected=409)
+        call(base+"/roles","DELETE",{"nombre":"Superusuario"},expected=409)
+        assert not db.one("SELECT name FROM iam_roles WHERE name=?", "SUPERUSUARIO")
+        assert db.one("SELECT id FROM security_events WHERE uid=1 AND kind LIKE ? AND outcome=?", "control_total: DELETE /api/admin/catalogos/roles%Rol: SUPERUSUARIO%","correcto")
+        assert db.one("SELECT id FROM security_events WHERE uid=1 AND kind LIKE ? AND outcome=?", "control_total: POST /api/admin/catalogos/roles%","rechazado 409")
         call(base+"/roles","PUT",dict(role,nombre="Administrador"),expected=409)
         u=call("/api/admin/usuarios","POST",dict(nombre_completo="Perfil prueba",rfc="TEST000101ABC",email="",rol=role["nombre"],departamento_id=dep,proyectos_ids=[],modo_password="temporal",estatus_cuenta="activo",permisos={}))["id"]
         db.run("UPDATE users SET first_login=0 WHERE id=?",u)
