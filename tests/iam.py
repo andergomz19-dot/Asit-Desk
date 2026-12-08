@@ -37,9 +37,17 @@ def main():
         api="/api/admin/usuarios"
         assert b"Directorio de usuarios" in call("/usuarios")[0]
         assert b"Personalizar men" in call("/menu-lateral")[0]
-        call("/menu-lateral","POST",{"menu_order":json.dumps(["programador","inicio","solicitudes"])},form=True,expected=303)
+        # Existing stored preferences retain their order and replace Agenda with Tareas.
+        db.run("INSERT INTO navigation_preferences(uid,menu_order) VALUES(?,?)",uid,json.dumps(["programador","inicio","solicitudes","tareas"]))
+        db.conn.commit()
         raw=call("/")[0]
-        assert raw.index(b'data-menu-key="programador"')<raw.index(b'data-menu-key="inicio"')<raw.index(b'data-menu-key="solicitudes"')
+        assert raw.count(b'data-menu-key="tareas"')==1
+        assert raw.index(b'data-menu-key="tareas"')<raw.index(b'data-menu-key="inicio"')<raw.index(b'data-menu-key="solicitudes"')
+        assert b'data-menu-key="programador"' not in raw
+        assert "tareas" not in [x["key"] for x in desk.navigation.choices(db,uid,{"scheduler":True,"tasks":False})[0]]
+        call("/menu-lateral","POST",{"menu_order":json.dumps(["tareas","inicio","solicitudes"])},form=True,expected=303)
+        raw=call("/")[0]
+        assert raw.index(b'data-menu-key="tareas"')<raw.index(b'data-menu-key="inicio"')<raw.index(b'data-menu-key="solicitudes"')
         assert b'data-menu-key="reportes"' not in raw
         call("/menu-lateral","POST",{"menu_order":json.dumps(["reportes","reportes"])},form=True,expected=400)
         call("/menu-lateral","POST",{"menu_order":"[]"},form=True,csrf="wrong",expected=403)
