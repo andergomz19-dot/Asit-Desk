@@ -15,7 +15,7 @@ def install(db):
     db.run("""CREATE TABLE IF NOT EXISTS mail_correlation(
         message TEXT PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
         mid TEXT NOT NULL, conversation TEXT NOT NULL, subject TEXT NOT NULL,
-        sender TEXT NOT NULL, participants TEXT NOT NULL, body TEXT NOT NULL, stamp INTEGER NOT NULL)""")
+        sender TEXT NOT NULL, participants TEXT NOT NULL, body TEXT NOT NULL, stamp INTEGER NOT NULL, origin INTEGER NOT NULL DEFAULT 0)""")
     for col in ("mid","conversation","subject","issue"):
         db.run("CREATE INDEX IF NOT EXISTS mail_correlation_"+col+" ON mail_correlation("+col+")")
     db.run("""CREATE TABLE IF NOT EXISTS mail_correlation_review(
@@ -70,11 +70,11 @@ def metadata(message,services):
         subject=subject_key(subject),sender=sender(message),participants=participants(message,services),
         body=body[:12000],reply=bool(PREFIX.match(subject) or refs))
 
-def remember(db,key,iid,message,services,now):
+def remember(db,key,iid,message,services,now,origin=False):
     m=metadata(message,services)
-    db.run("""INSERT INTO mail_correlation(message,issue,mid,conversation,subject,sender,participants,body,stamp)
-        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(message) DO NOTHING""",key,iid,m["mid"],m["conversation"],m["subject"],m["sender"],
-        json.dumps(m["participants"]),m["body"],now)
+    db.run("""INSERT INTO mail_correlation(message,issue,mid,conversation,subject,sender,participants,body,stamp,origin)
+        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(message) DO NOTHING""",key,iid,m["mid"],m["conversation"],m["subject"],m["sender"],
+        json.dumps(m["participants"]),m["body"],now,int(origin))
 
 def match(db,message,mailbox,services,now):
     """Return (issue, reason, review candidates). Never match on subject alone."""
@@ -109,7 +109,10 @@ def match(db,message,mailbox,services,now):
         title=bool(m["subject"] and m["subject"]==r["subject"])
         quoted=title and m["reply"] and quote_match(m["body"],r["body"])
         if ref:reference_issues.add(iid)
-        if not (ref or same or quoted):continue
+        if not (ref or same or quoted):
+            if title and m["reply"] and (address in known or set(m["participants"]) & known):
+                weak.add(iid)
+            continue
         if incoming_client and original["client"] and incoming_client!=original["client"]:
             weak.add(iid);continue
         # Same conversation across mailboxes is only sufficient with subject
@@ -139,6 +142,7 @@ def match(db,message,mailbox,services,now):
             elif r["address"].casefold() in set(m["participants"]):weak.add(r["issue"])
     # Direct References and conflicting candidate chains must never silently merge.
     possible=strong|weak|reference_issues
-    if len(strong)==1 and possible==strong:return next(iter(strong)),"correlated",[]
+    if len(strong)==1 and not (reference_issues-strong) and (reference_issues or possible==strong):
+        return next(iter(strong)),"correlated",[]
     if possible:return None,"ambiguous-or-unverified",sorted(possible)[:LIMIT]
     return None,"new",[]
