@@ -572,6 +572,94 @@
         }
       });
     }
+
+    const bulkClassifyDialog=$('#incident-bulk-classify-dialog');
+    const classifyBtn=$('#classify-incident-selection');
+    if (bulkClassifyDialog && classifyBtn) {
+      const bcSummary=$('#bulk-classify-summary'), bcList=$('#bulk-classify-list');
+      const bcSelect=$('#bulk-classify-kind'), bcError=$('#bulk-classify-error'), bcSubmit=$('#confirm-bulk-classify');
+      let bcSnapshot=[], bcBusy=false;
+      classifyBtn.onclick=()=>{
+        if (bcBusy) return;
+        const selected=checkedRows();
+        bcSnapshot=selected.map(r=>({id:Number(r.dataset.id),folio:r.dataset.ticket,area:r.dataset.area||'',project:r.dataset.project||''}));
+        if (!bcSnapshot.length || bcSnapshot.length>2000) return;
+        bcList.replaceChildren(...bcSnapshot.map(e=>node('li','#'+e.folio)));
+        bcSelect.replaceChildren();
+        bcError.textContent='';
+        const missingArea=bcSnapshot.filter(e=>!e.area.trim());
+        if (missingArea.length) {
+          bcSummary.textContent=bcSnapshot.length+(bcSnapshot.length===1?' incidencia seleccionada':' incidencias seleccionadas');
+          bcSelect.disabled=true; bcSubmit.disabled=true;
+          bcError.textContent='Todas las incidencias seleccionadas deben tener un área asignada antes de clasificar.';
+          bulkClassifyDialog.showModal();
+          return;
+        }
+        const uniqueAreas=[...new Set(bcSnapshot.map(e=>areaKey(e.area)))];
+        const areaNames=[...new Set(bcSnapshot.map(e=>e.area))];
+        bcSummary.textContent=bcSnapshot.length+(bcSnapshot.length===1?' incidencia seleccionada':' incidencias seleccionadas')+' · Área: '+areaNames.join(', ');
+        const catalog=(data.closure?.classifications)||[];
+        const common=catalog.filter(c=>bcSnapshot.every(e=>(c.project===null||String(c.project)===String(e.project))&&c.areas.some(a=>areaKey(a)===areaKey(e.area))));
+        if (!common.length) {
+          bcSelect.disabled=true; bcSubmit.disabled=true;
+          bcError.textContent=uniqueAreas.length>1
+            ? 'Seleccionaste incidencias de distintas áreas sin clasificaciones en común. Filtra o selecciona incidencias de una misma área.'
+            : 'No hay clasificaciones activas disponibles para el área seleccionada.';
+          bulkClassifyDialog.showModal();
+          return;
+        }
+        bcSelect.append(new Option('Selecciona una clasificación…',''));
+        for (const c of common) bcSelect.append(new Option((c.subarea?c.subarea+' · ':'')+c.name, c.code));
+        bcSelect.disabled=false; bcSubmit.disabled=false;
+        bulkClassifyDialog.showModal();
+        bcSelect.focus();
+      };
+      const cancelClassify=()=>{if(!bcBusy)bulkClassifyDialog.close();};
+      $('#cancel-bulk-classify').onclick=cancelClassify;
+      $('#cancel-bulk-classify-bottom').onclick=cancelClassify;
+      bulkClassifyDialog.addEventListener('cancel',e=>{e.preventDefault();cancelClassify();});
+      $('#incident-bulk-classify-form').addEventListener('submit',async e=>{
+        e.preventDefault();
+        if (bcBusy || !bcSnapshot.length) return;
+        const kind=bcSelect.value.trim();
+        if (!kind) { bcError.textContent='Selecciona una clasificación.'; bcSelect.focus(); return; }
+        bcBusy=true; bcSubmit.disabled=true; bcError.textContent='Actualizando clasificación…';
+        try {
+          const response=await fetch('/api/admin/incidencias/clasificacion-seleccion',{
+            method:'POST',
+            headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf,Accept:'application/json'},
+            body:JSON.stringify({selection:bcSnapshot.map(x=>({id:x.id})),kind})
+          });
+          const result=await response.json();
+          if (!response.ok) {
+            bcError.textContent=result.error||'No se pudieron clasificar las incidencias.';
+            return;
+          }
+          if (result.kind && result.kind_name) data.kind_names[result.kind]=result.kind_name;
+          const updatedSet=new Set(result.ids||bcSnapshot.map(x=>x.id));
+          for (const r of rows) {
+            const rid=Number(r.dataset.id);
+            if (!updatedSet.has(rid)) continue;
+            r.dataset.kind=result.kind||kind;
+            const check=r.querySelector('.incident-row-check');
+            if (check) check.checked=false;
+            paint(r);
+            const slaInfo=result.slas?.[String(rid)];
+            if (slaInfo) window.AsitSla?.update(r.querySelector('[data-sla]'),slaInfo,r.dataset.area,r.dataset.estatus);
+          }
+          bulkClassifyDialog.close();
+          bcSnapshot=[];
+          apply();
+          const n=result.updated||updatedSet.size;
+          feedback.textContent='';
+          showToast(n===1 ? 'Se clasificó 1 incidencia correctamente.' : 'Se clasificaron '+n+' incidencias correctamente.');
+        } catch (err) {
+          bcError.textContent='Error de conexión. Recarga la bandeja e intenta de nuevo.';
+        } finally {
+          bcBusy=false; bcSubmit.disabled=false; syncSelection();
+        }
+      });
+    }
   }
   function formatElapsed(sec) {
     const s = Math.max(0, Math.floor(sec));

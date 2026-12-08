@@ -563,7 +563,7 @@ def portal(db, env, append_header):
         length = int(env.get("CONTENT_LENGTH") or 0)
         is_api = iam_api or path=="/api/tareas" or path=="/api/ayuda" or path.startswith("/api/academia/") or path=="/api/reportes/preferencias" or path == "/api/presence/heartbeat" or re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}/quick-update",path)
         if is_api:
-            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
+            if env.get("CONTENT_TYPE","").split(";")[0] != "application/json" or not 0 < length <= (750000 if path in ("/api/admin/usuarios/bulk-preview","/api/admin/usuarios/bulk-commit") else 250000 if path in ("/api/admin/incidencias/eliminar-seleccion","/api/admin/incidencias/estado-seleccion","/api/admin/incidencias/clasificacion-seleccion") else 32768 if iam_api else 2048 if path == "/api/presence/heartbeat" else 8192):
                 raise Notice("Se requiere un objeto JSON válido.",400)
             try:
                 form = json.loads(env["wsgi.input"].read(length))
@@ -815,6 +815,62 @@ def portal(db, env, append_header):
     if path=="/api/recorrido":
         if method!="POST":raise Notice("Método no disponible.",405)
         return iam.reply(guided_tour.save(db,uid,session["csrf"],form.get("action"),Notice))
+    if path=="/api/admin/incidencias/clasificacion-seleccion":
+        if not permissions.get("admin_bulk_classify",False):
+            raise Notice("No tienes permiso para modificar clasificación de bandeja masivo.",403)
+        if method!="POST":
+            raise Notice("Método no disponible.",405)
+        kind=(form.get("kind") or "").strip()
+        if not kind:
+            raise Notice("Selecciona una clasificación válida.")
+        sel=form.get("selection")
+        if not isinstance(sel,list) or not 1<=len(sel)<=2000:
+            raise Notice("Selecciona al menos una incidencia.")
+        ids=[]
+        for item_sel in sel:
+            if isinstance(item_sel,dict) and str(item_sel.get("id","")).isdigit():
+                ids.append(int(item_sel["id"]))
+        ids=list(dict.fromkeys(ids))
+        if not ids:
+            raise Notice("Selección inválida.")
+        targets=[]
+        kind_name=""
+        for iid in ids:
+            row=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
+                FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?""",iid)
+            if not row or not routing_policy.can_view_issue(db,uid,admin,iid):
+                continue
+            area=(row["area"] or "").strip()
+            if not area:
+                raise Notice("Todas las incidencias seleccionadas deben tener un área asignada.")
+            if not admin and not routing_policy.can_manage_area(db,uid,False,area):
+                raise Notice("No tienes permiso para clasificar incidencias del área "+area+".",403)
+            avail=sla_catalog.available(db,row["project"],area)
+            match_kind=next((r for r in avail if r["code"]==kind),None)
+            if not match_kind:
+                raise Notice(f"La clasificación seleccionada no pertenece al área {area}.")
+            if not kind_name:
+                kind_name=match_kind["name"]
+            targets.append((row,area))
+        if not targets:
+            raise Notice("No hay incidencias disponibles para clasificar.")
+        updated_ids=[]
+        sla_map={}
+        for row,area in targets:
+            iid=row["id"]
+            new_ts=max(now,(row["updated"] or 0)+1)
+            db.run("""INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)
+                ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
+            sla_catalog.update(db,dict(row),area,kind,row["state"],uid,now,Notice)
+            db.run("UPDATE issues SET updated=? WHERE id=?",new_ts,iid)
+            ev=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                      iid,uid,f"Clasificación: {kind_name} (acción masiva)",now)
+            if ev:
+                db.run("INSERT INTO internal_events VALUES(?)",ev["id"])
+            updated_ids.append(iid)
+            sla_map[str(iid)]=sla_catalog.view_clock(sla_catalog.snapshot(db,iid),area,row["state"],now)
+        env["desk.action"]=f"Clasificación masiva ({kind_name}) de {len(updated_ids)} incidencias"
+        return 200,[("Content-Type","application/json")],json.dumps({"updated":len(updated_ids),"ids":updated_ids,"kind":kind,"kind_name":kind_name,"slas":sla_map}).encode()
     access_policy.check_module(permissions,path,Notice)
     if path=="/api/admin/funciones":
         if not admin:raise Notice("La configuración de funciones está reservada a Superusuario.",403)

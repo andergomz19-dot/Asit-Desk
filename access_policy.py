@@ -76,6 +76,7 @@ ADMIN_OPERATIONS={
     'admin_delete':'Eliminar incidencias',
     'admin_status':'Modificar estatus desde la bandeja',
     'admin_bulk_status':'Modificar estatus de bandeja masivo',
+    'admin_bulk_classify':'Modificar clasificación de bandeja masivo',
     'admin_import':'Importar incidencias de Zoho',
 }
 GROUPS["Administración IAM y seguridad"]={k:ADMIN_OPERATIONS[k] for k in ("admin_users","admin_security")}
@@ -101,7 +102,7 @@ LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
     "tasks_create":("tasks",),"tasks_edit":("tasks",),"tasks_delete":("tasks",),"tasks_team":("tasks",),"tasks_assign":("tasks_team","tasks_create"),"tasks_manage_team":("tasks_team","tasks_edit"),"tasks_global":("tasks_team",),
     "admin_bulk":("admin_global","manage"),"admin_delete":("admin_global","manage"),
-    "admin_status":("state",),"admin_bulk_status":("state",),"admin_import":("tickets",),
+    "admin_status":("state",),"admin_bulk_status":("state",),"admin_bulk_classify":("classify",),"admin_import":("tickets",),
     "admin_projects":("projects",),"admin_academy":("academy",),
     "help_ai":("help",),
     "create":("tickets",), "manage":("tickets",),
