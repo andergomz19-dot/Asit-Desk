@@ -32,7 +32,7 @@ bi_preferences={}
 def serve(route):
     path = urlsplit(route.request.url).path
     if path in ("/reportar","/consultar"):
-        data=dict(context,user=None,portal_widgets=False,selected_client="pemex",csrf="test")
+        data=dict(context,user=None,portal_widgets=False,selected_client="pemex",csrf="test",clients={"pemex":"PEMEX","cnbv":"CNBV","nafin":"Nacional Financiera","bancomext":"Bancomext","banrural":"Banrural","bienestar":"Banco del Bienestar","lyf":"Jubilados de Luz y Fuerza"})
         route.fulfill(body=templates.get_template("publico.html").render(path=path,**data),content_type="text/html")
     elif path in ("/", "/proyectos"):
         template = "panel.html" if path == "/" else "proyectos.html"
@@ -85,6 +85,7 @@ def serve(route):
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
         data["visual_kpis"]=[]
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
+        data["visual_charts"]["operational"]=dict(labels=["PEMEX","Sin cliente identificado"],values=[1,2],omitted=0,population=3)
         if path.startswith("/api/"):
             route.fulfill(json=data)
         else:
@@ -195,6 +196,15 @@ with sync_playwright() as playwright:
         public=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
         public.route("**/*",serve)
         public.goto("https://desk.test/reportar")
+        cards=public.locator("#pp-report .pp-client-card")
+        expect(cards).to_have_count(8)
+        expect(public.locator("#pp-report .pp-client-logo img")).to_have_count(7)
+        expect(public.locator('#pp-report input[name=cliente][value=pemex]')).to_be_checked()
+        public.locator("#pp-report .pp-client-card").filter(has_text="Nacional Financiera").click()
+        expect(public.locator('#pp-report input[name=cliente][value=nafin]')).to_be_checked()
+        public.locator("#pp-report .pp-client-card").filter(has_text="Solicitud general / otro cliente").click()
+        expect(public.locator('#pp-report input[name=cliente][value=general]')).to_be_checked()
+        public.locator("#pp-report .pp-client-card").filter(has_text="Nacional Financiera").click()
         public.locator("#pp-next").click()
         expect(public.locator("[data-pp-step='0']")).to_be_visible()
         public.locator("#pp-report [name=name]").fill("Persona de prueba")
@@ -205,6 +215,7 @@ with sync_playwright() as playwright:
         public.locator("#pp-next").click()
         public.locator("#pp-report [name=files]").set_input_files({"name":"prueba.txt","mimeType":"text/plain","buffer":b"evidencia"})
         public.locator("#pp-next").click()
+        expect(public.locator("#pp-summary")).to_contain_text("Nacional Financiera")
         expect(public.locator("#pp-summary")).to_contain_text("cliente@example.test")
         expect(public.locator("#pp-summary")).to_contain_text("prueba.txt")
         expect(public.locator("#pp-send")).to_be_visible()
@@ -735,6 +746,10 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/reportes")
         expect(page.locator("#bi-title svg")).to_be_visible()
+        expect(page.locator(".bi-logo-tile")).to_have_count(1)
+        expect(page.locator(".bi-logo-tile")).to_have_attribute("aria-label",re.compile("PEMEX"))
+        expect(page.locator(".bi-logo-tile small")).to_have_text(re.compile(r"100(?:[.,]0+)?%"))
+        expect(page.locator("#bi-alt-operational")).not_to_contain_text("Sin cliente identificado")
         page.locator("#bi-customize").tap()
         expect(page.locator("#bi-custom-dialog")).to_be_visible()
         page.locator("#bi-theme").select_option("dark")
