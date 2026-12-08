@@ -81,7 +81,9 @@ def main():
         archived=call("/incidencias?estado=__closed__")
         assert ('data-id="'+str(iid)+'"').encode() in archived and b"data-sla" in archived
         assert b"data-sla" in call("/incidencias/"+str(iid))
-        assert b"Carga masiva de usuarios" in call("/usuarios")
+        directory=call("/usuarios")
+        assert b'href="/control-de-acceso/carga-masiva"' in directory and b"Carga masiva de usuarios" in directory
+        assert b"Carga masiva de usuarios" in call("/control-de-acceso/carga-masiva")
         base="/api/admin/usuarios/"
         book=load_workbook(io.BytesIO(call(base+"layout-template?format=xlsx")))
         assert "Catálogos Válidos" in book.sheetnames
