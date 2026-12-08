@@ -1,6 +1,17 @@
 (() => {
 'use strict';
 const form=document.querySelector('#pp-report');
+const mascot=document.querySelector('#pp-mascot-animated'),still=document.querySelector('#pp-mascot-still'),toggle=document.querySelector('#pp-mascot-toggle');
+if(mascot&&still&&toggle){
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let playing=false,failed=false;
+  function setMascot(play){playing=Boolean(play&&!failed);mascot.hidden=!playing;still.hidden=playing;toggle.textContent=playing?'Pausar animación':'Reproducir animación';toggle.hidden=failed;}
+  mascot.addEventListener('error',()=>{failed=true;setMascot(false);});
+  toggle.addEventListener('click',()=>setMascot(!playing));
+  motion.addEventListener?.('change',event=>setMascot(!event.matches));
+  if(mascot.complete&&!mascot.naturalWidth)failed=true;
+  setMascot(!motion.matches);
+}
 document.querySelectorAll('[data-pp-copy]').forEach(b=>b.addEventListener('click',async()=>{const el=document.getElementById(b.dataset.ppCopy),status=document.querySelector('#pp-copy-status');try{await navigator.clipboard.writeText(el.value);status.textContent='Código copiado.';}catch{el.focus();el.select();status.textContent='Código seleccionado. Cópialo y guárdalo.';}}));
 if(!form)return;
 const steps=[...form.querySelectorAll('[data-pp-step]')],markers=[...document.querySelectorAll('.pp-steps li')],prev=document.querySelector('#pp-prev'),next=document.querySelector('#pp-next'),send=document.querySelector('#pp-send'),input=form.elements.files,list=document.querySelector('#pp-files'),error=document.querySelector('#pp-file-error'),feedback=document.querySelector('#pp-feedback'),drop=document.querySelector('#pp-drop');
