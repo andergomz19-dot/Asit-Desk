@@ -120,5 +120,6 @@
   form.addEventListener('submit',e=>{if(active&&!sync()){e.preventDefault();e.stopImmediatePropagation();editor.focus();}},true);
   body.addEventListener('invalid',e=>{if(active){e.preventDefault();editor.focus();if(!error.textContent)error.textContent='Escribe una respuesta válida.';}});
   form.querySelectorAll('[data-template]').forEach(select=>select.addEventListener('change',()=>{if(active&&select.value){editor.replaceChildren(document.createTextNode(select.value));sync();}}));
+  form.asitPreviewFragment=()=>safeFragment(field.value);
   open(false);
 })();
