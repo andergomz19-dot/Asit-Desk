@@ -2,6 +2,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const original=$('#iw-original-dialog'), source=$('#iw-original-content');
+$('#iw-extra-open')?.addEventListener('click',()=>$('#iw-extra-dialog')?.showModal());
 $('#iw-original-open')?.addEventListener('click',()=>{if(!original||!source)return;$('#iw-original-full').replaceChildren(...Array.from(source.childNodes,n=>n.cloneNode(true)));original.showModal();});
 document.querySelectorAll('dialog.iw-dialog [data-iw-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
 const form=$('#issue-follow-form'),dialog=$('#iw-preview');
