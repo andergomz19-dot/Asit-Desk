@@ -7,6 +7,7 @@ GROUPS = {
         "create":"Crear incidencias",
         "manage":"Gestionar incidencias y notas internas",
         "assign":"Asignar o reasignar responsables",
+        "reassign_department":"Reasignar incidencias propias del departamento a otra área",
         "receive_assignment":"Recibir incidencias como responsable (manual y automático)",
         "cross_area":"Gestionar incidencias en departamentos expresamente autorizados",
         "initial_classify":"Clasificar y canalizar inicialmente solicitudes pendientes",
@@ -107,7 +108,7 @@ PARENTS={
     "help_ai":("help",),
     "create":("tickets",), "manage":("tickets",),
     "assign":("manage",), "receive_assignment":("manage",), "cross_area":("manage",), "initial_classify":("classify",), "classify":("manage",), "priority":("manage",),
-    "state":("manage",), "respond":("tickets",),
+    "state":("manage",), "reassign_department":("manage","state"), "respond":("tickets",),
     "resolve":("state","respond"),"close":("state","respond"),"reopen":("state",),
     "attach":("tickets",),"download":("tickets",),"draft":("respond",),
     "ticket_chat":("tickets",),"templates":("respond",),
@@ -125,6 +126,7 @@ def defaults(role):
                   audit=role=="Administrador",slack=role in builtins[:3])
     result.update({k:role=="Administrador" for k in ADMIN_OPERATIONS})
     result["initial_classify"]=role in ("Administrador","Supervisor")
+    result["reassign_department"]=role in ("Administrador","Supervisor","Agente")
     result.update(tasks_create=role in builtins,tasks_edit=role in builtins,tasks_delete=role in builtins,
                   tasks_team=role=="Supervisor",tasks_assign=role=="Supervisor",tasks_manage_team=role=="Supervisor",tasks_global=False)
     return result

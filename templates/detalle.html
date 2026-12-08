@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-2"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=3"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=3"></script><script defer src="/static/closure_form.js?v=20261207-inline1"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-2"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=3"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=3"></script><script defer src="/static/closure_form.js?v=20261208-reassign"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art %}
 {% if reassigned|default(false) %}<p class="issue-success" role="status">Incidencia reasignada correctamente al área {{item.area}}.</p>{% endif %}
@@ -125,7 +125,7 @@
 {% if permissions.get("respond",true) or (manage and permissions.get("state",true)) %}<form method="post" enctype="multipart/form-data" class="card issue-follow-form" id="issue-follow-form" data-reply-email="{{'true' if manage and has_notification_email else 'false'}}">{{token()}}
 <input type="hidden" name="version" value="{{draft.get('version',item.updated)}}">
 <h2>{% if permissions.get("respond",true) %}Respuesta{% else %}Actualizar estado{% endif %}</h2>
-{% if manage and not initial_classifier|default(admin|default(false)) and (not classification.area or not classification.kind) %}<p role="status">Pendiente de clasificación por un supervisor. La canalización no está disponible todavía.</p>{% endif %}
+{% if manage and not initial_classifier|default(admin|default(false)) and (not classification.area or not classification.kind) %}<p role="status">Pendiente de clasificación por un supervisor. {% if reassignment_areas|default([]) %}Puedes reasignarla al departamento correspondiente.{% else %}La canalización no está disponible todavía.{% endif %}</p>{% endif %}
 {% if selected_type and selected_type.duration %}<p class="issue-response-target">Tiempo objetivo de respuesta: {{selected_type.duration}} {{selected_type.unit}}</p>{% endif %}
 {% for delivery in deliveries %}<small>Correo saliente: {{delivery.status}}</small>{% endfor %}{% if saved %}<p role="status">Borrador guardado.</p>{% endif %}{% if draft %}<p role="status">Estás editando tu borrador.</p>{% endif %}
 {% if manage %}<script type="application/json" id="closure-detail-data">{{dict(catalog=closure_data,record=closure_record,state=item.state,project=item.project,client=closure_client|default(item.client_key or project_client(item.project_name) or ''),assignee=item.assignee,area=classification.area,kind=classification.kind,mail=mail is not none)|tojson}}</script>{% endif %}
@@ -142,8 +142,8 @@
 <div class="issue-state-row"><label>Estado<select name="state">
   {% for v in detail_states|default(states) %}
     {% if v!='Escalada' or item.state=='Escalada' %}<option value="{{v}}" {{'selected' if draft.get('state',item.state)==v}}>{{'Reasignada (estado actual)' if v=='Escalada' else v}}</option>{% endif %}
-    {% if v=='Escalada' and reassignment_areas|default([]) %}<option value="reasignar">Reasignar</option>{% endif %}
   {% endfor %}
+  {% if reassignment_areas|default([]) %}<option value="reasignar">Reasignar</option>{% endif %}
 </select></label></div>
 {% if reassignment_areas|default([]) %}
 <div class="issue-state-row issue-reassign" id="issue-reassign" hidden>
