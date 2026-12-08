@@ -86,6 +86,9 @@ def serve(route):
             route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("reportes.html").render(path=path,bi=data,activity=[],users=[],offset=0,more=False,csrf="test",**context),content_type="text/html")
+    elif path=="/configuracion-general":
+        cards=[dict(label="Control de Acceso",icon="users",tone="blue",href="/usuarios",count=1),dict(label="Centro de ayuda IA",icon="bot",tone="cyan",href="/ayuda",count=None)]
+        route.fulfill(body=templates.get_template("configuracion_general.html").render(path=path,settings_cards=cards,csrf="test",**context),content_type="text/html")
     elif path=="/ayuda":
         topics=[dict(id="asignacion",title="Asignar responsables",keywords="asignar responsable",steps=["Pulsa Responsable.","Selecciona al agente autorizado."]),dict(id="sla",title="Revisar SLA",keywords="sla",steps=["Consulta el semáforo SLA."])]
         route.fulfill(body=templates.get_template("ayuda.html").render(path=path,articles=topics,ai_enabled=True,csrf="test",**context),content_type="text/html")
@@ -895,7 +898,7 @@ with sync_playwright() as playwright:
         desktop.locator("#reset").click()
         expect(desktop.locator("#count")).to_have_text("Mostrando 1–3 de 3 incidencias · Página 1 de 1")
         desktop.goto("https://desk.test/roles",wait_until="domcontentloaded")
-        expect(desktop.get_by_role("heading",name="Roles y tipos de usuario")).to_be_visible()
+        expect(desktop.get_by_role("heading",name="Centro de administración IAM",exact=True)).to_be_visible()
         expect(desktop.locator('[name=perm_resolve]')).to_have_value("1")
         desktop.locator("#permission-search").fill("resolver")
         expect(desktop.locator("[data-permission-row]:visible")).to_have_count(1)
@@ -920,7 +923,15 @@ with sync_playwright() as playwright:
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(desktop.locator("#permission-search")).to_be_visible()
         desktop.locator("#sdesk-profile-trigger").click()
-        desktop.get_by_role("link",name="Centro de ayuda IA",exact=True).click()
+        expect(desktop.locator("#sdesk-profile-menu")).to_be_visible()
+        expect(desktop.locator("#sdesk-profile-menu .account-key")).to_have_attribute("href","/control-de-acceso/clave")
+        expect(desktop.locator("#sdesk-profile-menu .account-admin")).to_be_visible()
+        expect(desktop.get_by_role("button",name="Cerrar sesión",exact=True)).to_be_visible()
+        desktop.keyboard.press("Escape")
+        expect(desktop.locator("#sdesk-profile-menu")).to_be_hidden()
+        desktop.get_by_role("link",name="Configuraciones",exact=True).click()
+        expect(desktop.get_by_role("heading",name="Configuración General",exact=True)).to_be_visible()
+        desktop.locator('.uw-orbit[href="/ayuda"]').click()
         expect(desktop.get_by_role("heading",name="Centro de ayuda",exact=True)).to_be_visible()
         desktop.locator("#help-search").fill("responsable")
         expect(desktop.locator("#help-sla")).to_be_hidden()
