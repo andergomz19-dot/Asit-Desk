@@ -898,8 +898,8 @@ def recover_inline_history(db,token,mailbox=MAILBOX,graph_root=GRAPH):
     prefix=mailbox+":"
     # Original general mailbox message keys are unprefixed; other mailboxes
     # use a mailbox prefix. Never fetch a different mailbox's messages.
-    match="s.message NOT LIKE '%:%'" if mailbox==MAILBOX else "substr(s.message,1,?)=?"
-    args=() if mailbox==MAILBOX else (len(prefix),prefix)
+    match="s.message NOT LIKE ?" if mailbox==MAILBOX else "substr(s.message,1,?)=?"
+    args=("%:%",) if mailbox==MAILBOX else (len(prefix),prefix)
     rows=db.rows("""SELECT s.message,s.issue,t.address,o.conversation,i.reporter
         FROM mail_attachment_scans s JOIN issues i ON i.id=s.issue
         JOIN mail_threads t ON t.issue=s.issue JOIN outlook_threads o ON o.issue=s.issue
