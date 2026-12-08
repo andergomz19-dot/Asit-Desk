@@ -1,0 +1,14 @@
+/* Configuration hub only: balanced rows with an accessible minimum target size. */
+.layout main[data-workspace-path="/configuracion-general"] .settings-fullscreen{box-sizing:border-box;display:flex;flex-direction:column;min-height:var(--settings-height,auto);padding:12px 16px 16px;margin:0;width:100%;background:radial-gradient(ellipse at 50% 35%,#fff 0%,#f4f8fc 70%);border-color:#dce5ef}
+.settings-fullscreen .uw-subtitle{flex:none;margin:0 0 8px!important}
+.layout main .settings-fullscreen .uw-orbits{display:flex;flex-wrap:wrap;justify-content:center;align-content:space-evenly;align-items:center;flex:1 0 auto;min-height:var(--settings-board-height,0px);gap:14px 0;padding:8px 0 16px;width:100%;box-sizing:border-box}
+.settings-fullscreen .settings-orbit-cell{display:flex;align-items:center;justify-content:center;flex:0 0 calc(100% / var(--settings-cols,4));min-width:0;box-sizing:border-box;padding:4px 8px}
+.layout main .settings-fullscreen .uw-orbit{width:min(100%,var(--settings-diameter,156px));max-width:none;aspect-ratio:1;box-sizing:border-box;gap:clamp(4px,calc(var(--settings-diameter,156px)*.035),10px);padding:10px;text-align:center;box-shadow:0 12px 26px color-mix(in srgb,var(--tone) 18%,transparent),inset 0 0 22px #fff;position:relative}
+.settings-fullscreen .uw-orbit-icon{width:clamp(25px,calc(var(--settings-diameter,156px)*.23),56px);height:clamp(25px,calc(var(--settings-diameter,156px)*.23),56px)}
+.settings-fullscreen .uw-orbit-icon :is(svg,img,.asit-art){width:100%;height:100%}
+.settings-fullscreen .uw-orbit strong{font-size:clamp(11px,calc(var(--settings-diameter,156px)*.077),20px);max-width:95%;overflow-wrap:anywhere}
+.settings-fullscreen .uw-orbit b{font-size:clamp(21px,calc(var(--settings-diameter,156px)*.17),44px)}
+.settings-fullscreen .uw-orbit small{font-size:clamp(10px,calc(var(--settings-diameter,156px)*.063),15px)}
+.settings-fullscreen .uw-orbit:hover,.settings-fullscreen .uw-orbit:focus-visible{transform:translateY(-4px);box-shadow:0 15px 30px color-mix(in srgb,var(--tone) 28%,transparent),inset 0 0 22px #fff}
+@media(max-width:600px){.layout main[data-workspace-path="/configuracion-general"] .settings-fullscreen{padding:8px}.settings-fullscreen .settings-orbit-cell{padding:3px}}
+@media(prefers-reduced-motion:reduce){.settings-fullscreen .uw-orbit{transition:none}.settings-fullscreen .uw-orbit:hover,.settings-fullscreen .uw-orbit:focus-visible{transform:none}}

@@ -53,6 +53,14 @@ GROUPS = {
         "callmed":"Mostrar acceso externo a Callmed",
     },
 }
+GROUPS["Inicio y organización"].pop("tasks")
+GROUPS["Inicio y organización"].pop("projects")
+GROUPS["Tareas personales y de equipo"]={"tasks":"Consultar organizador personal","tasks_create":"Crear tareas propias","tasks_edit":"Editar y mover tareas propias","tasks_delete":"Eliminar tareas propias","tasks_team":"Consultar tareas de agentes del departamento","tasks_assign":"Asignar tareas al equipo","tasks_manage_team":"Gestionar tareas del equipo","tasks_global":"Gestionar tareas de todos los departamentos"}
+combined=GROUPS.pop("Reportes y aprendizaje")
+GROUPS["Reportes BI"]={k:combined[k] for k in ("reports","export","audit")}
+GROUPS["Reportes BI"]["export"]="Exportar PDF y Excel"
+GROUPS["ASIT Academy"]={k:combined[k] for k in ("academy","academy_download","academy_progress")}
+GROUPS["Clientes y proyectos"]={"projects":"Consultar proyectos y clientes"}
 PERMISSIONS={k:v for group in GROUPS.values() for k,v in group.items()}
 # Frozen existing permissions; never expand when adding a module.
 LEGACY_DEFAULT_KEYS=frozenset(["tickets","create","manage","assign","receive_assignment","cross_area","initial_classify","classify","priority","state","resolve","close","reopen","respond","attach","download","draft","ticket_chat","templates","dashboard","scheduler","availability","tasks","reminders","announcements","projects","slack","notifications","reports","export","audit","academy","academy_download","academy_progress","help","help_ai","profile","callmed","tareas"])
@@ -70,7 +78,11 @@ ADMIN_OPERATIONS={
     'admin_bulk_status':'Modificar estatus de bandeja masivo',
     'admin_import':'Importar incidencias de Zoho',
 }
-GROUPS['Administración operativa']=ADMIN_OPERATIONS
+GROUPS["Administración IAM y seguridad"]={k:ADMIN_OPERATIONS[k] for k in ("admin_users","admin_security")}
+GROUPS["Configuración operativa"]={k:ADMIN_OPERATIONS[k] for k in ("admin_catalogs","admin_mail")}
+GROUPS["Clientes y proyectos"]["admin_projects"]=ADMIN_OPERATIONS["admin_projects"]
+GROUPS["ASIT Academy"]["admin_academy"]=ADMIN_OPERATIONS["admin_academy"]
+GROUPS["Incidencias"].update({k:ADMIN_OPERATIONS[k] for k in ("admin_global","admin_bulk","admin_delete","admin_status","admin_bulk_status","admin_import")})
 PERMISSIONS.update(ADMIN_OPERATIONS)
 MODULE_ROUTES={}
 
@@ -87,6 +99,7 @@ def check_module(flags,path,notice):
         if any(path==prefix or path.startswith(prefix+"/") for prefix in paths):require(flags,key,notice)
 LEGACY=frozenset(("create","manage","reports","audit","slack"))
 PARENTS={
+    "tasks_create":("tasks",),"tasks_edit":("tasks",),"tasks_delete":("tasks",),"tasks_team":("tasks",),"tasks_assign":("tasks_team","tasks_create"),"tasks_manage_team":("tasks_team","tasks_edit"),"tasks_global":("tasks_team",),
     "admin_bulk":("admin_global","manage"),"admin_delete":("admin_global","manage"),
     "admin_status":("state",),"admin_bulk_status":("state",),"admin_import":("tickets",),
     "admin_projects":("projects",),"admin_academy":("academy",),
@@ -111,6 +124,8 @@ def defaults(role):
                   audit=role=="Administrador",slack=role in builtins[:3])
     result.update({k:role=="Administrador" for k in ADMIN_OPERATIONS})
     result["initial_classify"]=role in ("Administrador","Supervisor")
+    result.update(tasks_create=role in builtins,tasks_edit=role in builtins,tasks_delete=role in builtins,
+                  tasks_team=role=="Supervisor",tasks_assign=role=="Supervisor",tasks_manage_team=role=="Supervisor",tasks_global=False)
     return result
 
 def effective(flags):

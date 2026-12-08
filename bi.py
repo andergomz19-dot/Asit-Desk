@@ -217,7 +217,8 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         visual_kpis.append(dict(key=key,label=explorer.MEASURES[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
     return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
         dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
-        visual_charts=dashboard.aggregates(current),unknown_creation=sum(r["created"] is None for r in scoped),
+        visual_charts=dashboard.aggregates(current),
+        executive=dict(areas=[dict(area=a,total=sum(r['area']==a for r in current),final=sum(r['area']==a and r['state'] in TERMINAL for r in current),backlog=sum(r['area']==a and r['state'] not in TERMINAL for r in current),late=sum(r['area']==a and r['state'] not in TERMINAL and r['tone']=='red' for r in current),sla=pct(sum(r['area']==a and r['state'] in TERMINAL and r['tone']=='green' for r in current),sum(r['area']==a and r['state'] in TERMINAL and r['tone']!='neutral' for r in current)),mttr=avg([r['mttr'] for r in current if r['area']==a and r['mttr'] is not None])) for a in areas]),unknown_creation=sum(r["created"] is None for r in scoped),
         charts=dict(trend=dict(labels=[d.isoformat() for d in days],created=[created[d] for d in days],resolved=[resolved[d] for d in days]),
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),

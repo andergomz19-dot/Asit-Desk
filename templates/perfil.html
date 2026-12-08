@@ -2,5 +2,5 @@
 {% block content %}<h1>Mi perfil</h1><section class="card narrow">
 <p class="chat-person">{{avatar(user,false)}} <strong>{{user.name}}</strong></p>
 <p class="muted">Tu cuenta usa tu inicial como identificador visual.</p>
-<p><a class="primary" href="/clave">Cambiar contraseña</a></p>
+<p><a class="account-key-link" href="/control-de-acceso/clave" title="Cambiar contraseña" aria-label="Cambiar contraseña">{% from "ui-icon.html" import svg %}{{svg("key-round",20)}}</a></p>
 </section>{% endblock %}

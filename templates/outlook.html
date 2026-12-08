@@ -10,13 +10,13 @@
 <button name="action" value="connect" class="primary">{{'Reconectar' if b.connected else 'Conectar con Microsoft'}}</button>
 {% if b.mailbox!=mailbox and b.connected %}<button name="action" value="{{'disable' if b.active else 'enable'}}">{{'Desactivar' if b.active else 'Activar'}}</button>{% endif %}</form></td></tr>{% endfor %}
 </tbody></table></div></section>
-<section class="card narrow"><h2>Agregar o actualizar área de un buzón</h2>
+<dialog id="mailbox-editor" class="uw-dialog"><div class="uw-dialog-head"><h2>Agregar o actualizar buzón</h2><button type="button" data-uw-close aria-label="Cerrar">×</button></div><section class="card narrow">
 <form method="post">{{token()}}<input type="hidden" name="action" value="save">
 <label>Departamento<select name="department" required><option value="">Seleccionar</option>{% for d in departments %}<option value="{{d.id}}">{{d.name}}</option>{% endfor %}</select></label>
 <label>Correo del buzón<input type="email" name="mailbox" required maxlength="254" placeholder="soporte@empresa.example"></label>
 <label>Tipo de buzón<select name="mode"><option value="direct">Cuenta con inicio de sesión propio</option><option value="shared">Buzón compartido delegado a la cuenta general</option></select></label>
 <p>Si es compartido, concede acceso completo y Enviar como en Exchange; autoriza los permisos delegados Mail.Read.Shared y Mail.Send.Shared en Entra. La activación es independiente de la autorización.</p>
-<button class="primary">Guardar buzón</button></form></section>
+<button class="primary">Guardar buzón</button></form></section></dialog>
 
 <section class="card" id="directorio-cc" style="margin-top:1.25rem">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.75rem">
