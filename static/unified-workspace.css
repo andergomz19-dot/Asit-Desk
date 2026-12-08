@@ -10,3 +10,10 @@ main.uw-fit{max-height:var(--uw-height,calc(100dvh - 35px));overflow-y:auto!impo
 @media(max-width:750px){.uw-nav-links{order:3;flex-basis:100%}.uw-orbits{grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}.uw-orbit{width:115px}.uw-orbit b{font-size:20px}.uw-title{min-width:100px}main.uw-fit{max-height:none;overflow:visible!important}}@media(prefers-reduced-motion:reduce){.uw-orbit{transition:none}.uw-orbit:hover{transform:none}}
 
 .uw-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:12px;padding:5px}.uw-pager button{min-height:28px;padding:3px 10px;border-radius:6px}.uw-fit [hidden]{display:none!important}.uw-fit .uw-toolbar{position:sticky;top:0;z-index:5}.uw-fit .uw-settings{min-height:0}.uw-fit .uw-settings .uw-orbits{padding:8px 5px;gap:12px}
+
+/* Incident controls use the existing heading, not a generic sidebar nav. */
+main .uw-incident-bar{display:flex!important;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:6px 10px!important;background:#fff;border:1px solid #dce5ef;border-radius:9px;min-height:48px;margin-bottom:8px!important}
+main .uw-incident-bar .triage-actions{display:flex!important;align-items:center;flex-wrap:wrap;gap:5px}
+main .uw-incident-bar #open-filters{position:relative;display:inline-flex!important;align-items:center;justify-content:center;gap:3px;min-width:34px;min-height:34px;padding:5px 7px;background:#edf4ff;color:#2563eb;border:1px solid #c7d9f6;border-radius:7px}
+main .uw-incident-bar #open-filters svg{display:block!important;width:19px!important;height:19px!important;flex:none}
+main .uw-incident-bar #filter-count[hidden]{display:none!important}
