@@ -5,7 +5,7 @@ const $=s=>root.querySelector(s),panel=$('#iam-catalog-panel');if(!panel)return;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
 const tabs={usuarios:'Directorio de usuarios',departamentos:'Grupos / departamentos',prioridades:'Prioridades y SLA',roles:'Roles y permisos',clientes:'Clientes y accesos'};
-const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. La cuenta de control total está protegida; los demás roles admiten permisos editables. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un proyecto y modifica accesos explícitos en un solo lote.'};
+const descriptions={departamentos:'Los administradores pueden retirar cualquier departamento. Sus registros históricos se conservan. Crear de nuevo el mismo nombre recupera sus vínculos.',prioridades:'Orden, color, estado, prioridad predeterminada y SLA de respaldo cuando el área no tiene políticas de clasificación. Los relojes existentes no se reinician.',roles:'Permisos efectivos del servidor. La cuenta de control total está protegida; los demás roles admiten permisos editables. Administración de seguridad y catálogos reservada al administrador.',clientes:'Selecciona un cliente y modifica accesos explícitos en un solo lote.'};
 const csrf=$('#iam-csrf').value, dialog=$('#catalog-dialog'),form=$('#catalog-form'),host=$('#catalog-content'),status=$('#catalog-status');
 let data=null,tab='usuarios',role='',project='',changes=new Map(),busy=false,serial=0;
 function say(s,error=false){status.textContent=s;status.classList.toggle('error',error);}
@@ -50,18 +50,17 @@ function render(){
 function matrix(){
  const filters=el('div');filters.className='catalog-filter';const select=el('select'),query=el('input');query.type='search';query.placeholder='Nombre, departamento, RFC';
  select.append(new Option('Selecciona un proyecto',''),...data.directory.projects.map(p=>new Option(p.name,String(p.id))));select.value=project;
- const l=el('label','Cliente / Proyecto');l.append(select);const q=el('label','Buscar usuario');q.append(query);filters.append(l,q);host.append(filters);
- const [wrap,b]=table(['Usuario','Departamento','Rol','Estatus','Acceso al proyecto']);const count=el('p');const submit=btn('Guardar cambios de asignación',()=>save('/asignaciones','PUT',{proyecto:Number(project),cambios:[...changes.values()]}));submit.className='iam-primary';
+ const l=el('label','Cliente');l.append(select);const q=el('label','Buscar usuario');q.append(query);filters.append(l,q);host.append(filters);
+ const [wrap,b]=table(['Usuario','Departamento','Rol','Estatus','Acceso al cliente']);wrap.classList.add('access-assignment-table');let page=0;const pager=el('div');pager.className='access-pager';const previous=btn('‹',()=>{page--;fill();}),next=btn('›',()=>{page++;fill();}),pageLabel=el('span');previous.setAttribute('aria-label','Página anterior');next.setAttribute('aria-label','Página siguiente');pager.append(previous,pageLabel,next);const count=el('p');const submit=btn('Guardar cambios de asignación',()=>save('/asignaciones','PUT',{proyecto:Number(project),cambios:[...changes.values()]}));submit.className='iam-primary';
  function updateCount(){count.textContent=changes.size+' cambios pendientes';submit.disabled=!project||!changes.size||busy;}
- function fill(){b.replaceChildren();const term=query.value.toLocaleLowerCase('es');for(const u of data.directory.users){
- if(![u.name,u.rfc,u.department,u.role].join(' ').toLocaleLowerCase('es').includes(term))continue;
+ function fill(){b.replaceChildren();const term=query.value.toLocaleLowerCase('es');const users=data.directory.users.filter(u=>[u.name,u.rfc,u.department,u.role].join(' ').toLocaleLowerCase('es').includes(term));const size=window.innerHeight<850?5:8;const pages=Math.max(1,Math.ceil(users.length/size));page=Math.min(Math.max(0,page),pages-1);previous.disabled=page===0;next.disabled=page>=pages-1;pageLabel.textContent=(page+1)+' / '+pages+' · '+users.length+' usuarios';for(const u of users.slice(page*size,(page+1)*size)){
  const original=u.projects.includes(Number(project)),global=u.global_access,box=el('input');box.type='checkbox';box.checked=global||(changes.get(u.id)?.asignado??original);box.disabled=!project||global||!u.active||u.manageable===false;box.setAttribute('aria-label','Acceso de '+u.name);
  box.onchange=()=>{if(box.checked===original)changes.delete(u.id);else changes.set(u.id,{uid:u.id,asignado:box.checked,anterior:original});updateCount();};
  const label=el('label');label.append(box,el('span',global?'Acceso global por rol':u.active?'Asignado':'Cuenta suspendida'));
  row(b,[u.name,u.department_name||u.department||(global?'Todas las áreas':'Sin departamento'),u.role,u.active?'Activa':'Suspendida',label]);
  }updateCount();}
- select.onchange=()=>{if(changes.size&&!confirm('¿Descartar cambios sin guardar?')){select.value=project;return;}changes.clear();project=select.value;fill();};query.oninput=fill;
- host.append(wrap,actions(count,submit));fill();
+ select.onchange=()=>{if(changes.size&&!confirm('¿Descartar cambios sin guardar?')){select.value=project;return;}changes.clear();project=select.value;page=0;fill();};query.oninput=()=>{page=0;fill();};
+ host.append(wrap,pager,actions(count,submit));fill();
  }
 function edit(item=null){
  const fields=$('#catalog-fields');fields.replaceChildren();$('#catalog-error').textContent='';$('#catalog-dialog-title').textContent=(item?'Editar ':'Nuevo ')+tabs[tab];
@@ -99,7 +98,7 @@ function activate(next){
  if(!tabs[next]||(next!=='usuarios'&&!root.querySelector('[data-catalog-tab="'+next+'"]')))next='usuarios';
  if(changes.size&&!confirm('¿Descartar cambios de asignación sin guardar?'))return;
  changes.clear();tab=next;
- const dir=next==='usuarios';$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;
+ const dir=next==='usuarios';const navNew=document.querySelector('#iam-nav-new');if(navNew)navNew.hidden=!dir;$('#iam-directory').hidden=!dir;panel.hidden=dir;$('#iam-new').hidden=!dir;const bulk=$('#bulk-users');if(bulk)bulk.hidden=!dir;
  $('#iam-directory-tab').setAttribute('aria-selected',String(dir));for(const b of root.querySelectorAll('[data-catalog-tab]'))b.setAttribute('aria-selected',String(b.dataset.catalogTab===next));
  const url=new URL(location.href);url.searchParams.set('tab',next);history.replaceState(null,'',url);
  if(!dir){data=null;host.replaceChildren();$('#catalog-new').hidden=true;load();}

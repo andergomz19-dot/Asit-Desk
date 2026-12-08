@@ -1271,6 +1271,10 @@ def portal(db, env, append_header):
         if not permissions["admin_academy"] and not db.one("SELECT m.id"+manual_catalog.JOINS+"WHERE m.id=? AND "+manual_catalog.VISIBLE,int(route[1]),uid):
             raise Notice("Manual no disponible.",404)
         return manuals.serve(db,int(route[1]),route[2]=="descargar",Notice,env.get("HTTP_RANGE",""))
+    if path=="/control-de-acceso/carga-masiva":
+        if not admin:raise Notice("Carga masiva reservada a Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        return page("access_bulk.html",**ctx)
     profile_route = re.fullmatch(r"/usuarios/([1-9][0-9]{0,8})",path)
     if profile_route or path in ("/usuarios","/configuraciones/usuarios","/control-de-acceso"):
         if not permissions["admin_users"]:

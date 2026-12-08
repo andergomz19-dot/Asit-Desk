@@ -1,12 +1,13 @@
 {% from "ui-icon.html" import art %}
 {% set section=(path|default('')).split('/')[1] if '/' in (path|default('')) else '' %}
-{% if section in ['proyectos','clasificaciones','usuarios','configuraciones','clave','plantillas','outlook','reportes','seguridad','roles'] %}
-<nav class="home-tabs settings-tabs icon-submenu" aria-label="Secciones de Configuraciones">
+{% if section in ['proyectos','clasificaciones','usuarios','control-de-acceso','configuraciones','clave','plantillas','outlook','reportes','seguridad','roles'] %}
+{% set access_home=section in ["usuarios","control-de-acceso","configuraciones"] and iam is defined %}<nav class="home-tabs settings-tabs icon-submenu {{ 'access-settings-bar' if access_home else '' }}" aria-label="Secciones de Configuraciones">
+{% if access_home %}<div class="access-bar-title"><h1 id="iam-title">Control de Acceso</h1><small>Usuarios, grupos, roles y clientes</small></div><div class="access-bar-links">{% endif %}
 {% macro link(url,label,icon,sections) %}<a href="{{url}}" title="{{label}}" aria-label="{{label}}" {% if section in sections %}aria-current="page" class="is-active"{% endif %}>{{art(icon)}}</a>{% endmacro %}
 {% if not user.first_login %}
-{% if permissions.get('projects',true) %}{{link('/proyectos','Proyectos / clientes','folder-kanban',['proyectos'])}}{% endif %}
+{% if permissions.get('projects',true) %}{{link('/proyectos','Clientes','folder-kanban',['proyectos'])}}{% endif %}
 {% if permissions.get('admin_catalogs',false) %}{{link('/clasificaciones','Clasificaciones','tags',['clasificaciones'])}}{% endif %}
-{% if permissions.get('admin_users',admin|default(false)) %}{{link('/usuarios','Usuarios y equipos','users',['usuarios','configuraciones'])}}{% endif %}{% if admin %}{{link('/roles','Roles y tipos de usuario','user-check',['roles'])}}{% endif %}
+{% if permissions.get('admin_users',admin|default(false)) %}{{link('/control-de-acceso','Control de Acceso','users',['usuarios','control-de-acceso','configuraciones'])}}{% endif %}{% if admin %}{{link('/roles','Roles y tipos de usuario','user-check',['roles'])}}{% endif %}
 {% endif %}
 {{link('/clave','Cambio de contraseña','key-round',['clave'])}}
 {% if not user.first_login %}
@@ -14,5 +15,5 @@
 {% if permissions.get('admin_mail',false) %}{{link('/outlook','Correo Outlook','mail',['outlook'])}}{% endif %}{% if permissions.get('admin_security',false) %}{{link('/seguridad','Seguridad','shield-check',['seguridad'])}}{% endif %}
 {% if permissions.reports %}{{link('/reportes','Reportes','chart-column',['reportes'])}}{% endif %}
 {% endif %}
-</nav>
+{% if access_home %}</div><div class="access-bar-actions"><button type="button" id="iam-nav-new" title="Nuevo usuario" aria-label="Nuevo usuario"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="7" r="3"/><path d="M2 20v-2a7 7 0 0 1 14 0v2M19 8v8m-4-4h8"/></svg></button>{% if iam.can_manage_permissions %}<a href="/control-de-acceso/carga-masiva" title="Carga masiva" aria-label="Carga masiva"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H5v20h14V8zM13 2v6h6M12 11v7m-3-4 3-3 3 3"/></svg></a>{% endif %}</div>{% endif %}</nav>
 {% endif %}

@@ -88,7 +88,7 @@ function globalAccess(){
  if(dep.options.length)dep.options[0].textContent=admin?'Sin departamento · Todas las áreas':'Seleccionar…';
  $('#iam-dept-label').textContent=admin?'Departamento (opcional)':'Departamento *';
  $('#iam-dept-hint').hidden=!admin;
- $('#iam-global').textContent=admin?'Acceso global por rol. No requiere asignaciones individuales.':'Selecciona los proyectos a los que tendrá acceso.';
+ $('#iam-global').textContent=admin?'Acceso global por rol. No requiere asignaciones individuales.':'Selecciona los clientes a los que tendrá acceso.';
  if(admin&&!wasGlobal)explicitProjects=all('#iam-projects input:checked').map(x=>Number(x.value));
  for(const x of all('#iam-projects input')){if(admin)x.checked=true;else if(wasGlobal)x.checked=explicitProjects.includes(Number(x.value));x.disabled=admin;}
  wasGlobal=admin;
@@ -113,7 +113,7 @@ function openUser(u,kind='edit'){
  if(u?.id===state.actor&&kind!=='clients'){form.elements.rol.disabled=true;form.elements.estatus_cuenta.disabled=true;}
  drawer.showModal();if(kind==='clients')$('#iam-project-search').focus();
 }
-$('#iam-new').onclick=()=>openUser(null);form.elements.rfc.oninput=()=>form.elements.rfc.value=form.elements.rfc.value.toUpperCase();form.elements.rol.onchange=globalAccess;form.elements.mfa_policy.onchange=mfaControls;
+$('#iam-new').onclick=()=>openUser(null);document.querySelector('#iam-nav-new')?.addEventListener('click',()=>openUser(null));form.elements.rfc.oninput=()=>form.elements.rfc.value=form.elements.rfc.value.toUpperCase();form.elements.rol.onchange=globalAccess;form.elements.mfa_policy.onchange=mfaControls;
 $('#iam-project-search').oninput=e=>{for(const label of all('#iam-projects label'))label.hidden=!norm(label.textContent).includes(norm(e.target.value));};
 $('#iam-select-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=true);
 $('#iam-clear-all').onclick=()=>all('#iam-projects input:not(:disabled)').forEach(e=>e.checked=false);

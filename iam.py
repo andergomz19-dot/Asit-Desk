@@ -150,7 +150,7 @@ def public_state(db,uid,now):
         online=sum(p["active"] and p["presence"]=="online" for p in people),
         temporary=sum(p["status"]=="temporal" for p in people),
         inactive=sum(p["status"]=="baja" for p in people),
-        departments=sum(d["active"] for d in departments),clients=len(projects)))
+        departments=sum(d["active"] for d in departments),clients=len(projects),users=len(people),roles=db.one("SELECT COUNT(*) AS n FROM iam_roles WHERE active=1")["n"]))
 
 def string(data,key,limit,notice,required=True):
     v=data.get(key,"")
