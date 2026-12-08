@@ -163,5 +163,60 @@
       "area": "Redes Personas Morales",
       "kind": "Cambios de directorio web"
     }
+  },
+  {
+    "case": "RF-16",
+    "folio": "00103",
+    "subject": "[PRUEBA QA-V5-16] PEMEX | Diferencia entre unidades autorizadas y entregadas",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: PEMEX\nNombre del solicitante: Usuario sintético QA 16\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-16@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V5-20261202-16\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl solicitante acudió al establecimiento asignado con su receta vigente. El personal de mostrador entregó una parte de las unidades autorizadas, aunque el comprobante indica que el surtimiento se completó. La sucursal cuenta con existencias y reconoce la autorización. El desacuerdo se refiere exclusivamente al número de piezas entregadas al beneficiario.\n\nSolicitud del cliente:\nValidar la cantidad incorrecta registrada en el surtimiento y aclarar la diferencia con la sucursal.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "pemex",
+      "area": "Redes Farmacia",
+      "kind": "Cantidad incorrecta"
+    }
+  },
+  {
+    "case": "RF-17",
+    "folio": "00102",
+    "subject": "[PRUEBA QA-V5-17] BANCOMEXT | Actualización contractual de unidad de atención ambulatoria",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANCOMEXT\nNombre del solicitante: Usuario sintético QA 17\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-17@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V5-20261202-17\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nLa administración de una clínica constituida como persona moral informó un cambio de razón social. La unidad mantiene el mismo domicilio y personal médico, pero necesita actualizar el contrato institucional para continuar formando parte de la red. Los médicos que atienden dentro del establecimiento no solicitan cambios en sus registros individuales.\n\nSolicitud del cliente:\nRevisar el contrato de persona moral y actualizar los datos contractuales de la institución.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "bancomext",
+      "area": "Redes Personas Morales",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-18",
+    "folio": "00101",
+    "subject": "[PRUEBA QA-V5-18] NAFIN | Incorporación de profesional a la red de consultas",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: NAFIN\nNombre del solicitante: Usuario sintético QA 18\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-18@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V5-20261202-18\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nUn especialista que ejerce por cuenta propia solicita incorporarse a la red de atención. Emite sus comprobantes a título personal y utiliza un consultorio arrendado dentro de un centro médico. El centro médico cuenta con convenio propio, pero el trámite actual corresponde exclusivamente al profesional que dará las consultas.\n\nSolicitud del cliente:\nGestionar el alta del médico independiente en el directorio de prestadores y revisar los requisitos de incorporación.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "nafin",
+      "area": "Redes Personas Físicas",
+      "kind": null
+    }
+  },
+  {
+    "case": "RF-19",
+    "folio": "00100",
+    "subject": "[PRUEBA QA-V5-19] CNBV | Receta vigente con discrepancia de presentación",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: CNBV\nNombre del solicitante: Usuario sintético QA 19\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-19@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V5-20261202-19\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nLa sucursal dispone del producto autorizado, pero la presentación comercial disponible se encuentra registrada con una equivalencia distinta. El personal de mostrador explica que requiere revisar la correspondencia entre las presentaciones antes de completar la operación. El folio está vigente y el código de barras corresponde al producto registrado. No existe desabasto.\n\nSolicitud del cliente:\nValidar el cambio de equivalencias en el catálogo de surtimiento. La simulación no requiere sustitución clínica ni entrega de medicamentos.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "cnbv",
+      "area": "Redes Farmacia",
+      "kind": "Cambio de equivalencias"
+    }
+  },
+  {
+    "case": "RF-20",
+    "folio": "00099",
+    "subject": "[PRUEBA QA-V5-20] BANRURAL | Importe en cero en liquidación de servicios institucionales",
+    "body": "Buen día, equipo de Mesa de Ayuda.\n\nEJERCICIO QA CONTROLADO — SIMULACIÓN DE INCIDENCIA. Datos completamente ficticios. Abstenerse de contactar personas, prestadores o efectuar trámites reales.\n\nCliente: BANRURAL\nNombre del solicitante: Usuario sintético QA 20\nTeléfono de contacto: Sin teléfono (simulación)\nCorreo electrónico: qa-20@example.test\nFecha de la llamada: 02/12/2026\nNUR o referencia: QA-V5-20261202-20\nÁrea de origen: Atención a Clientes (CAT)\n\nDescripción de la incidencia:\nEl área administrativa de un hospital revisó los movimientos de servicios prestados bajo su convenio institucional. Uno de los servicios aparece con monto cero en la liquidación, pese a que tiene una tarifa pactada y autorización vigente. La revisión del periodo anterior ya terminó. El asunto actual es la aclaración del importe asociado al servicio de la institución.\n\nSolicitud del cliente:\nRevisar el monto cero de la liquidación y determinar la corrección administrativa conforme al convenio institucional.\n\nAgente CAT: Equipo QA\n\nObservaciones adicionales:\nEjercicio de validación del proceso de canalización. Sin documentos ni datos personales reales.\n\nSaludos cordiales.",
+    "expected": {
+      "client": "banrural",
+      "area": "Redes Personas Morales",
+      "kind": "Monto 0"
+    }
   }
 ]
