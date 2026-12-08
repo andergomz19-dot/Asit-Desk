@@ -335,9 +335,9 @@ if(bi){
  $('#bi-pivot-apply').onclick=()=>applyPivot($('#bi-pivot-row').value,$('#bi-pivot-col').value,$('#bi-pivot-metric').value);
  $('#bi-pivot-clear').onclick=()=>{filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
  for(const b of all('[data-bi-preset]'))b.onclick=()=>applyPivot(...b.dataset.biPreset.split(','));
- function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
+ function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();overview();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
  async function load(){
-  const id=++request;controller?.abort();controller=new AbortController();
+  nextRefresh=Date.now()+300000;const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
   $('#bi-status').textContent='Actualizando indicadores…';$('#bi-export')?.setAttribute('aria-disabled','true');$('#bi-export')?.removeAttribute('href');for(const link of all('[data-bi-delivery]')){link.removeAttribute('href');link.setAttribute('aria-disabled','true');}
   try{
@@ -347,7 +347,7 @@ if(bi){
    if(!r.ok)throw Error(result.error||'No se pudieron cargar los reportes.');
    data=result;filters={...data.filters};page=0;render();
   }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent=e.message;}}
-  finally{if(id===request)$('#bi-export')?.removeAttribute('aria-disabled');}
+  finally{if(id===request){controller=null;$('#bi-export')?.removeAttribute('aria-disabled');}}
  }
  filterOpen.onclick=()=>{syncFields();filterDialog.showModal();filterOpen.setAttribute('aria-expanded','true');};
  filterDialog.addEventListener('close',()=>{filterOpen.setAttribute('aria-expanded','false');filterOpen.focus();});
@@ -370,7 +370,7 @@ if(bi){
  }
  for(const b of all('[data-period]'))b.onclick=()=>period(b.dataset.period);
  $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;else if(field.dataset.biFilter==='date_basis')field.value='created';period('month');};
- if($('#bi-print'))$('#bi-print').onclick=()=>window.print();
+ 
  // Quick filters retain all other advanced selections until explicitly cleared.
  function syncQuick(){
    const choices={cliente_operativo:(data.options.advanced?.cliente_operativo||[]).map(x=>[x,x]),area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x]),responsable:data.options.responsables};
@@ -432,6 +432,24 @@ if(bi){
  });
  window.addEventListener('beforeprint',()=>{printTheme=true;graphs(false);});window.addEventListener('afterprint',()=>{printTheme=false;graphs(false);});
  reduced.addEventListener?.('change',()=>graphs(false));
+ let nextRefresh=Date.now()+300000;
+ const fixedColors=['#2563eb','#0d9488','#7c3aed','#d97706','#db2777','#64748b','#16a34a'];
+ function overview(){
+  const host=$('#bi-overview');host.replaceChildren();
+  $('#bi-range-label').textContent=filters.date_from+' — '+filters.date_to;
+  const clients=chartSource('operational'),people=data.ranking.filter(x=>x.resolved>0);
+  const group=node('div',null,'bi-overview-grid');
+  function bars(title,rows,click){const panel=node('article',null,'ab-card bi-mini');panel.append(node('h3',title));const max=Math.max(1,...rows.map(x=>x[1]));rows.forEach(([name,n,key],i)=>{const b=button('',()=>{click(key);load();},'bi-mini-bar');const track=node('span',null,'bi-mini-track'),fill=node('span');fill.style.width=(n/max*100)+'%';fill.style.background=fixedColors[i%7];track.append(fill);b.append(node('span',name),track,node('strong',fmt(n)));panel.append(b);});if(!rows.length)panel.append(node('p','Sin datos'));return panel;}
+  group.append(bars('Incidencias por cliente',clients.labels.map((x,i)=>[x,clients.values[i],x]),k=>{filters.cliente_operativo=[k];}),bars('Productividad · Top 7 agentes',people.slice(0,7).map(x=>[x.name,x.resolved,String(x.id)]),k=>{filters.responsable=[k];}));
+  const panel=node('article',null,'ab-card bi-mini bi-area-table');panel.append(node('h3','Desempeño por departamento'));
+  const rows=data.tickets,areas=[...new Set(rows.map(x=>x.area))],table=node('table',null,'ab-table'),head=table.createTHead().insertRow();
+  ['Departamento','Total','Finalizadas','Backlog','Vencidas','SLA cierre','MTTR'].forEach(x=>head.append(node('th',x)));
+  const risk=[];for(const area of areas){const a=rows.filter(x=>x.area===area),f=a.filter(x=>['Resuelta','Cerrada'].includes(x.state)),active=a.filter(x=>!['Resuelta','Cerrada'].includes(x.state)),late=active.filter(x=>x.tone==='red').length,measured=f.filter(x=>['green','red','yellow'].includes(x.tone)),times=f.filter(x=>x.mttr!=null);risk.push([area,late]);const tr=table.createTBody().insertRow();tr.insertCell().append(button(area,()=>{filters.area=[area];load();}));[a.length,f.length,active.length,late,measured.length?fmt(measured.filter(x=>x.tone==='green').length*100/measured.length)+'%':'—',times.length?fmt(times.reduce((sum,x)=>sum+x.mttr,0)/times.length)+' h':'—'].forEach(x=>cell(tr,x));}
+  panel.append(table);group.append(panel);host.append(group);
+  risk.sort((a,b)=>b[1]-a[1]);$('#bi-executive').textContent='Mayor demanda: '+(clients.labels[0]||'Sin datos')+' · Mayor productividad: '+(people[0]?.name||'Sin datos')+' · Atención prioritaria: '+(risk[0]&&risk[0][1]>0?risk[0][0]+' ('+risk[0][1]+' vencidas)':'Sin vencidas registradas');
+ }
+ setInterval(()=>{const left=Math.max(0,Math.ceil((nextRefresh-Date.now())/1000));$('#bi-clock').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left&&!controller&&!document.hidden&&!filterDialog.open&&!custom.open)load();},1000);
+
  render();
 }
 })();
