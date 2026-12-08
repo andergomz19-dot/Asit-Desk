@@ -724,6 +724,7 @@ def portal(db, env, append_header):
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], superuser.is_root(db,user["id"])
+    env["desk.control_total"]=admin
     permissions=iam_catalogs.effective(db,uid,user["role"])
     global_operations=routing_policy.global_operations(db,uid,admin)
     agent=user["role"]=="Agente"
@@ -2075,13 +2076,24 @@ def application(env, start_response):
                     "/clave":"Cambio de contraseña","/slack":"Mensaje en Slack",
                     "/incidencias/nueva":"Creación de incidencia"}.get(path,"Actualización"))
                 db.run("INSERT INTO activity(uid,stamp,route,action) VALUES(?,?,?,?)",actor,int(time.time()),path,action)
-            if actor and path.startswith("/api/admin/") and method in ("POST","PUT","PATCH","DELETE") and code==200:
+            audited_write=method in ("POST","PUT","PATCH","DELETE") and path not in ("/salir","/clave","/control-de-acceso/clave","/api/presence/heartbeat","/api/admin/usuarios/bulk-preview","/api/ayuda","/api/recorrido") 
+            if actor and env.get("desk.control_total") and audited_write:
+                # No request bodies, credentials, cookies, or query strings enter the audit trail.
+                target=str(env.get("desk.audit_target",""))[:160]
+                action=str(env.get("desk.action",""))[:180]
+                event="control_total: "+method+" "+path[:240]+(" · "+target if target else "")+(" · "+action if action else "")
+                outcome="correcto" if 200<=code<400 else "rechazado "+str(code)
+                security.audit(db,env,int(time.time()),event,outcome,actor)
+            elif actor and path.startswith("/api/admin/") and method in ("POST","PUT","PATCH","DELETE") and code==200:
                 security.audit(db,env,int(time.time()),"operacion_administrativa","correcto",actor)
             db.conn.commit()
         except Notice as err:
             db.conn.rollback()
             if err.status in (401,403):
                 security.audit(db,env,int(time.time()),"acceso_denegado",str(err.status),env.get("desk.actor"))
+            if env.get("desk.control_total") and env.get("desk.actor") and env["REQUEST_METHOD"] in ("POST","PUT","PATCH","DELETE"):
+                security.audit(db,env,int(time.time()),"control_total: "+env["REQUEST_METHOD"]+" "+path[:240],"rechazado "+str(err.status),env["desk.actor"])
+            if err.status in (401,403) or (env.get("desk.control_total") and env.get("desk.actor") and env["REQUEST_METHOD"] in ("POST","PUT","PATCH","DELETE")):
                 db.conn.commit()
             if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json") or (env.get("REQUEST_METHOD")=="POST" and re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}",path) and env.get("HTTP_ACCEPT")=="application/json"):
                 code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
