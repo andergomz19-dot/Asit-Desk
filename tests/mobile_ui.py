@@ -31,7 +31,10 @@ bi_preferences={}
 
 def serve(route):
     path = urlsplit(route.request.url).path
-    if path in ("/", "/proyectos"):
+    if path in ("/reportar","/consultar"):
+        data=dict(context,user=None,portal_widgets=False,selected_client="pemex",csrf="test")
+        route.fulfill(body=templates.get_template("publico.html").render(path=path,**data),content_type="text/html")
+    elif path in ("/", "/proyectos"):
         template = "panel.html" if path == "/" else "proyectos.html"
         data=dict(context)
         if path=="/proyectos" and urlsplit(route.request.url).query=="all=1":
@@ -188,6 +191,29 @@ with sync_playwright() as playwright:
             continue
         binary = os.environ.get("ASIT_CHROMIUM_EXECUTABLE") if engine=="chromium" else None
         browser = getattr(playwright, engine).launch(**({"executable_path": binary} if binary else {}))
+        # Public client flow: both browsers, validation, preview, attachment and no overflow.
+        public=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
+        public.route("**/*",serve)
+        public.goto("https://desk.test/reportar")
+        public.locator("#pp-next").click()
+        expect(public.locator("[data-pp-step='0']")).to_be_visible()
+        public.locator("#pp-report [name=name]").fill("Persona de prueba")
+        public.locator("#pp-report [name=contact_email]").fill("cliente@example.test")
+        public.locator("#pp-next").click()
+        public.locator("#pp-report [name=title]").fill("Solicitud de prueba")
+        public.locator("#pp-report [name=impact]").fill("Descripción de prueba")
+        public.locator("#pp-next").click()
+        public.locator("#pp-report [name=files]").set_input_files({"name":"prueba.txt","mimeType":"text/plain","buffer":b"evidencia"})
+        public.locator("#pp-next").click()
+        expect(public.locator("#pp-summary")).to_contain_text("cliente@example.test")
+        expect(public.locator("#pp-summary")).to_contain_text("prueba.txt")
+        expect(public.locator("#pp-send")).to_be_visible()
+        assert public.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        public.locator("#pp-prev").click()
+        expect(public.locator("[data-pp-step='2']")).to_be_visible()
+        public.goto("https://desk.test/consultar")
+        expect(public.locator("input[name=code]")).to_be_visible()
+        public.close()
         # Test CC on the actual detail template before unrelated navigation checks.
         cc_page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
         cc_page.route("**/*",serve)

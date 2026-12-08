@@ -623,6 +623,19 @@ def portal(db, env, append_header):
                 impact = f"Solicitante: {name}\nDepartamento: {department}\nCliente: {CLIENTS[client]}\n\n{summary}"
             else:
                 title, impact = value(form,"title"), value(form,"impact",4000)
+                # Optional contact data stays in the case, never in the shared public account.
+                contact=[]
+                for field,label,maximum in (("contact_email","Correo de contacto",254),("contact_phone","Teléfono",40),("reference","Referencia",100)):
+                    entry=value(form,field,maximum,False)
+                    if entry:
+                        if field=="contact_email" and not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+",entry):
+                            raise Notice("Ingresa un correo de contacto válido.")
+                        contact.append(label+": "+" ".join(entry.split()))
+                if contact:
+                    impact="\n".join(contact)+"\n\n"+impact
+                    if len(impact)>4000:
+                        raise Notice("La descripción y los datos de contacto superan 4,000 caracteres.")
+
             iid, code = portal_chat.create(db,name,title,impact,key,now, matches[0] if len(matches)==1 else None)
             if client in CLIENTS:
                 db.run("INSERT INTO issue_clients VALUES(?,?)", iid, client)

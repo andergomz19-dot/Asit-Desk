@@ -202,6 +202,20 @@ def main():
         assert db.one("SELECT id FROM security_events WHERE kind='inicio_sesion' AND outcome='limitado'")
         assert db.one("SELECT id FROM security_events WHERE kind='acceso_denegado'")
         assert not db.one("SELECT id FROM security_events WHERE source='203.0.113.99'")
+        # Real anonymous report, contact metadata and private-code lookup.
+        cookie="";csrf=""
+        req("/reportar")
+        raw,_=req("/reportar",dict(cliente="general",name="Cliente prueba",title="Reporte público CI",impact="Descripción",contact_email="cliente@example.test",contact_phone="5550101010",reference="NUR-1"))
+        code=re.search(rb'id="pp-code" readonly value="([^"]+)"',raw).group(1).decode()
+        item=db.one("SELECT id,impact FROM issues WHERE title=?","Reporte público CI")
+        assert item and "cliente@example.test" in item["impact"] and "NUR-1" in item["impact"]
+        assert db.one("SELECT email FROM users WHERE rfc='ASIT:PUBLICO'")["email"] in (None,"")
+        cookie="";csrf=""
+        req("/consultar")
+        req("/consultar",dict(code="invalid"),status=404)
+        req("/consultar",dict(code=code),status=303)
+        assert db.one("SELECT issue FROM public_access WHERE session_token=?",desk.digest(cookie))["issue"]==item["id"]
+        req("/seguimiento")
         db.conn.close()
         print("Security: optional per-account MFA, encrypted enrollment, replay, recovery, idle, CSRF, password policy, rate limit, audit and headers verified")
 if __name__=="__main__":main()
