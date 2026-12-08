@@ -736,7 +736,6 @@ def portal(db, env, append_header):
     if path in ("/clave","/control-de-acceso/clave"):
         if method == "GET":
             if user["first_login"] and path!="/clave":return redirect("/clave")
-            if not user["first_login"] and path=="/clave":return redirect("/control-de-acceso/clave")
             return page("clave.html", **ctx)
         new = form.get("password","")
         old = form.get("current","")

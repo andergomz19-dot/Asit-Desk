@@ -109,6 +109,7 @@ def main():
         assert db.one("SELECT attempts FROM security_pending WHERE token=?",desk.digest(cookie))["attempts"]==1
         req("/mfa",dict(code=recovery[1].decode()),status=303)
         req("/clave")
+        req("/control-de-acceso/clave")
         req("/clave",dict(current="SoloPrueba12345",password="password12345678",confirm="password12345678"))
         req("/clave",dict(current="SoloPrueba12345",password="Una frase única y muy larga",confirm="Una frase única y muy larga"),status=303)
         assert db.one("SELECT password FROM users WHERE id=1")["password"].startswith("$argon2id$")
