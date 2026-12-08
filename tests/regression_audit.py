@@ -94,6 +94,48 @@ def main():
         desk.maildesk.receive(db,dict(id="audit-reply",conversationId="audit-thread",subject="Respuesta",body=dict(content="Persiste la incidencia"),**{"from":{"emailAddress":{"address":"audit@example.test"}}}))
         db.conn.commit()
         reopened=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
+
+        # Correlate multiple participants without changing requester or outbound anchor.
+        def inbound(mid,conv,subject,body,address,cc=(),refs=(),mailbox=None):
+            message=dict(id=mid,conversationId=conv,internetMessageId="<"+mid+"@example.test>",subject=subject,body=dict(content=body),
+                toRecipients=[{"emailAddress":{"address":desk.maildesk.MAILBOX}}],ccRecipients=[{"emailAddress":{"address":v}} for v in cc],
+                internetMessageHeaders=[{"name":"References","value":" ".join("<"+v+"@example.test>" for v in refs)}],
+                **{"from":{"emailAddress":{"address":address}}})
+            desk.maildesk.receive(db,message,mailbox=mailbox or desk.maildesk.MAILBOX)
+        subj="Error de acceso NUR 1234567890"
+        inbound("corr-original","corr-thread",subj,"No puedo acceder al portal. NUR 1234567890","original@example.test",["peer@example.test"])
+        original=db.one("SELECT id FROM issues WHERE title=?",subj)["id"]
+        count=lambda:db.one("SELECT COUNT(*) AS n FROM issues")["n"]
+        n=count()
+        inbound("corr-peer","corr-thread","RE: "+subj,"Confirmo que persiste el problema.","peer@example.test",refs=["corr-original"])
+        check("CORRELACION_PARTICIPANTE",count()==n and bool(db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",original,"%Confirmo que persiste%")))
+        check("CORRELACION_ORIGINAL_INTACTO",db.one("SELECT address FROM mail_threads WHERE issue=?",original)["address"]=="original@example.test" and db.one("SELECT message FROM outlook_threads WHERE issue=?",original)["message"]=="corr-original")
+        inbound("corr-different-conv","corr-other","RE: "+subj,"Adjunto evidencia.","peer@example.test",refs=["corr-peer"])
+        check("CORRELACION_REFERENCIA",count()==n)
+        inbound("corr-independent","independent",subj,"No puedo acceder al portal. NUR 1234567890","original@example.test")
+        check("CORRELACION_ASUNTO_NO_BASTA",count()==n+1)
+        inbound("corr-outsider","corr-thread","RE: "+subj,"Seguimiento","outsider@example.test",refs=["corr-original"])
+        check("CORRELACION_REMITENTE_NO_AUTORIZADO",count()==n+2)
+        inbound("corr-fresh","corr-thread","RE: "+subj,"Nueva solicitud: falla independiente en otro sistema.","peer@example.test",refs=["corr-original"])
+        check("CORRELACION_NUEVA_SOLICITUD",count()==n+3)
+        inbound("corr-nur","corr-thread","RE: "+subj,"Seguimiento NUR 9876543210","peer@example.test",refs=["corr-original"])
+        # A different NUR in the new body must not be masked by the quoted subject.
+        check("CORRELACION_REFERENCIA_DISTINTA",count()==n+4)
+        inbound("corr-repeat","corr-thread","RE: "+subj,"Confirmo que sigue.","peer@example.test",refs=["corr-original"])
+        check("CORRELACION_REFERENCIA_DESAMBIGUA",count()==n+4)
+        import mail_correlation
+        legacy_subj="Incidencia histórica de prueba"
+        inbound("corr-legacy","legacy-thread",legacy_subj,"Falla histórica en la consulta.","legacy@example.test")
+        legacy=db.one("SELECT id FROM issues WHERE title=?",legacy_subj)["id"]
+        for table in ("mail_correlation_messages","mail_correlation_participants","mail_correlation_origins"):
+            db.run("DELETE FROM "+table+" WHERE issue=?",legacy)
+        prior=dict(id="corr-legacy",conversationId="legacy-thread",internetMessageId="<corr-legacy@example.test>",ccRecipients=[{"emailAddress":{"address":"legacy-peer@example.test"}}],**{"from":{"emailAddress":{"address":"legacy@example.test"}}})
+        reply=dict(conversationId="legacy-thread",**{"from":{"emailAddress":{"address":"legacy-peer@example.test"}}})
+        mail_correlation.hydrate_legacy(db,reply,desk.maildesk.MAILBOX,lambda mid:prior)
+        n=count()
+        inbound("corr-legacy-reply","legacy-thread","RE: "+legacy_subj,"Confirmo que persiste.","legacy-peer@example.test",refs=["corr-legacy"])
+        check("CORRELACION_HISTORICA",count()==n and bool(db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",legacy,"%Confirmo que persiste%")))
+        db.conn.commit()
         clock=desk.sla_catalog.snapshot(db,iid)
         check("REAPERTURA_ESTADO",reopened=="En atención",reopened)
         check("REAPERTURA_SLA",reopened=="En atención" and clock.get("sla_completed_at") is None and clock.get("resolved_at") is None and clock.get("classification_close") is None,f"finalizado={bool(clock.get('sla_completed_at'))}; resuelto={bool(clock.get('resolved_at'))}; cierre={bool(clock.get('classification_close'))}")

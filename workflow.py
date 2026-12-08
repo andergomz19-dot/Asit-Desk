@@ -63,6 +63,7 @@ def install(db,binary,ident):
         "chat_files(message INTEGER REFERENCES issue_chat,file INTEGER REFERENCES issue_files,PRIMARY KEY(message,file))"
     ):
         db.run("CREATE TABLE IF NOT EXISTS "+table)
+    db.run("CREATE INDEX IF NOT EXISTS outlook_conversation_idx ON outlook_threads(conversation)")
 
 def link_event_files(db,event,files):
     for fid in files:
