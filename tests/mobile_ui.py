@@ -702,8 +702,15 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-expanded-dialog")).to_be_visible()
         page.locator("#bi-expanded-close").tap()
         expect(page.locator("#bi-chart-states")).to_be_visible()
-        for fmt in ("ejecutivo","pdf","areas"):
-            expect(page.locator('[data-bi-delivery="'+fmt+'"]')).to_have_attribute("href",re.compile("entrega="+fmt))
+        # Both PDF entry points are intentional: the header and the delivery panel.
+        for selector,fmt in (("#bi-delivery-xlsx","ejecutivo"),("#bi-print","pdf"),("#bi-delivery-pdf","pdf"),("#bi-delivery-zip","areas")):
+            expect(page.locator(selector)).to_have_attribute("href",re.compile(r"entrega="+fmt+r"(?:&|$)"))
+        expect(page.locator("#bi-print")).to_be_visible()
+        page.locator("#bi-delivery-panel > summary").tap()
+        expect(page.locator("#bi-delivery-pdf")).to_be_visible()
+        expect(page.locator("#bi-delivery-xlsx")).to_be_visible()
+        expect(page.locator("#bi-delivery-zip")).to_be_visible()
+        page.locator("#bi-delivery-panel > summary").tap()
         assert page.evaluate("Boolean(window.Chart && Chart.getChart(document.querySelector('#bi-chart-states')))")
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
         page.locator("#bi-filter-open").tap()
