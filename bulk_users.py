@@ -142,6 +142,8 @@ def preview(db,rows,actor,notice):
     for item in rows:
         row=dict(item)
         row["rfc"]=row["rfc"].upper()
+        import user_names
+        row["nombre_completo"]=user_names.normalize(row["nombre_completo"])
         role=next((r for r in roles if r.casefold()==row["rol"].casefold()),ROLES.get(row["rol"].casefold(),""))
         dep=row["departamento"].casefold()
         clients=[x.strip() for x in row["clientes_asignados"].split(",") if x.strip()]
