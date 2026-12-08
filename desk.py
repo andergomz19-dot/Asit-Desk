@@ -1582,7 +1582,14 @@ def portal(db, env, append_header):
         detail_directory=triage.directory(db,uid,admin,now)
         allowed_areas=detail_directory["areas"]
         reassignment_areas=[]
-        if (manage and global_operations and not agent and permissions["state"] and permissions["classify"]
+        # A one-way handoff is not permission to manage the receiving area.
+        agent_handoff=bool(agent and manage and permissions.get("reassign_department") and classification["area"]
+            and sla_catalog.normalized_area(classification["area"])==sla_catalog.normalized_area(routing_policy.actor_department(db,uid) or "")
+            and item["state"] not in ("Resuelta","Cerrada"))
+        if agent_handoff:
+            source=sla_catalog.normalized_area(classification["area"])
+            reassignment_areas=sorted(a for key,a in routing_policy.active_departments(db).items() if key!=source)
+        elif (manage and global_operations and not agent and permissions["state"] and permissions["classify"]
                 and item["state"] not in ("Resuelta","Cerrada")
                 and (routing_policy.initial_classifier(permissions) or routing_policy.is_classified(classification["area"],classification["kind"]))):
             source=sla_catalog.normalized_area(classification["area"] or "")
@@ -1645,6 +1652,10 @@ def portal(db, env, append_header):
                 # Reassign only the area: assignees and case categories are revalidated for it below.
                 form={k:v for k,v in form.items() if k not in ("assignee","kind")}
                 form.update(state="Escalada",area=destination_area)
+                if agent_handoff:
+                    # Only area transfer is granted; never accept injected priority or assignment fields.
+                    form.pop("priority",None)
+                    env["desk.action"]="Reasignación departamental"
             if form.get("use_files")=="yes":
                 access_policy.require(permissions,"draft",Notice)
                 access_policy.require(permissions,"attach",Notice)
@@ -1685,7 +1696,7 @@ def portal(db, env, append_header):
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
             if manage:
                 state = choice(form,"state",STATES)
-                if agent and state=="Escalada" and state!=item["state"]:
+                if agent and state=="Escalada" and state!=item["state"] and not (reassigning and agent_handoff):
                     raise Notice("Solo supervisión puede escalar incidencias.",403)
                 access_policy.transition(permissions,item["state"],state,Notice)
                 priority = choice(form,"priority",(*active_priorities,item["priority"])) if "priority" in form else item["priority"]
@@ -1704,15 +1715,19 @@ def portal(db, env, append_header):
                         changes.append(f"{label}: {old or 'Sin asignar'} → {new or 'Sin asignar'}")
                 kind=form.get("kind",classification["kind"])
                 area=form.get("area",classification["area"])
-                if area!=classification["area"] or kind!=classification["kind"]:
+                if (area!=classification["area"] or kind!=classification["kind"]) and not (reassigning and agent_handoff):
                     access_policy.require(permissions,"classify",Notice)
                     routing_policy.require_initial_classification(permissions,classification["area"],classification["kind"],Notice)
                     routing_policy.require_initial_classification(permissions,area,kind,Notice)
-                if kind not in ("",*kinds) or area not in ("",classification["area"],*allowed_areas):
+                if kind not in ("",*kinds) or area not in ("",classification["area"],*allowed_areas,*(reassignment_areas if reassigning and agent_handoff else [])):
                     raise Notice("Revisa el tipo y área seleccionados.")
-                if not admin and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
+                if not admin and not (reassigning and agent_handoff) and (area!=classification["area"] or kind!=classification["kind"] or assignee!=item["assignee"]) and area not in allowed_areas:
                     raise Notice("No puedes canalizar fuera de tu departamento.",403)
                 eligible={int(u["id"]) for u in routing_policy.area_people(detail_directory,area) if u["project"]==str(item["project"])}
+                if reassigning and agent_handoff:
+                    assignee=None
+                    if item["assignee"] is not None:
+                        changes.append("Responsable anterior retirado al cambiar de área.")
                 if area!=classification["area"] and assignee==item["assignee"] and assignee not in eligible:
                     assignee=None
                 if assignee is not None and assignee not in eligible and (assignee!=item["assignee"] or area!=classification["area"]):
@@ -1731,7 +1746,8 @@ def portal(db, env, append_header):
                 if reassigning:
                     changes.append("Reasignación: "+(classification["area"] or "Sin área")+" → "+area)
                 if (kind,area)!=(classification["kind"],classification["area"]):
-                    routing_policy.require_initial_classification(permissions,area,kind,Notice)
+                    if not (reassigning and agent_handoff):
+                        routing_policy.require_initial_classification(permissions,area,kind,Notice)
                     db.run("""INSERT INTO issue_class VALUES(?,?,?) ON CONFLICT(issue)
                         DO UPDATE SET kind=excluded.kind,area=excluded.area""",iid,kind,area)
                     changes.append("Clasificación: "+(kinds.get(kind) or "Sin tipo")+" · "+(area or "Sin área"))
@@ -1784,7 +1800,7 @@ def portal(db, env, append_header):
             workflow.clear_draft(db,iid,uid)
             destination="/incidencias?resultado="+("resuelta" if state=="Resuelta" else "cerrada")+"&folio="+str(iid) if closing else path
             if reassigning:
-                destination=path+"?resultado=reasignada"
+                destination="/incidencias?resultado=reasignada" if agent_handoff else path+"?resultado=reasignada"
             if env.get("HTTP_ACCEPT")=="application/json":
                 message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else ("Incidencia reasignada correctamente." if reassigning else "Seguimiento guardado correctamente.")
                 return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=message)).encode()
@@ -1966,6 +1982,8 @@ def portal(db, env, append_header):
         requester_names=maildesk.requester_names(db,issues) if issues else {}
         ctx["issue_success"]=""
         result=query.get("resultado","")
+        if result=="reasignada":
+            ctx["issue_success"]="Incidencia reasignada correctamente. El departamento de destino continuará la atención."
         if result in ("resuelta","cerrada") and query.get("folio","").isdigit():
             target="Resuelta" if result=="resuelta" else "Cerrada"
             resolved=db.one("SELECT i.id,f.folio,i.state FROM issues i LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=? AND i.state=?",int(query["folio"]),target)

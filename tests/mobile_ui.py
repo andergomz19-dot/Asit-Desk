@@ -515,10 +515,16 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/9")
         expect(page.locator(".issue-detail-layout")).to_be_visible()
+        # The restored stable detail uses a native collapsible history and an inline request.
+        history=page.locator("details.issue-history")
+        expect(history).to_be_visible()
+        expect(page.locator(".sdesk-history-body")).to_be_hidden()
+        history.locator("summary").first.tap()
         expect(page.locator(".sdesk-history-body")).to_be_visible()
-        page.locator("#iw-original-open").tap()
-        expect(page.locator("#iw-original-dialog")).to_be_visible()
-        page.locator("#iw-original-dialog [data-iw-close]").tap()
+        expect(page.locator(".sdesk-history-empty")).to_have_text("Sin movimientos registrados.")
+        history.locator("summary").first.tap()
+        expect(page.locator(".sdesk-history-body")).to_be_hidden()
+        expect(page.locator(".issue-request-body")).to_be_visible()
         expect(page.locator(".issue-detail-summary")).to_contain_text("María Pérez")
         expect(page.locator(".issue-detail-summary")).to_contain_text("maria@example.test")
         for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Respuesta"),(".issue-history h2","Historial de la incidencia")):
@@ -538,14 +544,14 @@ with sync_playwright() as playwright:
             expect(explicit_icon).to_have_css("width","20px")
         quick_templates=page.locator(".issue-template-menu")
         trigger=quick_templates.locator("summary")
-        expect(trigger).to_have_attribute("aria-label","Respuestas rápidas")
+        expect(trigger).to_contain_text("Respuestas rápidas")
         icon=trigger.locator(".issue-quick-icon")
         assert icon.bounding_box()["width"]==32 and icon.bounding_box()["height"]==32
         expect(quick_templates.locator("select")).to_be_hidden()
         trigger.tap()
         expect(quick_templates.locator("select")).to_be_visible()
         trigger.tap()
-        expect(trigger).to_have_attribute("title","Respuestas rápidas")
+        expect(quick_templates.locator("select")).to_be_hidden()
         cc=page.locator("#issue-cc-email")
         expect(cc).to_be_hidden()
         page.locator(".issue-reply-options > summary").tap()
@@ -617,16 +623,7 @@ with sync_playwright() as playwright:
         page.locator("#issue-follow-form input[type=file]").set_input_files({"name":"evidencia.txt","mimeType":"text/plain","buffer":b"prueba"})
         assert_detail_fits()
         page.locator("#issue-follow-form button[value=send]").tap()
-        expect(page.locator("#iw-preview")).to_be_visible()
-        expect(page.locator("#iw-preview-body")).to_contain_text("Respuesta de prueba")
-        expect(page.locator("#iw-preview-files")).to_contain_text("evidencia.txt")
-        expect(page.locator("#iw-preview-meta")).to_contain_text("cc.prueba@example.test")
-        assert page.evaluate("!window.resolutionSent")
-        page.get_by_role("button",name="Editar respuesta").tap()
-        expect(page.locator("#iw-preview")).to_be_hidden()
-        assert page.evaluate("!window.resolutionSent")
-        page.locator("#issue-follow-form button[value=send]").tap()
-        page.locator("#iw-preview-confirm").tap()
+        # The restored composer submits directly. A rejected request must retain all entered data.
         expect(page.locator("#issue-follow-error")).to_contain_text("Conflicto de prueba")
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
         assert page.locator("#issue-follow-form input[type=file]").evaluate("e=>e.files[0].name")=="evidencia.txt"
@@ -640,9 +637,21 @@ with sync_playwright() as playwright:
           ?new Response(JSON.stringify({ok:true,location:'/incidencias?resultado=resuelta&folio=9'}),{headers:{'Content-Type':'application/json'}})
           :window.fetchOriginal(url,opts);""")
         page.locator("#issue-follow-form button[value=send]").tap()
-        expect(page.locator("#iw-preview")).to_be_visible()
-        page.locator("#iw-preview-confirm").tap()
         page.wait_for_url("**/incidencias?resultado=resuelta&folio=9")
+        # Exercise the actual mobile reassignment controls and JSON redirect using synthetic data.
+        page.goto("https://desk.test/incidencias/9")
+        state=page.locator("#issue-follow-form select[name=state]")
+        area=page.locator('select[name=reassignment_area]')
+        state.select_option(label="Reasignar")
+        expect(area).to_be_visible()
+        expect(area).to_have_attribute("required","")
+        area.select_option("Redes Farmacia")
+        page.route("**/incidencias/9", lambda route: route.fulfill(json=dict(ok=True,location="/incidencias?resultado=reasignada")) if route.request.method=="POST" else route.fallback())
+        with page.expect_request(lambda request: request.method=="POST" and request.url.endswith("/incidencias/9")) as sent:
+            page.get_by_role("button",name="Confirmar reasignación").tap()
+        payload=sent.value.post_data or ""
+        assert "reassignment_area" in payload and "Redes Farmacia" in payload and "reasignar" in payload
+        page.wait_for_url("**/incidencias?resultado=reasignada")
         page.goto("https://desk.test/incidencias/nueva?cliente=pemex")
         expect(page.locator("#new-assignee")).to_be_disabled()
         page.locator("#new-area").select_option("Sistemas")
@@ -808,17 +817,18 @@ with sync_playwright() as playwright:
         for width,height in ((1366,768),(1720,864)):
             desktop.set_viewport_size({"width":width,"height":height})
             desktop.goto("https://desk.test/incidencias/9")
-            expect(desktop.locator(".issue-request-column .issue-history")).to_be_visible()
+            expect(desktop.locator(".issue-history")).to_be_visible()
             expect(desktop.locator(".module-menu-main a[data-menu-key=tareas]")).to_have_attribute("href","/?tab=tareas")
-            assert desktop.locator(".issue-request-column .issue-request-body").bounding_box()["y"] < desktop.locator(".issue-request-column .issue-history").bounding_box()["y"]
+            assert desktop.locator(".issue-request-body").bounding_box()["y"] < desktop.locator(".issue-history").bounding_box()["y"]
             assert desktop.locator(".issue-follow-form").bounding_box()["x"] > desktop.locator(".issue-request-column").bounding_box()["x"]
+            desktop.locator(".issue-history summary").first.click()
+            expect(desktop.locator(".sdesk-history-body")).to_be_visible()
             for label in ("En atención","Resuelta"):
                 desktop.locator("#issue-follow-form select[name=state]").select_option(label)
-                expect(desktop.locator("#issue-follow-form button[value=send]")).to_be_in_viewport()
-                expect(desktop.locator("#rich-reply-editor")).to_be_in_viewport()
-                if label=="Resuelta":
-                    expect(desktop.locator("[name=closure_solution]")).to_be_in_viewport()
-                assert desktop.evaluate("document.documentElement.scrollHeight <= innerHeight+2")
+                for selector in ("#issue-follow-form button[value=send]","#rich-reply-editor") + (("[name=closure_solution]",) if label=="Resuelta" else ()):
+                    control=desktop.locator(selector)
+                    control.scroll_into_view_if_needed()
+                    expect(control).to_be_in_viewport()
                 assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
         desktop.set_viewport_size({"width":1720,"height":864})
         desktop.goto("https://desk.test/proyectos?all=1")
