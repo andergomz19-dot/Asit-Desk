@@ -31,7 +31,15 @@ bi_preferences={}
 
 def serve(route):
     path = urlsplit(route.request.url).path
-    if path in ("/reportar","/consultar"):
+    if path=="/tour-test":
+        tour=dict(version=1,session="test-mascot",offer=True,steps=[
+            dict(key="first",url="/tour-test",selector="#tour-demo-nav",title="Tu espacio",description="Usa el menú para cambiar de módulo."),
+            dict(key="last",url="/tour-test",selector="#tour-demo-help",title="Ayuda",description="Consulta los procedimientos disponibles.")])
+        markup=templates.get_template("partials/_guided_tour.html").render(tour=tour,csrf="test")
+        route.fulfill(body='<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/guided-tour.css"><script defer src="/static/guided-tour.js"></script></head><body><main><button id="tour-launch">Repetir recorrido</button><div id="tour-demo-nav">Menú</div><div id="tour-demo-help">Ayuda</div></main>'+markup+'</body></html>',content_type="text/html")
+    elif path=="/api/recorrido":
+        route.fulfill(json={"ok":True})
+    elif path in ("/reportar","/consultar"):
         data=dict(context,user=None,portal_widgets=False,selected_client="pemex",csrf="test",clients={"pemex":"PEMEX","cnbv":"CNBV","nafin":"Nacional Financiera","bancomext":"Bancomext","banrural":"Banrural","bienestar":"Banco del Bienestar","lyf":"Jubilados de Luz y Fuerza"})
         route.fulfill(body=templates.get_template("publico.html").render(path=path,**data),content_type="text/html")
     elif path in ("/", "/proyectos"):
@@ -226,25 +234,33 @@ with sync_playwright() as playwright:
         expect(mascot).to_be_visible()
         public.emulate_media(reduced_motion="reduce")
         expect(still).to_be_visible()
+        guide=public.locator("#pp-guide-message")
+        expect(guide).to_contain_text("Elige el logotipo")
+        expect(public.locator("#pp-guide-label")).to_have_text("TU GUÍA · PASO 1 DE 4")
         cards=public.locator("#pp-report .pp-client-card")
         expect(cards).to_have_count(8)
         expect(public.locator("#pp-report .pp-client-logo img")).to_have_count(7)
         expect(public.locator('#pp-report input[name=cliente][value=pemex]')).to_be_checked()
         public.locator("#pp-report .pp-client-card").filter(has_text="Nacional Financiera").click()
         expect(public.locator('#pp-report input[name=cliente][value=nafin]')).to_be_checked()
+        expect(guide).to_contain_text("Seleccionaste Nacional Financiera")
         public.locator("#pp-report .pp-client-card").filter(has_text="Solicitud general / otro cliente").click()
         expect(public.locator('#pp-report input[name=cliente][value=general]')).to_be_checked()
         public.locator("#pp-report .pp-client-card").filter(has_text="Nacional Financiera").click()
         public.locator("#pp-next").click()
         expect(public.locator("[data-pp-step='0']")).to_be_visible()
+        expect(guide).to_contain_text("nombre completo")
         public.locator("#pp-report [name=name]").fill("Persona de prueba")
         public.locator("#pp-report [name=contact_email]").fill("cliente@example.test")
         public.locator("#pp-next").click()
+        expect(guide).to_contain_text("qué ocurrió")
         public.locator("#pp-report [name=title]").fill("Solicitud de prueba")
         public.locator("#pp-report [name=impact]").fill("Descripción de prueba")
         public.locator("#pp-next").click()
+        expect(guide).to_contain_text("5 archivos")
         public.locator("#pp-report [name=files]").set_input_files({"name":"prueba.txt","mimeType":"text/plain","buffer":b"evidencia"})
         public.locator("#pp-next").click()
+        expect(guide).to_contain_text("Ya casi terminamos")
         expect(public.locator("#pp-summary")).to_contain_text("Nacional Financiera")
         expect(public.locator("#pp-summary")).to_contain_text("cliente@example.test")
         expect(public.locator("#pp-summary")).to_contain_text("prueba.txt")
@@ -252,10 +268,39 @@ with sync_playwright() as playwright:
         assert public.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
         public.locator("#pp-prev").click()
         expect(public.locator("[data-pp-step='2']")).to_be_visible()
+        expect(guide).to_contain_text("5 archivos")
         public.goto("https://desk.test/consultar")
         expect(public.locator("input[name=code]")).to_be_visible()
         expect(public.locator(".pp-mascot")).to_have_count(0)
+        expect(public.locator("#pp-guide")).to_have_count(0)
         public.close()
+        tour_page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
+        tour_page.route("**/*",serve)
+        tour_page.goto("https://desk.test/tour-test")
+        expect(tour_page.locator("#tour-welcome")).to_be_visible()
+        expect(tour_page.locator("#tour-welcome-title")).to_contain_text("¡Hola!")
+        tour_page.wait_for_function("document.querySelector('.tour-mascot-welcome').naturalWidth > 0")
+        tour_page.locator("#tour-start").click()
+        expect(tour_page.locator("#tour-card")).to_be_visible()
+        expect(tour_page.locator(".tour-mascot-avatar")).to_be_visible()
+        expect(tour_page.locator("#tour-description")).to_have_text("Usa el menú para cambiar de módulo.")
+        expect(tour_page.locator("#tour-prev")).to_be_disabled()
+        tour_page.locator("#tour-next").click()
+        expect(tour_page.locator("#tour-title")).to_have_text("Ayuda")
+        tour_page.locator("#tour-prev").click()
+        expect(tour_page.locator("#tour-title")).to_have_text("Tu espacio")
+        tour_page.locator("#tour-next").click()
+        with tour_page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/recorrido")) as completed:
+            tour_page.locator("#tour-next").click()
+        assert "action=complete" in completed.value.post_data
+        expect(tour_page.locator("#tour-card")).to_be_hidden()
+        tour_page.locator("#tour-launch").click()
+        expect(tour_page.locator("#tour-welcome")).to_be_visible()
+        with tour_page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/recorrido")) as postponed:
+            tour_page.locator("#tour-later").click()
+        assert "action=later" in postponed.value.post_data
+        expect(tour_page.locator("#tour-welcome")).to_be_hidden()
+        tour_page.close()
         # Test CC on the actual detail template before unrelated navigation checks.
         cc_page=browser.new_page(**playwright.devices[device],service_workers="block",reduced_motion="reduce")
         cc_page.route("**/*",serve)
