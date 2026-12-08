@@ -441,11 +441,39 @@ if(bi){
   const group=node('div',null,'bi-overview-grid');
   function bars(title,rows,click){const panel=node('article',null,'ab-card bi-mini');panel.append(node('h3',title));const max=Math.max(1,...rows.map(x=>x[1]));rows.forEach(([name,n,key],i)=>{const b=button('',()=>{click(key);load();},'bi-mini-bar');const track=node('span',null,'bi-mini-track'),fill=node('span');fill.style.width=(n/max*100)+'%';fill.style.background=fixedColors[i%7];track.append(fill);b.append(node('span',name),track,node('strong',fmt(n)));panel.append(b);});if(!rows.length)panel.append(node('p','Sin datos'));return panel;}
   group.append(bars('Incidencias por cliente',clients.labels.map((x,i)=>[x,clients.values[i],x]),k=>{filters.cliente_operativo=[k];}),bars('Productividad · Top 7 agentes',people.slice(0,7).map(x=>[x.name,x.resolved,String(x.id)]),k=>{filters.responsable=[k];}));
-  const panel=node('article',null,'ab-card bi-mini bi-area-table');panel.append(node('h3','Desempeño por departamento'));
-  const rows=data.tickets,areas=[...new Set(rows.map(x=>x.area))],table=node('table',null,'ab-table'),head=table.createTHead().insertRow();
-  ['Departamento','Total','Finalizadas','Backlog','Vencidas','SLA cierre','MTTR'].forEach(x=>head.append(node('th',x)));
-  const risk=[];for(const area of areas){const a=rows.filter(x=>x.area===area),f=a.filter(x=>['Resuelta','Cerrada'].includes(x.state)),active=a.filter(x=>!['Resuelta','Cerrada'].includes(x.state)),late=active.filter(x=>x.tone==='red').length,measured=f.filter(x=>['green','red','yellow'].includes(x.tone)),times=f.filter(x=>x.mttr!=null);risk.push([area,late]);const tr=table.createTBody().insertRow();tr.insertCell().append(button(area,()=>{filters.area=[area];load();}));[a.length,f.length,active.length,late,measured.length?fmt(measured.filter(x=>x.tone==='green').length*100/measured.length)+'%':'—',times.length?fmt(times.reduce((sum,x)=>sum+x.mttr,0)/times.length)+' h':'—'].forEach(x=>cell(tr,x));}
-  panel.append(table);group.append(panel);host.append(group);
+  const panel=node('article',null,'ab-card bi-mini bi-bubble-card');
+  const header=node('header',null,'bi-bubble-heading');header.append(node('h3','Desempeño por departamento'),node('span','Tamaño relativo: volumen · Clic para filtrar'));
+  const scene=node('div',null,'bi-bubble-scene'),cloud=node('div',null,'bi-bubble-cloud');
+  const rows=data.tickets,areas=[...new Set(rows.map(x=>x.area))],risk=[];
+  const items=areas.map(area=>{
+    const a=rows.filter(x=>x.area===area),f=a.filter(x=>['Resuelta','Cerrada'].includes(x.state)),active=a.filter(x=>!['Resuelta','Cerrada'].includes(x.state)),late=active.filter(x=>x.tone==='red').length,measured=f.filter(x=>['green','red','yellow'].includes(x.tone)),times=f.filter(x=>x.mttr!=null);
+    risk.push([area,late]);
+    return {area,total:a.length,final:f.length,backlog:active.length,late,sla:measured.length?measured.filter(x=>x.tone==='green').length*100/measured.length:null,mttr:times.length?times.reduce((sum,x)=>sum+x.mttr,0)/times.length:null};
+  }).sort((a,b)=>b.total-a.total);
+  const max=Math.max(1,...items.map(x=>x.total));
+  function identity(area){
+    const n=norm(area);
+    if(n.includes('atencion')||n==='cat')return ['#22d3ee','M3 13v-2a9 9 0 0 1 18 0v2 M3 13h3v6H3z M18 13h3v6h-3z M18 19q0 3-6 3'];
+    if(n.includes('lista'))return ['#a78bfa','M3 3h9l9 9-9 9-9-9z M7 7h.1'];
+    if(n.includes('farmacia'))return ['#38bdf8','M4 4h16v16H4z M12 7v10 M7 12h10'];
+    if(n.includes('morales'))return ['#2dd4bf','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-2a8 8 0 0 1 16 0v2 M2 11a3 3 0 0 0 3 3 M22 11a3 3 0 0 1-3 3'];
+    if(n.includes('fisicas'))return ['#60a5fa','M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-2a8 8 0 0 1 16 0v2'];
+    if(n.includes('sistemas'))return ['#c084fc','M4 4h16v12H4z M2 20h20 M8 20l1-4 M16 20l-1-4'];
+    return ['#94a3b8','M3 3h18v18H3z M7 12h10'];
+  }
+  for(const [i,x] of items.entries()){
+    const [color,path]=identity(x.area),b=button('',()=>{filters.area=[x.area];filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();},'bi-dept-orb');
+    b.style.setProperty('--orb-color',color);b.style.setProperty('--orb-size',Math.round(112+64*Math.sqrt(x.total/max))+'px');b.style.setProperty('--orb-offset',i%2?'8px':'-8px');b.style.setProperty('--orb-delay',(-i*.7)+'s');
+    const sla=x.sla==null?'—':fmt(x.sla)+'%',mttr=x.mttr==null?'—':fmt(x.mttr)+' h';
+    const label=x.area+' · Total '+x.total+' · Finalizadas '+x.final+' · Backlog '+x.backlog+' · Vencidas '+x.late+' · SLA cierre '+sla+' · MTTR '+mttr;
+    b.title=label;b.setAttribute('aria-label',label+'. Filtrar departamento');
+    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('class','bi-orb-icon');p.setAttribute('d',path);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.5');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');icon.append(p);
+    const metrics=node('span',null,'bi-orb-metrics');
+    for(const [key,value] of [['Total',fmt(x.total)],['SLA',sla]]){const metric=node('span',null,'bi-orb-metric');metric.append(node('small',key),node('strong',value));metrics.append(metric);}
+    b.append(icon,node('span',x.area,'bi-orb-name'),metrics,node('small',x.late+' vencidas','bi-orb-risk'));cloud.append(b);
+  }
+  if(!items.length)cloud.append(node('p','Sin incidencias para los filtros seleccionados.','bi-orb-empty'));
+  scene.append(cloud);panel.append(header,scene);group.append(panel);host.append(group);
   risk.sort((a,b)=>b[1]-a[1]);$('#bi-executive').textContent='Mayor demanda: '+(clients.labels[0]||'Sin datos')+' · Mayor productividad: '+(people[0]?.name||'Sin datos')+' · Atención prioritaria: '+(risk[0]&&risk[0][1]>0?risk[0][0]+' ('+risk[0][1]+' vencidas)':'Sin vencidas registradas');
  }
  setInterval(()=>{const left=Math.max(0,Math.ceil((nextRefresh-Date.now())/1000));$('#bi-clock').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left&&!controller&&!document.hidden&&!filterDialog.open&&!custom.open)load();},1000);
