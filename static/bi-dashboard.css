@@ -159,3 +159,7 @@
 #bi .bi-logo-tile:hover,#bi .bi-logo-tile:focus-visible{background:transparent!important}
 #bi .bi-logo-float span{color:#e9f4ff}
 @media(prefers-reduced-motion:reduce){#bi .bi-logo-tile:hover .bi-logo-float,#bi .bi-logo-tile:focus-visible .bi-logo-float{transform:none}}
+
+/* Synchronized BI refresh feedback: individual transforms preserve the orbital layout. */
+#bi .bi-agent-fill{transform-origin:bottom}#bi .bi-state-track button,#bi .bi-mini-track span{transform-origin:left}
+#bi .bi-kpi strong,#bi .bi-logo-tile strong,#bi .bi-agent-column strong,#bi .bi-orb-metric strong,#bi .bi-state-chip strong,#bi .bi-state-chip small{font-variant-numeric:tabular-nums}

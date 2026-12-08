@@ -200,10 +200,7 @@ if(bi){
     if(['resolution','sla','compliance','open','mttr','median','risk','overdue','unassigned'].includes(k.key)&&k.delta!==0){const good=['resolution','sla','compliance'].includes(k.key)?k.delta>0:k.delta<0;tone=good?'good':'bad';}
    }
    const strong=node('strong',value);card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',k.label+': '+value+'. Explorar incidencias');const inspect=()=>{filters.pivot_a=filters.pivot_b=filters.pivot_selected='';if(k.key==='open'||k.key==='overdue'){filters.estado=['Nueva','En atención','En espera','Escalada'];if(k.key==='overdue')filters.sla=['red'];}else if(['compliance','resolution','mttr'].includes(k.key))filters.estado=['Resuelta','Cerrada'];else if(k.key==='unassigned')filters.responsable=['0'];openDetail();load();};card.addEventListener('click',inspect);card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspect();}});card.append(node('span',k.label),strong,node('small',label,tone));host.append(card);
-   if(animations()&&k.value!=null&&typeof k.value==='number'&&typeof requestAnimationFrame==='function'){
-    const start=performance.now(),suffix=value.slice(fmt(k.value).length);
-    function frame(now){if(!strong.isConnected)return;const t=Math.min(1,(now-start)/450);strong.textContent=fmt(k.value*(1-Math.pow(1-t,3)))+suffix;if(t<1)requestAnimationFrame(frame);else strong.textContent=value;}requestAnimationFrame(frame);
-   }
+
   }
  }
  function cell(tr,text,cls){const td=tr.insertCell();td.textContent=text;if(cls)td.className=cls;return td;}
@@ -335,7 +332,49 @@ if(bi){
  $('#bi-pivot-apply').onclick=()=>applyPivot($('#bi-pivot-row').value,$('#bi-pivot-col').value,$('#bi-pivot-metric').value);
  $('#bi-pivot-clear').onclick=()=>{filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
  for(const b of all('[data-bi-preset]'))b.onclick=()=>applyPivot(...b.dataset.biPreset.split(','));
- function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();overview();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
+ function render(){applyLayout();sync();kpis();ranking();tickets();graphs();explorerView();overview();replayBoard();$('#bi-status').textContent=(data.unknown_creation?data.unknown_creation+' solicitudes sin fecha de creación registrada. ':'')+(data.unknown_mttr?data.unknown_mttr+' resoluciones sin fechas suficientes para MTTR.':'');}
+
+ // Reuse the final formatted values on every successful refresh; never animate stale/error responses.
+ const animationTokens=new WeakMap(),visualAnimations=new WeakMap();
+ function replay(el,keyframes,options){
+   if(!el.animate)return;
+   visualAnimations.get(el)?.cancel();
+   visualAnimations.set(el,el.animate(keyframes,options));
+ }
+ function countAgain(el){
+   const text=el.dataset.biFinalValue??el.textContent;
+   el.dataset.biFinalValue=text;
+   const match=text.match(/^([+-]?[\d,]+(?:\.\d+)?)(\s*(?:%|h|pp|vencidas|solicitudes|finalizadas|vencidas activas)?)$/);
+   if(!match)return;
+   const value=Number(match[1].replace(/,/g,''));if(!Number.isFinite(value))return;
+   const token={};animationTokens.set(el,token);
+   const start=performance.now(),suffix=match[2],decimals=(match[1].split('.')[1]||'').length;
+   const number=new Intl.NumberFormat('es-MX',{minimumFractionDigits:decimals,maximumFractionDigits:decimals});
+   el.textContent=number.format(0)+suffix;
+   function frame(now){
+     if(!el.isConnected||animationTokens.get(el)!==token)return;
+     const t=Math.min(1,(now-start)/620),v=value*(1-Math.pow(1-t,3));
+     el.textContent=t===1?text:number.format(v)+suffix;
+     if(t<1)requestAnimationFrame(frame);
+   }
+   requestAnimationFrame(frame);
+ }
+ function replayBoard(resetCharts=false){
+   if(!animations()){
+     for(const el of all('[data-bi-final-value]')){animationTokens.delete(el);el.textContent=el.dataset.biFinalValue;}
+     return;
+   }
+   const opts={duration:620,easing:'cubic-bezier(.2,.7,.25,1)'};
+   for(const el of all('.bi-kpi strong,.bi-logo-tile strong,.bi-logo-tile small,.bi-agent-column strong,.bi-orb-metric strong,.bi-orb-risk,.bi-state-chip strong,.bi-state-chip small,.bi-insight span,.bi-mini-bar strong,.bi-ops-item strong'))countAgain(el);
+   for(const el of all('.bi-kpi,.bi-insight,.bi-logo-float,.bi-dept-orb,.bi-state-chip'))replay(el,[{opacity:.60,scale:'.96'},{opacity:1,scale:'1'}],opts);
+   for(const el of all('.bi-agent-fill'))replay(el,[{transform:'scaleY(0)',transformOrigin:'bottom'},{transform:'scaleY(1)',transformOrigin:'bottom'}],opts);
+   for(const el of all('.bi-state-track button,.bi-mini-track span'))replay(el,[{transform:'scaleX(0)',transformOrigin:'left'},{transform:'scaleX(1)',transformOrigin:'left'}],opts);
+   if(resetCharts)for(const chart of Object.values(charts)){
+     if(!chart.canvas?.getClientRects().length)continue;
+     chart.stop();chart.reset();chart.update();
+   }
+   replay($('#bi-clock'),[{opacity:.55},{opacity:1}],opts);
+ }
  async function load(live=false){
   nextRefresh=Date.now()+5000;const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
@@ -345,7 +384,7 @@ if(bi){
    const result=await r.json().catch(()=>({error:'Sesión vencida o respuesta inválida.'}));
    if(id!==request)return;
    if(!r.ok)throw Error(result.error||'No se pudieron cargar los reportes.');
-   const unchanged=live&&JSON.stringify(result)===JSON.stringify(data);data=result;filters={...data.filters};if(!live)page=0;if(!unchanged)render();else sync();$('#bi-last-sync').textContent='Actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+   const unchanged=live&&JSON.stringify(result)===JSON.stringify(data);data=result;filters={...data.filters};if(!live)page=0;if(!unchanged)render();else{sync();replayBoard(true);}$('#bi-last-sync').textContent='Actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
   }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent='Datos anteriores · '+e.message;}}
   finally{if(id===request){controller=null;$('#bi-export')?.removeAttribute('aria-disabled');}}
  }
