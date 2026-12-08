@@ -10,6 +10,7 @@ import access_policy
 import help_center
 import permission_editor
 import classification_catalog
+import classification_workspace
 import closure_catalog
 import iam
 import navigation
@@ -1077,7 +1078,7 @@ def portal(db, env, append_header):
     ctx.update(projects=projects, admin=admin)
     staff = db.rows("SELECT id,name,role,department FROM users WHERE password<>'disabled' AND active=1 ORDER BY name") if any(permissions[k] for k in ("admin_global","admin_catalogs","admin_projects","admin_academy")) else []
     if path == "/clasificaciones/cierre":
-        if not permissions["admin_catalogs"]:
+        if not (admin or user["role"]=="Administrador"):
             raise Notice("Solo administración puede gestionar catálogos de cierre.",403)
         if method=="POST":
             if PG:
@@ -1088,39 +1089,38 @@ def portal(db, env, append_header):
         show_inactive=parse_qs(env.get("QUERY_STRING","")).get("inactivas",["0"])[-1]=="1"
         return page("catalogo_cierre.html",**ctx,options=closure_catalog.options(db,not show_inactive),show_inactive=show_inactive,
                     departments=closure_catalog.department_options(db),canonical_clients=CLIENTS)
-    if path == "/clasificaciones":
-        if not permissions["admin_catalogs"]:
-            raise Notice("Solo administración puede gestionar clasificaciones.", 403)
-        if method == "POST":
-            if PG:
-                db.one("SELECT pg_advisory_xact_lock(71833423)")
-            if form.get("action")=="hierarchy_seed":
+    if path in ("/clasificaciones","/clasificaciones/carga-masiva"):
+        scope=classification_workspace.scope(db,uid,user["role"],admin,Notice)
+        if path.endswith("/carga-masiva"):
+            if not scope["global"]:raise Notice("Carga masiva reservada a administración.",403)
+            if method!="GET":raise Notice("Método no disponible.",405)
+            return page("clasificaciones_bulk.html",**ctx)
+        if method=="POST":
+            if PG:db.one("SELECT pg_advisory_xact_lock(71833423)")
+            action=form.get("action","")
+            classification_workspace.authorize(db,scope,form,Notice)
+            if action=="hierarchy_seed":
                 sla_catalog.seed(db)
-            elif form.get("action","").startswith("hierarchy_"):
+            elif action in ("bulk_preview","bulk_import"):
+                result=classification_workspace.bulk(db,form,active_priorities,Notice,action=="bulk_preview")
+                env["desk.action"]="Validar carga de clasificaciones" if action=="bulk_preview" else "Importar clasificaciones"
+                return iam.reply(result)
+            elif action in ("hierarchy_save","hierarchy_archive"):
                 sla_catalog.save(db,form,active_priorities,Notice)
             else:
-                classification_catalog.save(db, form, projects, staff, active_priorities, Notice)
+                classification_catalog.save(db,form,projects,staff,active_priorities,Notice)
+            env["desk.action"]="Actualizar clasificación"
             if env.get("HTTP_ACCEPT")=="application/json":
-                return iam.reply(sla_catalog.catalog_view(db))
-            env["desk.action"] = "Archivar clasificación" if form.get("action") == "archive" else "Guardar clasificación"
+                return iam.reply(classification_workspace.view(db,scope))
             return redirect(path)
-        params = parse_qs(env.get("QUERY_STRING",""))
-        query = params.get("q", [""])[-1].strip()
-        entries = [c for c in classification_catalog.records(db) if not c["archived"]]
-        edit = params.get("editar", [""])[-1]
-        record = next((c for c in entries if c["code"] == edit), {})
-        if edit and not record:
-            raise Notice("Clasificación no disponible.", 404)
-        groups = {}
-        for c in entries:
-            areas = c["areas"] or ["Sin área asignada"]
-            if query.casefold() in " ".join([c["name"], c["client"] or "Todos los clientes", *areas]).casefold():
-                for area in areas:
-                    groups.setdefault(area, []).append(c)
-        return page("clasificaciones.html", **ctx, groups=dict(sorted(groups.items())), query=query,
-                    record=record, editing=bool(edit or "nueva" in params), staff=staff, areas=sla_catalog.area_names(db),
-                    units=classification_catalog.UNITS, intervals=classification_catalog.ALERTS,
-                    hierarchy=sla_catalog.catalog_view(db))
+        if method!="GET":raise Notice("Método no disponible.",405)
+        params=parse_qs(env.get("QUERY_STRING",""))
+        hierarchy=classification_workspace.view(db,scope)
+        if params.get("editar") and not any(c["code"]==params["editar"][-1] for c in hierarchy["records"]):
+            raise Notice("Clasificación no disponible.",404)
+        return page("clasificaciones.html",**ctx,query=params.get("q",[""])[-1],
+                    units=classification_catalog.UNITS,intervals=classification_catalog.ALERTS,
+                    hierarchy=hierarchy,classification_global=scope["global"])
     if path in ("/outlook","/outlook/regreso"):
         if not permissions["admin_mail"]:
             raise Notice("Solo administración puede conectar el buzón.",403)
