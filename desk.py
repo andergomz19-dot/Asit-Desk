@@ -1669,8 +1669,6 @@ def portal(db, env, append_header):
             if files:access_policy.require(permissions,"attach",Notice)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
-            if closing and not body.strip():
-                raise Notice("La respuesta es obligatoria para resolver o cerrar la incidencia.")
             mode="client" if closing else form.get("mode","client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
@@ -1690,7 +1688,7 @@ def portal(db, env, append_header):
                 if re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I):
                     raise Notice("Quita el enlace privado de seguimiento antes de enviar una copia CC.")
             state_change=manage and form.get("state",item["state"])!=item["state"]
-            if mode=="client" and manage and not body and not files and (closing or not state_change) and not any(k in form for k in ("priority","assignee","area","kind")):
+            if mode=="client" and manage and not body and not files and not state_change and not any(k in form for k in ("priority","assignee","area","kind")):
                 raise Notice("Escribe una respuesta para el cliente.")
             if manage and mode=="client" and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")

@@ -1,14 +1,180 @@
-/* Inline resolution panel, integrated into the incident follow-up form. */
-#closure-inline[hidden]{display:none!important}
-#closure-inline{display:grid;gap:.65rem;border:1px solid var(--line);border-radius:var(--radius-md,12px);padding:.8rem;background:var(--bg-elevated,var(--paper));min-width:0}
-#closure-inline .closure-head h2{font-size:1.05rem;margin:0 0 .3rem}
-#closure-inline .closure-head p,#closure-inline .closure-send-note{font-size:.82rem;color:var(--muted);margin:0}
-#closure-inline .closure-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
-#closure-inline label{display:grid;gap:.25rem;min-width:0;font-size:.82rem}
-#closure-inline label:last-of-type,#closure-inline .closure-send-note{grid-column:1/-1}
-#closure-inline select{width:100%;min-width:0;max-width:100%;color:var(--ink);background:var(--bg-input,var(--paper));border:1px solid var(--line);border-radius:8px;padding:.5rem;font-size:.88rem}
-#closure-inline select:disabled{opacity:1;cursor:default}
-#closure-error,#issue-follow-error:not(:empty){color:var(--syn-error,#ef4444);border:1px solid #ef444477;background:#ef444414;padding:.7rem;border-radius:8px;font-size:.85rem}
+/* Modal de clasificación de resolución con estilo idéntico al modal de filtros de Tickets */
+dialog#closure-modal.sdp-closure-dialog {
+  width: min(520px, 94vw) !important;
+  max-width: 520px !important;
+  padding: 0 !important;
+  border: 1px solid var(--sd-border-strong, #cbd5e1) !important;
+  border-radius: 12px !important;
+  background: var(--sd-surface, #ffffff) !important;
+  color: var(--sd-text, #0f172a) !important;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, .22) !important;
+  overflow: hidden;
+}
+dialog#closure-modal.sdp-closure-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog#closure-modal.sdp-closure-dialog::backdrop {
+  background: rgba(15, 23, 42, .45) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-head {
+  background: var(--sd-surface, #ffffff) !important;
+  border-bottom: 1px solid var(--sd-border, #e2e8f0) !important;
+  padding: 14px 18px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-head h1 {
+  margin: 0 !important;
+  font-size: 15.5px !important;
+  font-weight: 700 !important;
+  color: var(--sd-text, #0f172a) !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px !important;
+  color: var(--sd-muted, #64748b) !important;
+}
+dialog#closure-modal.sdp-closure-dialog .sdp-modal-close {
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--sd-border, #e2e8f0) !important;
+  background: var(--sd-surface, #ffffff) !important;
+  color: var(--sd-muted, #64748b) !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+}
+dialog#closure-modal.sdp-closure-dialog .sdp-modal-close:hover {
+  background: var(--sd-surface-2, #f1f5f9) !important;
+  color: var(--sd-text, #0f172a) !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-body {
+  padding: 16px 18px !important;
+  background: var(--sd-surface, #ffffff) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+dialog#closure-modal.sdp-closure-dialog .sdp-closure-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+dialog#closure-modal.sdp-closure-dialog .sdp-closure-full {
+  grid-column: 1 / -1;
+}
+@media (max-width: 520px) {
+  dialog#closure-modal.sdp-closure-dialog .sdp-closure-grid { grid-template-columns: 1fr; }
+}
+dialog#closure-modal.sdp-closure-dialog .sdesk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sd-text, #0f172a);
+}
+dialog#closure-modal.sdp-closure-dialog .sdesk-field select {
+  width: 100%;
+  padding: 7px 10px;
+  margin: 0;
+  border: 1px solid var(--sd-border, #cbd5e1);
+  border-radius: 7px;
+  background: var(--sd-surface, #ffffff);
+  color: var(--sd-text, #0f172a);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+dialog#closure-modal.sdp-closure-dialog .sdesk-field select:focus {
+  outline: none;
+  border-color: var(--sd-accent, #4f46e5);
+  box-shadow: 0 0 0 3px var(--sd-accent-soft, #eef2ff);
+}
+dialog#closure-modal.sdp-closure-dialog .sdesk-field select:disabled {
+  background: #f8fafc;
+  color: #475569;
+  opacity: 1;
+  cursor: default;
+}
+dialog#closure-modal.sdp-closure-dialog .closure-send-note {
+  font-size: 12px;
+  color: var(--sd-muted, #64748b);
+  margin: 0;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot {
+  padding: 12px 18px !important;
+  border-top: 1px solid var(--sd-border, #e2e8f0) !important;
+  background: var(--sd-bg, #f8fafc) !important;
+  display: flex !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot button {
+  padding: 7px 14px !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--sd-border, #cbd5e1) !important;
+  background: var(--sd-surface, #ffffff) !important;
+  color: var(--sd-text, #0f172a) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot button:hover:not(:disabled) {
+  background: var(--sd-surface-2, #f1f5f9) !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot button.primary {
+  background: var(--sd-accent, #4f46e5) !important;
+  border-color: var(--sd-accent, #4f46e5) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot button.primary:hover:not(:disabled) {
+  background: var(--sd-accent-hover, #4338ca) !important;
+}
+dialog#closure-modal.sdp-closure-dialog .filters-foot button:disabled {
+  opacity: .5 !important;
+  cursor: not-allowed !important;
+}
+.sdp-closure-summary[hidden] { display: none !important; }
+.sdp-closure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.sdp-closure-edit-btn {
+  padding: 4px 10px !important;
+  border-radius: 6px !important;
+  border: 1px solid #86efac !important;
+  background: #ffffff !important;
+  color: #166534 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+}
+.sdp-closure-edit-btn:hover { background: #dcfce7 !important; }
+#closure-error,#issue-follow-error:not(:empty){color:var(--syn-error,#ef4444);border:1px solid #ef444477;background:#ef444414;padding:.7rem;border-radius:8px;font-size:.85rem;margin:0}
 #closure-error:empty{display:none}
 .issue-success{color:#15803d;background:#22c55e15;border:1px solid #22c55e88;border-radius:9px;padding:.85rem 1rem;margin:0 0 .85rem;font-weight:600}
 [data-theme="dark"] .issue-success{color:#86efac}

@@ -85,8 +85,7 @@ def needs(old,new):
 
 def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
-    if not isinstance(body,str) or not body.strip():
-        raise notice("Redacta la respuesta antes de resolver o cerrar la incidencia.")
+    body_text = body.strip() if isinstance(body, str) else ""
     import routing_policy
     actor=db.one("SELECT role FROM users WHERE id=?",uid)
     if not actor or not routing_policy.can_manage_area(db,uid,__import__("superuser").is_root(db,uid),issue["area"]):
@@ -127,7 +126,7 @@ def prepare_resolution(db,issue,form,body,uid,notice):
         request_type=previous.get("request_type") if previous.get("client")==client else None
     result.update(closure_request_type=request_type if request_type in REQUEST_TYPES else ("INTERNA" if client=="general" else "CLIENTE"),
                    closure_client=client,closure_resolver=resolver,closure_area=area["code"],
-                   closure_classification=kind,closure_description=body[:500])
+                   closure_classification=kind,closure_description=body_text[:500])
     return result
 
 def save(db,issue,form,state,uid,now,notice):
@@ -139,7 +138,7 @@ def save(db,issue,form,state,uid,now,notice):
     person=next((p for p in directory_data["people"] if str(p["id"])==resolver),None)
     area_obj=next((a for a in directory_data["areas"] if a["code"]==area),None)
     solution_obj=next((a for a in directory_data["solutions"] if a["code"]==solution),None)
-    if request_type not in REQUEST_TYPES or client not in directory_data["clients"] or not person or not area_obj or not solution_obj or not 0<len(description)<=500:
+    if request_type not in REQUEST_TYPES or client not in directory_data["clients"] or not person or not area_obj or not solution_obj or len(description)>500:
         raise notice("Completa todos los campos de la clasificación de cierre con opciones vigentes.")
     iid=issue["id"]
     db.run("""INSERT INTO issue_closure(issue,request_type,client,resolver,resolver_name,area_code,area_name,
@@ -150,7 +149,7 @@ def save(db,issue,form,state,uid,now,notice):
         description=excluded.description,state=excluded.state,actor=excluded.actor,stamp=excluded.stamp""",
         iid,request_type,client,person["id"],person["name"],area,area_obj["name"],solution,solution_obj["name"],description,state,uid,now)
     db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET uid=excluded.uid",iid,person["id"])
-    summary="Clasificación de cierre · "+state+"\nTipo: "+request_type+"\nCliente: "+directory_data["clients"][client]+"\nResolvió: "+person["name"]+"\nÁrea: "+area_obj["name"]+"\nTipo de solución: "+solution_obj["name"]+"\nSolución: "+description
+    summary="Clasificación de cierre · "+state+"\nTipo: "+request_type+"\nCliente: "+directory_data["clients"][client]+"\nResolvió: "+person["name"]+"\nÁrea: "+area_obj["name"]+"\nTipo de solución: "+solution_obj["name"]+("\nSolución: "+description if description else "")
     code=form.get("closure_classification","")
     documented=db.one("SELECT name,subarea FROM classification_catalog WHERE code=?",code) if code else None
     if documented:
