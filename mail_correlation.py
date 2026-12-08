@@ -7,7 +7,7 @@ PREFIX=re.compile(r"^\s*(?:(?:re|res|respuesta|aw|sv|rv|fw|fwd|reenv[ií]o)\s*:\
 REPLY_PREFIX=re.compile(r"^\s*(?:re|res|respuesta|aw|sv)\s*:",re.I)
 NEW=re.compile(r"\b(?:nueva incidencia|nuevo incidente|nueva solicitud|otro problema|caso independiente|tema distinto|new issue|new request)\b",re.I)
 FOLLOW=re.compile(r"\b(?:seguimiento|en respuesta|en relaci[oó]n|respecto (?:a|al)|sigue|persiste|contin[uú]a|confirmo|adjunto|actualizaci[oó]n|gracias|recibido|pendiente|resuelto|revisado|reply|following up)\b",re.I)
-QUOTE=re.compile(r"(?im)^\s*(?:de|from|enviado|sent|on .+ wrote|el .+ escribi[oó])\s*:?\s*.*$")
+QUOTE=re.compile(r"(?im)^[ \t]*(?:(?:de|from|enviado|sent)\s*:|on [^\n]+ wrote\s*:|el [^\n]+ escribi[oó]\s*:).*$")
 REF=re.compile(r"<[^<>\s]{1,500}@[^<>\s]{1,250}>")
 NUR=re.compile(r"(?i)\b(?:nur|referencia)\s*(?:o referencia)?\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-]{4,49})\b")
 
@@ -21,13 +21,11 @@ def install(db):
         address TEXT NOT NULL, PRIMARY KEY(issue,address))""")
     db.run("""CREATE TABLE IF NOT EXISTS mail_correlation_origins(
         issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE)""")
-    db.run("CREATE INDEX IF NOT EXISTS outlook_conversation_idx ON outlook_threads(conversation)")
 
 def sender(message):
     return ((message.get("from") or {}).get("emailAddress") or {}).get("address","").strip().casefold()
 
 def recipients(message):
-    import maildesk
     result=set()
     for key in ("toRecipients","ccRecipients"):
         for item in (message.get(key) or [])[:200]:
@@ -94,8 +92,9 @@ def hydrate_legacy(db,message,mailbox,fetch):
 def match(db,message,address,mailbox,conversation,subject,body,automatic=False):
     # Match exact Outlook conversation or a stored RFC Message-ID reference.
     # Do not trust subject/body alone, and never infer membership from a domain.
+    parents=[digest(v) for v in ids(message,{"in-reply-to"})]
     linked=ids(message,{"in-reply-to","references"})
-    hashes=[digest(v) for v in linked]
+    hashes=list(dict.fromkeys(parents+[digest(v) for v in linked]))
     params=[conversation]
     extra=""
     if hashes:
@@ -116,6 +115,8 @@ def match(db,message,address,mailbox,conversation,subject,body,automatic=False):
         direct=False
         if hashes:
             direct=bool(db.one("SELECT 1 FROM mail_correlation_messages WHERE issue=? AND digest IN ("+",".join("?" for _ in hashes)+") LIMIT 1",iid,*hashes))
+        parent=bool(parents and db.one("SELECT 1 FROM mail_correlation_messages WHERE issue=? AND digest IN ("+",".join("?" for _ in parents)+") LIMIT 1",iid,*parents))
+        rank=3 if parent else (2 if direct else 1)
         if not same and not direct:continue
         if not original and not db.one("SELECT 1 FROM mail_correlation_participants WHERE issue=? AND address=?",iid,address):
             # Explicit current followers retain their existing ASITCC path;
@@ -130,9 +131,9 @@ def match(db,message,address,mailbox,conversation,subject,body,automatic=False):
         # The original sender can continue the actual Outlook conversation,
         # including a changed subject (legacy behavior).
         if original and same:
-            approved.append((row,2 if direct else 1,"remitente original y conversación"+(" con referencia técnica" if direct else "")))
+            approved.append((row,rank,"remitente original y conversación"+(" con referencia técnica" if direct else "")))
         elif same_subject and (direct or (same and (REPLY_PREFIX.search(subject) or FOLLOW.search(new_text) or QUOTE.search(body)))):
-            approved.append((row,2 if direct else 1,"participante autorizado, asunto y "+("referencia técnica" if direct else "contexto de respuesta en la conversación")))
+            approved.append((row,rank,"participante autorizado, asunto y "+("referencia técnica" if direct else "contexto de respuesta en la conversación")))
     if approved:
         top=max(a[1] for a in approved)
         best=[a for a in approved if a[1]==top]

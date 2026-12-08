@@ -123,6 +123,18 @@ def main():
         check("CORRELACION_REFERENCIA_DISTINTA",count()==n+4)
         inbound("corr-repeat","corr-thread","RE: "+subj,"Confirmo que sigue.","peer@example.test",refs=["corr-original"])
         check("CORRELACION_REFERENCIA_DESAMBIGUA",count()==n+4)
+        import mail_correlation
+        legacy_subj="Incidencia histórica de prueba"
+        inbound("corr-legacy","legacy-thread",legacy_subj,"Falla histórica en la consulta.","legacy@example.test")
+        legacy=db.one("SELECT id FROM issues WHERE title=?",legacy_subj)["id"]
+        for table in ("mail_correlation_messages","mail_correlation_participants","mail_correlation_origins"):
+            db.run("DELETE FROM "+table+" WHERE issue=?",legacy)
+        prior=dict(id="corr-legacy",conversationId="legacy-thread",internetMessageId="<corr-legacy@example.test>",ccRecipients=[{"emailAddress":{"address":"legacy-peer@example.test"}}],**{"from":{"emailAddress":{"address":"legacy@example.test"}}})
+        reply=dict(conversationId="legacy-thread",**{"from":{"emailAddress":{"address":"legacy-peer@example.test"}}})
+        mail_correlation.hydrate_legacy(db,reply,desk.maildesk.MAILBOX,lambda mid:prior)
+        n=count()
+        inbound("corr-legacy-reply","legacy-thread","RE: "+legacy_subj,"Confirmo que persiste.","legacy-peer@example.test",refs=["corr-legacy"])
+        check("CORRELACION_HISTORICA",count()==n and bool(db.one("SELECT 1 FROM events WHERE issue=? AND body LIKE ?",legacy,"%Confirmo que persiste%")))
         db.conn.commit()
         clock=desk.sla_catalog.snapshot(db,iid)
         check("REAPERTURA_ESTADO",reopened=="En atención",reopened)
