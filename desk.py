@@ -1605,7 +1605,13 @@ def portal(db, env, append_header):
         if item["area"] and not routing_policy.can_manage_area(db,uid,admin,item["area"]):
             raise Notice("No tienes permiso para responder en esta área.",403)
         recipient=maildesk.status_recipient(db,iid)
-        query=parse_qs(env.get("QUERY_STRING","")).get("q",[""])[-1]
+        params=parse_qs(env.get("QUERY_STRING",""))
+        query=params.get("q",[""])[-1]
+        if params.get("validate")==["1"]:
+            if not recipient:raise Notice("Esta incidencia no tiene correo válido.",400)
+            try:matches=maildesk.cc_registered_users(db,query)
+            except ValueError as exc:raise Notice(str(exc))
+            return iam.reply(dict(blocked=bool(matches),message=maildesk.cc_registered_message(matches) if matches else ""))
         suggestions,corporate,directory_status=maildesk.directory_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else ([],False,"unavailable")
         return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions,"corporate":corporate,"directory_status":directory_status},ensure_ascii=False).encode()
 

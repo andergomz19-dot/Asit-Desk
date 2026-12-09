@@ -267,7 +267,19 @@ def copy_suggestions(db, project, area, query, recipient, actor):
     return results
 
 
+def cc_registered_users(db,raw):
+    """Exact address lookup, including suspended accounts; never partial directory search."""
+    values=list(dict.fromkeys(x.strip().casefold() for x in re.split(r"[,;\n]",raw) if x.strip()))
+    if len(values)>20 or len(raw)>5100:raise ValueError("Máximo 20 direcciones CC.")
+    if not values:return []
+    return [dict(row) for row in db.rows("SELECT DISTINCT LOWER(TRIM(email)) AS email,name FROM users WHERE LOWER(TRIM(email)) IN ("+",".join("?" for _ in values)+") ORDER BY email,name",*values)]
+
+def cc_registered_message(matches):
+    return "El correo "+", ".join(r["email"]+" pertenece a "+r["name"] for r in matches)+", usuario registrado en ASIT DESK. Retira esa dirección del CC y reasigna la incidencia mediante el flujo de asignación autorizado si requiere su atención."
+
 def copy_addresses(db,raw,recipient):
+    matches=cc_registered_users(db,raw)
+    if matches:raise ValueError(cc_registered_message(matches))
     values=[x.strip() for x in re.split(r"[,;\n]",raw) if x.strip()]
     if len(values)>20:raise ValueError("Máximo 20 direcciones CC.")
     result=[]
@@ -281,6 +293,8 @@ def followers(db,iid):
     return [dict(row) for row in db.rows("SELECT address,tag FROM mail_followers WHERE issue=? ORDER BY address",iid)]
 
 def add_followers(db,iid,addresses,actor):
+    matches=cc_registered_users(db,','.join(addresses))
+    if matches:raise ValueError(cc_registered_message(matches))
     existing={row["address"] for row in followers(db,iid)}
     if len(existing|set(addresses))>20:raise ValueError("Máximo 20 seguidores por incidencia.")
     for address in addresses:
@@ -375,7 +389,7 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         targets.setdefault(address_copy,None)
     safe_body=body if not re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I) else ""
     for address_copy,tag in targets.items():
-        if not copy_address(db,address_copy,address):continue
+        if not copy_address(db,address_copy,address) or cc_registered_users(db,address_copy):continue
         if not (old!=new or changes or safe_body or file_ids or cc_email):continue
         copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\nEstado actual: {new}\n"
         if old!=new:copy_body+=f"Estado anterior: {old}\n"

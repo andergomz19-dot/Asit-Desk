@@ -510,7 +510,7 @@ class SupportSignature(unittest.TestCase):
         self.addCleanup(self.branding.signature_image.cache_clear)
         db = self.db
         for statement in (
-            "CREATE TABLE users(id INTEGER PRIMARY KEY,email TEXT)",
+            "CREATE TABLE users(id INTEGER PRIMARY KEY,email TEXT,name TEXT DEFAULT 'Cliente QA')",
             "CREATE TABLE issues(id INTEGER PRIMARY KEY,reporter INTEGER,title TEXT)",
             "CREATE TABLE issue_folios(issue INTEGER,folio TEXT)",
             "CREATE TABLE issue_files(id INTEGER PRIMARY KEY,filename TEXT,content BLOB)",
@@ -523,7 +523,7 @@ class SupportSignature(unittest.TestCase):
             db.run(statement)
         maildesk.install(db,"INTEGER PRIMARY KEY")
         db.run("INSERT INTO outlook_auth VALUES(?, 'test')",maildesk.MAILBOX)
-        db.run("INSERT INTO users VALUES(1,'cliente@example.test')")
+        db.run("INSERT INTO users(id,email) VALUES(1,'cliente@example.test')")
         db.run("INSERT INTO issues VALUES(1,1,'Folio de prueba')")
         db.run("INSERT INTO issue_folios VALUES(1,'FOLIO-00001')")
         db.run("INSERT INTO issue_files VALUES(1,'prueba.txt',?)",b"archivo")
