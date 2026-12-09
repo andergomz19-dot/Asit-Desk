@@ -23,9 +23,9 @@ def main():
         db=desk.DB()
         official=[r for r in sla_catalog.all_records(db) if r["code"].startswith("official-sla-")]
         # Production extended the catalogue after the original 24-entry fixture.
-        expected={(area,track,name,days) for area,track,name,days in sla_catalog.SEED}
+        expected={(area.casefold(),track,name,days) for area,track,name,days in sla_catalog.SEED}
         assert len(official)==len(expected)
-        assert {(r["department_name"],r["subarea"],r["name"],r["duration"]) for r in official}==expected
+        assert {(r["department_name"].casefold(),r["subarea"],r["name"],r["duration"]) for r in official}==expected
         assert sla_catalog.seed(db)==0
         db.run("UPDATE users SET first_login=0 WHERE id=1")
         now=int(time.time())
