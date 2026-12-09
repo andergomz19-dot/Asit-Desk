@@ -74,6 +74,12 @@ def serve(route):
                 route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
+    elif path=="/api/reportes/mi-desempeno":
+        period=parse_qs(urlsplit(route.request.url).query).get("period",["today"])[-1]
+        n={"today":2,"7d":5,"month":9}[period]
+        route.fulfill(json=dict(period=period,from_date="2026-12-01",to_date="2026-12-09",attended=n,pending=3,resolved=1,
+            sla=dict(percent=100,met=1,late=0,unknown=0),risk=dict(green=1,yellow=1,red=1,neutral=0),
+            mttr=dict(seconds=5400,samples=1,unknown=0),trend=dict(labels=["09/12"],attended=[n],resolved=[1])))
     elif path=="/api/reportes/preferencias":
         import bi_dashboard
         key=id(route.request.frame.page)
@@ -166,7 +172,12 @@ def serve(route):
             headers={"Content-Security-Policy":"default-src 'self'; img-src 'self' data:"})
     elif path=="/incidencias/9/cc-sugerencias":
         assert route.request.method == "GET"
-        route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
+        query=parse_qs(urlsplit(route.request.url).query)
+        if query.get("validate")==["1"]:
+            blocked="interno@example.test" in [x.strip().lower() for x in query.get("q",[""])[-1].split(",")]
+            route.fulfill(json=dict(blocked=blocked,message="El correo interno@example.test pertenece a Usuario interno QA. Retira esa dirección del CC y reasigna la incidencia." if blocked else ""))
+        else:
+            route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
     elif path=="/incidencias/9/quick-update":
         payload=route.request.post_data_json
         if payload["campo"]=="estatus":
@@ -315,7 +326,16 @@ with sync_playwright() as playwright:
         expect(cc_page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
         cc.press("ArrowDown");cc.press("Enter")
         expect(cc).to_have_value("cc.prueba@example.test")
+        cc.fill("cc.prueba@example.test,INTERNO@example.test")
+        alert=cc_page.locator("#issue-cc-registered-alert")
+        expect(alert).to_be_visible()
+        expect(alert).to_contain_text("Usuario interno QA")
+        expect(alert).to_contain_text("reasigna la incidencia")
+        assert not cc.evaluate("e=>e.checkValidity()")
+        cc_page.locator("#issue-cc-follow").focus()
+        expect(alert).to_be_visible()
         cc.fill("cc.prueba@example.test,otro@example.test")
+        expect(alert).to_be_hidden()
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
         # Native select avoids iOS checkbox activation quirks; validate the real submitted values.
@@ -430,7 +450,18 @@ with sync_playwright() as playwright:
                 expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
                 assert page.locator("[data-home-tabs] button").count() == 4
                 assert page.locator(".activity-kpis article").count() == 8
-                assert page.locator("#home-panel table").count()==0
+                assert page.locator(".activity-kpis table").count()==0
+                expect(page.locator("#mp-attended")).to_have_text("2")
+                expect(page.locator("#mp-pending")).to_have_text("3")
+                expect(page.locator("#mp-mttr")).to_have_text("1 h 30 min")
+                expect(page.locator("#mp-sla")).to_have_text("100%")
+                expect(page.locator("#mp-period-label")).to_have_text("Hoy")
+                for label,n in (("Últimos 7 días","5"),("Mes actual","9"),("Hoy","2")):
+                    page.locator("#mp-period").tap()
+                    expect(page.locator("#mp-period-label")).to_have_text(label)
+                    expect(page.locator("#mp-attended")).to_have_text(n)
+                    expect(page.locator("#mp-pending")).to_have_text("3")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
                 expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
                 page.locator("[data-kpi=total]").tap()
                 expect(page.locator("#dashboard-drill")).to_be_visible()
@@ -933,6 +964,38 @@ with sync_playwright() as playwright:
         page.close()
         browser.close()
         browser=getattr(playwright,engine).launch()
+        # The activity dashboard must fit real desktop viewports without clipping.
+        for width,height in ((1024,768),(1280,720),(1366,768),(1920,1080)):
+            fit=browser.new_page(viewport={"width":width,"height":height},service_workers="block",reduced_motion="reduce")
+            fit.route("**/*",serve)
+            fit.goto("https://desk.test/")
+            expect(fit.locator("#mp-content")).to_be_visible()
+            expect(fit.locator("#mp-period-label")).to_have_text("Hoy")
+            fit.evaluate("document.fonts.ready")
+            for period in ("Hoy","Últimos 7 días","Mes actual"):
+                expect(fit.locator("#mp-period-label")).to_have_text(period)
+                sizes=fit.evaluate("""() => {
+                    const root=document.querySelector('#home-panel'), main=root.closest('main');
+                    const nodes=[...root.querySelectorAll('.sdesk-kpi-card,.mp-kpis article,.mp-chart,#my-performance #mp-content > .mp-footnote,#mp-period')];
+                    return {document:document.documentElement.scrollHeight,body:document.body.scrollHeight,viewport:innerHeight,
+                        mainScroll:main.scrollHeight,mainClient:main.clientHeight,rootBottom:root.getBoundingClientRect().bottom,
+                        outside:nodes.filter(n=>{let r=n.getBoundingClientRect();return r.bottom>innerHeight+2||r.top<0||r.right>innerWidth+2}).map(n=>n.className||n.id),
+                        clipped:nodes.filter(n=>n.scrollHeight>n.clientHeight+2).map(n=>n.className||n.id),
+                        geometry:[...root.querySelectorAll('.sdesk-panel-head,.sdesk-kpi-grid,.mp-head,#mp-status,.mp-kpis,.mp-charts,.mp-canvas,.mp-ring,.mp-legend,.mp-risk,#my-performance #mp-content > .mp-footnote')].map(n=>({name:n.className||n.id,top:Math.round(n.getBoundingClientRect().top),height:Math.round(n.getBoundingClientRect().height)}))};
+                }""")
+                assert sizes["document"]<=height+2 and sizes["body"]<=height+2 and sizes["rootBottom"]<=height+2 and not sizes["outside"] and not sizes["clipped"] and sizes["mainScroll"]<=sizes["mainClient"]+2,(engine,width,height,period,sizes)
+                fit.locator("#mp-period").click()
+            fit.locator("#mp-values-open").click()
+            expect(fit.locator("#mp-values-dialog")).to_be_visible()
+            expect(fit.locator("#mp-values")).to_contain_text("09/12")
+            fit.locator("#mp-values-close").click()
+            expect(fit.locator("#mp-values-dialog")).to_be_hidden()
+            fit.get_by_role("tab",name="Programador").click()
+            expect(fit.locator("#home-panel")).to_be_hidden()
+            fit.get_by_role("tab",name="Panel de información").click()
+            expect(fit.locator("#mp-content")).to_be_visible()
+            print(f"ACTIVITY_FIT_OK {engine} {width}x{height}",flush=True)
+            fit.close()
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
         for width,height in ((1366,768),(1720,864)):
