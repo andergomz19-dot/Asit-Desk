@@ -86,6 +86,8 @@ def needs(old,new):
 def prepare_resolution(db,issue,form,body,uid,notice):
     """Reuse current routing. Incomplete tickets can supply missing closure fields."""
     body_text = body.strip() if isinstance(body, str) else ""
+    if not body_text:
+        raise notice("Escribe una respuesta para resolver o cerrar la incidencia.")
     import routing_policy
     actor=db.one("SELECT role FROM users WHERE id=?",uid)
     if not actor or not routing_policy.can_manage_area(db,uid,__import__("superuser").is_root(db,uid),issue["area"]):

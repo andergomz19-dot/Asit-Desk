@@ -134,6 +134,12 @@
       openModal();
       return;
     }
+    if(required()&&!body.value.trim()){
+      followError.textContent='Escribe una respuesta para resolver o cerrar la incidencia.';
+      body.setAttribute('aria-invalid','true');
+      (follow.querySelector('#rich-reply-editor:not([hidden])')||body).focus();
+      return;
+    }
     if(!follow.reportValidity())return;
     const payload=new FormData(follow);
     payload.set('action','send');

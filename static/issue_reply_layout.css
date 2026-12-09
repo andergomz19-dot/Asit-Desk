@@ -809,3 +809,6 @@
 .sdp-btn-danger { color: #dc2626 !important; border-color: #fecaca !important; }
 .sdp-btn-danger:hover { background: #fef2f2 !important; border-color: #fca5a5 !important; }
 .sdp-btn-full { width: 100%; }
+
+/* Inactive tabs must not remain visible or keyboard-accessible on WebKit. */
+[data-sdp-tabs] [role="tabpanel"][hidden] { display: none !important; }

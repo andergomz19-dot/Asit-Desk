@@ -261,12 +261,12 @@ def main():
             if code:
                 assert classification["area"]=="Redes Farmacia"
                 assert desk.sla_catalog.snapshot(db,ticket["id"])["kind"]==code
-                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v5.0:%")
+                assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática v5.1:%")
             else:
                 assert record["state"]=="Nueva"
                 if area_only:
                     assert desk.sla_catalog.snapshot(db,ticket["id"])["area"]==area_only
-                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v5.0:%Clasificación automática pendiente de revisión:%")
+                    assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Canalización automática v5.1:%Clasificación automática pendiente de revisión:%")
                 else:
                     assert db.one("SELECT id FROM events WHERE issue=? AND body LIKE ?",ticket["id"],"Clasificación automática pendiente de revisión:%")
         check_class("v2-typo","Liveracion de NUR BANCOMEX","Favor de apoyar.", "official-sla-4","bancomext",operator)

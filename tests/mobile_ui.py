@@ -601,8 +601,8 @@ with sync_playwright() as playwright:
         expect(page.locator(".group-title")).to_have_text("CAT (1)")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/incidencias/9")
-        expect(page.locator(".issue-detail-layout")).to_be_visible()
-        # The restored stable detail uses a native collapsible history and an inline request.
+        expect(page.locator(".sdp-detail-shell")).to_be_visible()
+        # The current production detail uses conversation/details tabs and a native history.
         history=page.locator("details.issue-history")
         expect(history).to_be_visible()
         expect(page.locator(".sdesk-history-body")).to_be_hidden()
@@ -611,10 +611,28 @@ with sync_playwright() as playwright:
         expect(page.locator(".sdesk-history-empty")).to_have_text("Sin movimientos registrados.")
         history.locator("summary").first.tap()
         expect(page.locator(".sdesk-history-body")).to_be_hidden()
-        expect(page.locator(".issue-request-body")).to_be_visible()
-        expect(page.locator(".issue-detail-summary")).to_contain_text("María Pérez")
-        expect(page.locator(".issue-detail-summary")).to_contain_text("maria@example.test")
-        for selector,label in ((".issue-request-body h2","Solicitud original"),(".issue-follow-form h2","Respuesta"),(".issue-history h2","Historial de la incidencia")):
+        expect(page.locator(".sdp-request-card")).to_be_visible()
+        expect(page.locator(".sdp-props-card")).to_contain_text("María Pérez")
+        expect(page.locator(".sdp-props-card")).to_contain_text("maria@example.test")
+        conversation_tab=page.get_by_role("tab",name="Conversación",exact=True)
+        details_tab=page.get_by_role("tab",name="Detalles",exact=True)
+        expect(page.locator("[data-sdp-panel=detalles]")).to_be_hidden()
+        details_tab.tap()
+        expect(details_tab).to_have_attribute("aria-selected","true")
+        expect(conversation_tab).to_have_attribute("aria-selected","false")
+        expect(page.locator("[data-sdp-panel=detalles]")).to_be_visible()
+        expect(page.locator("[data-sdp-panel=conversacion]")).to_be_hidden()
+        expect(page.locator("#issue-follow-form")).to_be_hidden()
+        details_tab.focus()
+        details_tab.press("ArrowLeft")
+        expect(conversation_tab).to_be_focused()
+        expect(page.locator("[data-sdp-panel=detalles]")).to_be_hidden()
+        expect(page.locator("#issue-follow-form")).to_be_visible()
+        details_tab.tap()
+        expect(page.locator("#issue-follow-form")).to_be_hidden()
+        conversation_tab.tap()
+        expect(page.locator("#issue-follow-form")).to_be_visible()
+        for selector,label in ((".sdp-section-label","Descripción"),(".issue-follow-form h2","Respuesta"),(".issue-history h2","Historial de la incidencia")):
             heading=page.locator(selector).first
             heading.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
             expect(heading).to_have_text(label)
@@ -631,9 +649,8 @@ with sync_playwright() as playwright:
             expect(explicit_icon).to_have_css("width","20px")
         quick_templates=page.locator(".issue-template-menu")
         trigger=quick_templates.locator("summary")
-        expect(trigger).to_contain_text("Respuestas rápidas")
-        icon=trigger.locator(".issue-quick-icon")
-        assert icon.bounding_box()["width"]==32 and icon.bounding_box()["height"]==32
+        expect(trigger).to_contain_text("Plantillas")
+        expect(trigger.locator("svg")).to_be_visible()
         expect(quick_templates.locator("select")).to_be_hidden()
         trigger.tap()
         expect(quick_templates.locator("select")).to_be_visible()
@@ -673,7 +690,7 @@ with sync_playwright() as playwright:
         def assert_detail_fits():
             metrics=page.evaluate("""() => ({
                 width: innerWidth, scroll: document.documentElement.scrollWidth,
-                overflowing: [...document.querySelectorAll('main .issue-detail-layout *')].filter(e=>{
+                overflowing: [...document.querySelectorAll('main .sdp-detail-shell *')].filter(e=>{
                     const r=e.getBoundingClientRect();return r.width && (r.right>innerWidth+1 || r.left < -1);
                 }).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right})).slice(0,20)
             })""")
@@ -682,21 +699,32 @@ with sync_playwright() as playwright:
         assert_detail_fits()
 
         expect(page.locator("#issue-follow-form select[name=kind],#issue-follow-form select[name=area],#issue-follow-form select[name=assignee]")).to_have_count(0)
-        expect(page.locator("#closure-inline")).to_be_hidden()
-        expect(page.locator("#closure-dialog")).to_have_count(0)
+        modal=page.locator("#closure-modal")
+        expect(modal).to_be_hidden()
         for target in ("Resuelta","Cerrada"):
-            page.locator("#issue-follow-form select[name=state]").select_option(target)
-            expect(page.locator("#closure-inline")).to_be_visible()
-            expect(page.locator("#issue-follow-form select[name=state]")).to_have_value(target)
+            state.select_option(target)
+            expect(modal).to_be_visible()
+            expect(state).to_have_value(target)
+            page.locator("#cancel-closure-modal").tap()
+            expect(modal).to_be_hidden()
+            expect(state).to_have_value("En atención")
+        state.select_option("Resuelta")
+        expect(modal).to_be_visible()
         expect(page.locator("[name=closure_client]")).to_have_value("pemex")
         expect(page.locator("[name=closure_resolver]")).to_have_value("1")
         expect(page.locator("[name=closure_area]")).to_have_value("area-0")
         expect(page.locator("[name=closure_classification]")).to_have_value("reportes")
         expect(page.locator("[name=closure_request_type]")).to_have_count(0)
         assert set(page.locator("[name=closure_solution] option").all_text_contents())=={"Seleccionar…","Interna","Cliente","Derechohabiente","Proveedor"}
+        page.locator("[name=closure_solution]").select_option("solution-type-cliente")
+        page.locator("#save-closure-modal").tap()
+        expect(modal).to_be_hidden()
+        expect(page.locator("#closure-summary")).to_be_visible()
+        page.locator("#issue-follow-form button[value=send]").tap()
+        expect(page.locator("#issue-follow-error")).to_contain_text("Escribe una respuesta")
         page.locator("#rich-reply-editor").fill("Respuesta de prueba")
-        page.locator("#issue-follow-form select[name=state]").select_option("En atención")
-        expect(page.locator("#closure-inline")).to_be_hidden()
+        state.select_option("En atención")
+        expect(page.locator("#closure-summary")).to_be_hidden()
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
         page.evaluate("""window.fetchOriginal=window.fetch;window.fetch=async (url, opts)=>{
           if(url==='/incidencias/9' && opts?.method==='POST'){
@@ -707,10 +735,12 @@ with sync_playwright() as playwright:
         };""")
         page.locator("#issue-follow-form select[name=state]").select_option("Resuelta")
         page.locator("[name=closure_solution]").select_option("solution-type-cliente")
+        page.locator("#save-closure-modal").tap()
+        expect(modal).to_be_hidden()
         page.locator("#issue-follow-form input[type=file]").set_input_files({"name":"evidencia.txt","mimeType":"text/plain","buffer":b"prueba"})
         assert_detail_fits()
         page.locator("#issue-follow-form button[value=send]").tap()
-        # The restored composer submits directly. A rejected request must retain all entered data.
+        # A rejected request must retain confirmed classification and entered data.
         expect(page.locator("#issue-follow-error")).to_contain_text("Conflicto de prueba")
         expect(page.locator("#issue-follow-form textarea[name=body]")).to_have_value("Respuesta de prueba")
         assert page.locator("#issue-follow-form input[type=file]").evaluate("e=>e.files[0].name")=="evidencia.txt"
@@ -910,13 +940,18 @@ with sync_playwright() as playwright:
             desktop.goto("https://desk.test/incidencias/9")
             expect(desktop.locator(".issue-history")).to_be_visible()
             expect(desktop.locator(".module-menu-main a[data-menu-key=tareas]")).to_have_attribute("href","/?tab=tareas")
-            assert desktop.locator(".issue-request-body").bounding_box()["y"] < desktop.locator(".issue-history").bounding_box()["y"]
-            assert desktop.locator(".issue-follow-form").bounding_box()["x"] > desktop.locator(".issue-request-column").bounding_box()["x"]
+            assert desktop.locator(".sdp-request-card").bounding_box()["y"] < desktop.locator(".issue-history").bounding_box()["y"]
+            assert desktop.locator(".issue-follow-form").bounding_box()["y"] > desktop.locator(".sdp-request-card").bounding_box()["y"]
+            assert desktop.locator(".sdp-props-col").bounding_box()["x"] > desktop.locator(".sdp-main-col").bounding_box()["x"]
             desktop.locator(".issue-history summary").first.click()
             expect(desktop.locator(".sdesk-history-body")).to_be_visible()
             for label in ("En atención","Resuelta"):
                 desktop.locator("#issue-follow-form select[name=state]").select_option(label)
-                for selector in ("#issue-follow-form button[value=send]","#rich-reply-editor") + (("[name=closure_solution]",) if label=="Resuelta" else ()):
+                if label=="Resuelta":
+                    expect(desktop.locator("#closure-modal")).to_be_visible()
+                    expect(desktop.locator("[name=closure_solution]")).to_be_in_viewport()
+                    desktop.locator("#cancel-closure-modal").click()
+                for selector in ("#issue-follow-form button[value=send]","#rich-reply-editor"):
                     control=desktop.locator(selector)
                     control.scroll_into_view_if_needed()
                     expect(control).to_be_in_viewport()
