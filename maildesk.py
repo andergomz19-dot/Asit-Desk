@@ -747,6 +747,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,
                       html_body=message.get("_html_body") if chat_id is None else None,
                       inline_cids=message.get("_inline_cids") if chat_id is None else None)
+    return iid
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
