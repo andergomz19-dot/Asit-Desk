@@ -5,7 +5,7 @@ from jinja2 import Environment,FileSystemLoader,select_autoescape
 from playwright.sync_api import sync_playwright,expect
 env=Environment(loader=FileSystemLoader("templates"),autoescape=select_autoescape())
 markup=env.get_template("partials/_tasks_table.html").render(csrf="test")
-html='<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/personal-tasks.css"><script defer src="/static/personal-tasks.js"></script></head><body>'+markup+'</body></html>'
+html='<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/personal-tasks.css"><script defer src="/static/personal-tasks.js"></script></head><body>'+markup+'</body></html>'
 def main():
     with sync_playwright() as p:
         for engine in ("chromium","webkit"):
@@ -26,9 +26,10 @@ def main():
                         route.fulfill(json=data)
                     elif path.startswith("/static/"):
                         route.fulfill(path=str(Path("."+path)),content_type="text/css" if path.endswith(".css") else "application/javascript")
-                    else:route.fulfill(body=html,content_type="text/html")
+                    else:route.fulfill(body=html,content_type="text/html; charset=utf-8")
                 page.route("**/*",serve)
                 page.goto("https://desk.test/?tab=tareas")
+                assert page.evaluate("document.characterSet").upper()=="UTF-8"
                 page.get_by_role("button",name="Filtrar tareas",exact=True).click()
                 expect(page.locator("#pt-filters")).to_be_visible()
                 page.locator("#pt-person").select_option("2")
@@ -55,7 +56,7 @@ def main():
                 expect(more).to_be_enabled()
                 expect(more).to_have_attribute("aria-label","Guardar y añadir otra")
                 more.scroll_into_view_if_needed()
-                more.click(timeout=10000)
+                page.get_by_role("button",name="Guardar y añadir otra",exact=True).click(timeout=10000)
                 expect(page.locator("#pt-title")).to_have_value("")
                 expect(page.locator("#pt-owner")).to_have_value("1")
                 expect(page.get_by_role("radio",name="Amarillo")).to_be_checked()
