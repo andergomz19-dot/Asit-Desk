@@ -82,7 +82,8 @@ def match(db,message,mailbox,services,now):
     from clients import project_client
     m=metadata(message,services)
     address=m["sender"]
-    if not address or address in services:return None,"new",[]
+    if not address:return None,"new",[]
+    trusted=address not in services
     conversation=mailbox+":"+m["conversation"] if m["conversation"] else ""
     # Include the legacy mailbox-scoped conversation; same original sender is trusted as before.
     legacy=db.rows("""SELECT t.issue,t.address,o.conversation,i.title,i.impact,c.client
@@ -98,17 +99,19 @@ def match(db,message,mailbox,services,now):
     if m["reply"] and m["subject"]:
         collect(db.rows("SELECT * FROM mail_correlation WHERE subject=? AND stamp>=? ORDER BY stamp DESC LIMIT 201",m["subject"],now-WINDOW))
     if len(records)>LIMIT:return None,"too-many-candidates",sorted({r["issue"] for r in records.values()})[:LIMIT]
-    strong=set(); weak=set(); reference_issues=set()
+    strong=set(); weak=set(); reference_issues=set(); reference_strong=set()
     incoming_client=project_client(m["subject"])
     for r in records.values():
         iid=r["issue"]
         original=db.one("SELECT t.address,c.client FROM mail_threads t LEFT JOIN issue_clients c ON c.issue=t.issue WHERE t.issue=?",iid)
         if not original:continue
-        known=set(json.loads(r["participants"]))|{original["address"].casefold(),r["sender"]}
+        known=(set(json.loads(r["participants"]))|{original["address"].casefold(),r["sender"]})-services
         ref=bool(r["mid"] and r["mid"] in m["refs"])
         same=bool(m["conversation"] and m["conversation"]==r["conversation"])
         title=bool(m["subject"] and m["subject"]==r["subject"])
-        quoted=title and m["reply"] and quote_match(m["body"],r["body"])
+        quoted=title and quote_match(m["body"],r["body"])
+        # A fresh message with the same topic is not automatically a reply.
+        same=same and (m["reply"] or quoted or not title)
         if ref:reference_issues.add(iid)
         if not (ref or same or quoted):
             if title and m["reply"] and (address in known or set(m["participants"]) & known):
@@ -119,14 +122,18 @@ def match(db,message,mailbox,services,now):
         # Same conversation across mailboxes is only sufficient with subject
         # or reference evidence. The original sender may change subject within the local thread.
         original_same=any(x["issue"]==iid and x["address"].casefold()==address for x in legacy)
-        if address in known and (ref or (same and (title or original_same)) or quoted):
+        if trusted and address in known and (ref or (same and (title or original_same)) or quoted):
             strong.add(iid)
+            if ref:reference_strong.add(iid)
         else:weak.add(iid)
     for r in legacy:
         iid=r["issue"]
         if incoming_client and r["client"] and incoming_client!=r["client"]:
             weak.add(iid);continue
-        if r["address"].casefold()==address:strong.add(iid)
+        title=bool(m["subject"] and m["subject"]==subject_key(r["title"]))
+        quoted=title and quote_match(m["body"],r["impact"])
+        if not (m["reply"] or quoted or not title):continue
+        if trusted and r["address"].casefold()==address:strong.add(iid)
         else:weak.add(iid)
     # Historical tickets without metadata: an exact subject + quoted original
     # body supplies review evidence; never assume new participants are authorized.
@@ -138,12 +145,14 @@ def match(db,message,mailbox,services,now):
             if subject_key(r["title"])!=m["subject"]:continue
             if incoming_client and r["client"] and incoming_client!=r["client"]:continue
             if quote_match(m["body"],r["impact"]):
-                if r["address"].casefold()==address:strong.add(r["issue"])
+                if trusted and r["address"].casefold()==address:strong.add(r["issue"])
                 else:weak.add(r["issue"])
             elif r["address"].casefold() in set(m["participants"]):weak.add(r["issue"])
     # Direct References and conflicting candidate chains must never silently merge.
     possible=strong|weak|reference_issues
-    if len(strong)==1 and not (reference_issues-strong) and (reference_issues or possible==strong):
+    if len(reference_strong)==1 and reference_issues==reference_strong:
+        return next(iter(reference_strong)),"reference",[]
+    if len(strong)==1 and possible==strong:
         return next(iter(strong)),"correlated",[]
     if possible:return None,"ambiguous-or-unverified",sorted(possible)[:LIMIT]
     return None,"new",[]
