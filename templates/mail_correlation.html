@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<div class="card"><h1>Revisión de correlación de correos</h1><p>Compara el correo con los tickets candidatos. Confirma el seguimiento únicamente cuando corresponda a la misma solicitud y el remitente esté autorizado. No se ha generado un folio nuevo.</p><a href="/outlook">Volver a Buzones</a></div>
+{% for r in reviews %}<section class="card">
+<h2>{{r.subject or 'Sin asunto'}}</h2><p>De: {{r.sender}} · Buzón: {{r.mailbox}}</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto">{{r.body}}</pre>
+{% if r.files %}<p>Adjuntos conservados: {{r.files|join(', ')}}</p>{% endif %}
+<form method="post" action="/outlook/correlacion">{{token()}}<input type="hidden" name="message" value="{{r.message}}">
+<fieldset><legend>Confirmar destino</legend>
+{% for c in r.candidates %}<div style="padding:10px;border-bottom:1px solid var(--edge,#dbe3ef)"><label><input type="radio" name="decision" value="{{c.id}}" required> Seguimiento a {{c.folio or c.id}} · {{c.title}}</label><p>Remitente original: {{c.address}}</p><details><summary>Descripción original</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto">{{c.impact}}</pre></details></div>{% endfor %}
+<label><input type="radio" name="decision" value="new" required> Es una solicitud independiente: crear incidencia nueva</label></fieldset>
+<button class="primary" type="submit">Confirmar decisión</button></form></section>
+{% else %}<section class="card"><h2>Sin correos pendientes de revisión</h2><p>Las coincidencias verificadas se incorporan automáticamente al folio existente.</p></section>{% endfor %}
+{% if reviews|length==100 %}<p>Se muestran los primeros 100 pendientes.</p>{% endif %}
+{% endblock %}
