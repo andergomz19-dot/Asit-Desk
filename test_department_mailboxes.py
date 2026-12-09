@@ -179,7 +179,7 @@ class SmartMailTriage(unittest.TestCase):
         result,info=self.classify("Seguimiento de llamada",body,[dict(id=7,area="Redes Farmacia")])
         self.assertEqual(result[2]["code"],"farm")
         self.assertEqual(result[3:5],("Redes Farmacia",7))
-        self.assertEqual(info["version"],"5.0")
+        self.assertEqual(info["version"],"5.1")
     def test_area_only_without_person(self):
         result,info=self.classify("Soporte","Descripción: no puede iniciar sesión en Callmed",[dict(id=7,area="Sistemas")])
         self.assertEqual(result[2:5],(None,"Sistemas",None))
