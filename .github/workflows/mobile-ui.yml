@@ -39,6 +39,7 @@ jobs:
       - run: python tests/personal_tasks.py
       - run: python tests/cc_registered_users.py
       - run: python tests/personal_performance.py
+      - run: python tests/health_center.py
       - run: python tests/classifications.py
       - run: python tests/sla_bulk.py
       - run: python tests/academy_bi.py

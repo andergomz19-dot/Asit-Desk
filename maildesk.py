@@ -1126,15 +1126,23 @@ def run_worker(log):
             if db.one("SELECT pg_try_advisory_lock(71833421) AS acquired")["acquired"]:
                 for target in active_mailboxes(db):
                     try:
+                        connected=bool(db.one("SELECT 1 FROM outlook_auth WHERE mailbox=?",target["mailbox"]))
                         sync(db,target["mailbox"],target["mode"],target["area"])
+                        if connected:
+                            __import__("health_center").mail_result(db,target["mailbox"],True)
+                            db.conn.commit()
                     except HTTPError as exc:
                         db.conn.rollback()
+                        __import__("health_center").mail_result(db,target["mailbox"],False)
+                        db.conn.commit()
                         log.warning("Microsoft Graph HTTP %s; buzón pendiente",exc.code)
                         retry=exc.headers.get("Retry-After","")
                         if retry.isdigit():
                             delay=max(delay,int(retry))
                     except Exception as exc:
                         db.conn.rollback()
+                        __import__("health_center").mail_result(db,target["mailbox"],False)
+                        db.conn.commit()
                         log.warning("Sincronización de buzón pendiente (%s)",type(exc).__name__)
         except HTTPError as exc:
             log.warning("Microsoft Graph HTTP %s", exc.code)
