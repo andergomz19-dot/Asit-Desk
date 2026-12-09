@@ -1251,9 +1251,22 @@ def portal(db, env, append_header):
         return page("clasificaciones.html",**ctx,query=params.get("q",[""])[-1],
                     units=classification_catalog.UNITS,intervals=classification_catalog.ALERTS,
                     hierarchy=hierarchy,classification_global=scope["global"])
+    if path=="/outlook/correlacion":
+        if not permissions["admin_mail"] or not (admin or user["role"]=="Administrador"):
+            raise Notice("Solo administración puede revisar la correlación de correos.",403)
+        if method=="POST":
+            try:
+                maildesk.mail_correlation.resolve_review(db,form.get("message",""),form.get("decision",""))
+            except ValueError as exc:
+                raise Notice(str(exc))
+            env["desk.action"]="Resolución administrativa de correlación de correo"
+            return redirect("/outlook/correlacion")
+        return page("mail_correlation.html",reviews=maildesk.mail_correlation.review_rows(db),**ctx)
     if path in ("/outlook","/outlook/regreso"):
         if not permissions["admin_mail"]:
             raise Notice("Solo administración puede conectar el buzón.",403)
+        if path=="/outlook" and method=="GET" and (admin or user["role"]=="Administrador"):
+            ctx["correlation_review_count"]=db.one("SELECT COUNT(*) AS n FROM mail_correlation_review")["n"]
         return outlook.route(db,path,method,key,parse_qs(env.get("QUERY_STRING","")),ctx,page,redirect,Notice,maildesk.graph,form=form)
     if path=="/outlook/directorio/plantilla" and method=="GET":
         if not permissions["admin_mail"]:

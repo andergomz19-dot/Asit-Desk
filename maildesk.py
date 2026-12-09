@@ -2,6 +2,7 @@
 from clients import assign_folio, intake_project, project_client, CLIENTS
 import sla_catalog
 import support_mail_signature
+import mail_correlation
 import unicodedata
 from iam_catalogs import default_priority
 from outlook import MAILBOX, token as delegated_token, active_mailboxes, root as mailbox_root
@@ -31,6 +32,10 @@ def is_service_address(db,address):
         "SELECT mailbox FROM area_mailboxes WHERE mailbox=?",address.casefold()))
 
 
+def correlation_services(db):
+    return {MAILBOX.casefold(),BI_FORWARDER,support_mail_signature.ADDRESS.casefold()} | {r["mailbox"].casefold() for r in db.rows("SELECT mailbox FROM area_mailboxes")}
+
+
 def install(db, ident):
     for table in [
         "mail_threads(issue INTEGER PRIMARY KEY REFERENCES issues, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE)",
@@ -49,6 +54,7 @@ def install(db, ident):
         "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
+    mail_correlation.install(db)
 
 def display_requester_name(value):
     """A display name, never an address or a fabricated name."""
@@ -574,7 +580,7 @@ def bi_forwarded(message, mailbox=MAILBOX):
     return address==BI_FORWARDER or sender==BI_FORWARDER
 
 
-def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_area=None):
+def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_area=None, *, review_decision=None):
     if "@removed" in message:
         return
     address = message.get("from", {}).get("emailAddress", {}).get("address", "").strip().lower()
@@ -613,7 +619,10 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if not claimed.rowcount:
             existing=db.one("SELECT issue FROM mail_global_seen WHERE identity=?",identity)
             if existing and existing["issue"] is not None and (from_bi or mailbox.casefold()==BI_FORWARDER):
-                prefer_bi_duplicate(db,existing["issue"],uid,now)
+                meta=mail_correlation.metadata(message,correlation_services(db))
+                prior=db.one("SELECT origin FROM mail_correlation WHERE issue=? AND mid=? AND sender=?",existing["issue"],meta["mid"],address) if meta["mid"] else None
+                if prior is None or prior["origin"]:
+                    prefer_bi_duplicate(db,existing["issue"],uid,now)
             return
     # Only a still-authorized address with its unguessable per-ticket reply tag
     # can append a follower reply. Never treat unmatched CC replies as new tickets.
@@ -633,17 +642,37 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         queue_update(db,iid,follower["state"],follower["state"],["Se recibió un comentario de seguimiento."])
         return
     conversation = mailbox + ":" + (message.get("conversationId") or message["id"])
-    thread = db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
-        WHERE o.conversation=? AND t.address=?""",conversation,address)
+    services=correlation_services(db)
+    key=message_key(mailbox,message["id"])
+    if review_decision is not None:
+        iid=review_decision if isinstance(review_decision,int) and review_decision>0 else None
+        if iid and not db.one("SELECT issue FROM mail_threads WHERE issue=?",iid):
+            raise ValueError("La incidencia seleccionada ya no está disponible.")
+        thread={"issue":iid} if iid else None
+    elif automatic:
+        thread=db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
+            WHERE o.conversation=? AND t.address=?""",conversation,address)
+    else:
+        correlated,reason,candidates=mail_correlation.match(db,message,mailbox,services,now)
+        if candidates:
+            mail_correlation.hold(db,key,message,attachments,skipped,mailbox,forced_area,candidates,reason,now)
+            return
+        thread={"issue":correlated} if correlated else None
     event_body = "De: " + address + "\n" + body
     chat_id=None
     if thread:
         iid = thread["issue"]
-        if from_bi or mailbox.casefold()==BI_FORWARDER:
-            prefer_bi_duplicate(db,iid,uid,now)
-        db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        original=db.one("SELECT t.address,o.conversation FROM mail_threads t LEFT JOIN outlook_threads o ON o.issue=t.issue WHERE t.issue=?",iid)
+        # Preserve the intake mailbox, assigned area and original recipient.
+        same_sender=original and original["address"].casefold()==address
+        if same_sender and original["conversation"]==conversation:
+            db.run("UPDATE outlook_threads SET message=? WHERE issue=?",message["id"],iid)
+        speaker="Solicitante · correo" if same_sender else "Participante · "+address
         chat_id=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
-               iid,"Solicitante · correo",body,now)["id"]
+               iid,speaker,body,now)["id"]
+        audit=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,
+            "Correlación de correo: "+("revisión administrativa" if review_decision is not None else "seguimiento verificado")+" · folio conservado",now)
+        db.run("INSERT INTO internal_events VALUES(?)",audit["id"])
         previous=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
             FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?"""+(" FOR UPDATE OF i" if not isinstance(db.conn,__import__("sqlite3").Connection) else ""),iid)
         if not automatic and previous["state"]=="Resuelta" and db.run(
@@ -710,12 +739,15 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if not automatic and not is_service_address(db,address):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
+    if not automatic:
+        mail_correlation.remember(db,key,iid,message,services,now,origin=not bool(thread))
     if identity:
         db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
     db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
     store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,
                       html_body=message.get("_html_body") if chat_id is None else None,
                       inline_cids=message.get("_inline_cids") if chat_id is None else None)
+    return iid
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
     if urlsplit(url).netloc != "graph.microsoft.com" or urlsplit(url).scheme != "https":
