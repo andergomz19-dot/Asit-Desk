@@ -140,7 +140,7 @@ def match(db,message,mailbox,services,now):
     if m["reply"] and m["subject"] and not strong:
         rows=db.rows("""SELECT t.issue,t.address,i.title,i.impact,c.client FROM mail_threads t
             JOIN issues i ON i.id=t.issue LEFT JOIN issue_clients c ON c.issue=i.id
-            WHERE i.created>=? ORDER BY i.created DESC LIMIT 250""",now-WINDOW)
+            WHERE i.updated>=? ORDER BY i.updated DESC LIMIT 250""",now-WINDOW)
         for r in rows:
             if subject_key(r["title"])!=m["subject"]:continue
             if incoming_client and r["client"] and incoming_client!=r["client"]:continue
