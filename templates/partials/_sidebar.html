@@ -16,6 +16,7 @@
 </div>
 <div class="module-menu-utilities" aria-label="Accesos rápidos">
 {% if admin|default(false) and not user.first_login %}<a class="toolbar-action" href="/health-center" title="ASIT Health Center" aria-label="ASIT Health Center" {% if path=="/health-center" %}aria-current="page"{% endif %}>{{svg("heart-pulse",18)}}<span class="rail-label">Salud</span></a>{% endif %}
+{% if admin|default(false) and user.role=='Superusuario' and not user.first_login %}<a class="toolbar-action" href="/operacion-en-vivo" title="Operación en vivo" aria-label="Operación en vivo" {% if path=="/operacion-en-vivo" %}aria-current="page"{% endif %}>{{svg("layers",18)}}<span class="rail-label">Operación</span></a>{% endif %}
 {% if portal_widgets %}
 <button type="button" class="toolbar-action" data-install-app hidden title="Instalar app" aria-label="Instalar app">{{svg('download', 17)}}</button>
 {% if permissions.get("notifications",true) %}<details class="notice-menu"><summary class="notice-bell" title="Notificaciones" aria-label="Notificaciones">{{svg('notificaciones', 18)}}<b data-notice-count="{{user.id}}" hidden></b></summary>

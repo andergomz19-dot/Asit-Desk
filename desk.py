@@ -402,6 +402,7 @@ def initialize():
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
         triage.install(db)
+        __import__("operations_live").install(db)
         classification_catalog.install(db)
         closure_catalog.install(db)
         if not db.one("SELECT id FROM users LIMIT 1"):
@@ -783,6 +784,11 @@ def portal(db, env, append_header):
         if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas","/api/health-center")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
+    if path=="/operacion-en-vivo":
+        import operations_live
+        if not operations_live.authorized(db,user,admin):
+            raise Notice("Operación en vivo está reservada al Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
     if path in ("/health-center","/api/health-center"):
         if not admin:raise Notice("Centro de monitoreo reservado al Superusuario.",403)
         if method!="GET":raise Notice("Método no disponible.",405)
@@ -941,6 +947,9 @@ def portal(db, env, append_header):
         if tab in access_policy.HOME:
             access_policy.require(permissions,access_policy.HOME[tab],Notice)
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path=="/operacion-en-vivo":
+        area=parse_qs(env.get("QUERY_STRING","")).get("area",[""])[0]
+        return page("operations_live.html",**ctx,ops=operations_live.snapshot(db,now,area))
     if path=="/health-center":
         return page("health_center.html",**ctx)
     if path=="/incidencias/importar-zoho":
@@ -1014,6 +1023,7 @@ def portal(db, env, append_header):
         db.run("""INSERT INTO triage_presence VALUES(?,?,?,?) ON CONFLICT(session_key,tab) DO UPDATE SET
                   seen=excluded.seen,active=CASE WHEN excluded.active>=excluded.seen-600
                   THEN excluded.active ELSE 0 END""",key,tab,now,now-age if age<=600 else 0)
+        __import__("operations_live").observe(db,key,form.get("module"),age,now)
         if permissions["manage"] and permissions["ticket_chat"] and permissions["respond"] and not permissions["notifications"]:
             db.run("""INSERT INTO support_presence(uid,stamp) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET stamp=excluded.stamp""",uid,now)
             portal_chat.dispatch(db,now,agent=uid)
