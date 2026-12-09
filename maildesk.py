@@ -675,11 +675,12 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 FROM mail_threads t JOIN issues i ON i.id=t.issue JOIN projects p ON p.id=i.project
                 LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
                 WHERE t.issue=?""",target)
-            origin = db.one("""SELECT i.project,p.name,COALESCE(c.client,pc.client) AS client
-                FROM issues i JOIN projects p ON p.id=i.project
+            origin = db.one("""SELECT i.project,p.name,COALESCE(c.client,pc.client) AS client,t.address
+                FROM issues i JOIN projects p ON p.id=i.project JOIN mail_threads t ON t.issue=i.id
                 LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
                 WHERE i.id=?""",source)
-            if (destination and destination["address"].strip().casefold()==address
+            if (destination and origin and destination["address"].strip().casefold()==address
+                    and origin["address"].strip().casefold()==address
                     and destination["project"]==origin["project"]
                     and (destination["client"] or project_client(destination["name"])) ==
                         (origin["client"] or project_client(origin["name"]))):

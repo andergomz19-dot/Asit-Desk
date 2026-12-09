@@ -163,6 +163,18 @@ def main():
         assert dict(db.one("SELECT * FROM issues WHERE id=?",original))==exact_original
         assert not db.one("SELECT 1 FROM mail_out WHERE issue=?",original)
         db.conn.commit()
+        local=ticket("RE: "+title,"nafin","Cerrada")
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",local,"","Redes Lista de Precios")
+        db.run("INSERT INTO mail_threads VALUES(?,?,?)",local,"nafin-three@example.test","tag-nafin-three")
+        db.run("INSERT INTO outlook_threads VALUES(?,?,?)",local,desk.maildesk.MAILBOX+":nafin-three","nafin-three")
+        db.conn.commit()
+        assert json.loads(call(api,payload(original,local)))["merged"]==1
+        desk.maildesk.receive(db,dict(id="nafin-three-followup",conversationId="nafin-three",subject="RE: "+title,
+            body={"content":"Respuesta de tercer remitente"},
+            **{"from":{"emailAddress":{"address":"nafin-three@example.test"}}}))
+        assert db.one("SELECT issue FROM issue_chat WHERE message=?","Respuesta de tercer remitente")["issue"]==local
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",original))==exact_original
+        db.conn.commit()
         print("PASS NAFIN: proyectos y remitentes distintos, mismo cliente/área/asunto, historial aislado y principal intacto.")
 
         # Three distinct codes as in the reported case: keep their permissions,
