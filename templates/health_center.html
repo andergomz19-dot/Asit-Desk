@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}ASIT Health Center{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/health-center.css?v=2"><script defer src="/static/health-center.js?v=2"></script>{% endblock %}
+{% block content %}
+{% from "ui-icon.html" import svg %}
+<section id="health-center" aria-label="Centro de monitoreo">
+<header class="hc-header"><div class="hc-brand"><span class="hc-emblem" aria-hidden="true">{{svg('heart-pulse',28)}}</span><div><p class="hc-kicker">OBSERVABILIDAD / CONTROL OPERATIVO</p><h1>ASIT <span>Health Center</span></h1><p>Continuidad del servicio en una sola vista.</p></div></div><div class="hc-header-actions"><span id="hc-global" class="hc-status warn"><i></i>Sin medición</span><button type="button" id="hc-refresh" title="Actualizar mediciones" aria-label="Actualizar mediciones">{{svg('refresh-cw',18)}}<span>Actualizar</span></button></div></header>
+<div class="hc-meta"><p id="hc-status" role="status" aria-live="polite">Consultando servicios…</p><span>Autoactualización · 5 min</span></div>
+<div class="hc-grid" id="hc-kpis" aria-label="Indicadores principales"></div>
+<div class="hc-workspace">
+<section class="hc-card hc-chart-card"><div class="hc-section-head"><div><p class="hc-kicker">TELEMETRÍA / 01</p><h2>Tiempo de respuesta</h2></div><span class="hc-tag">UptimeRobot · ms</span></div><div class="hc-chart-toolbar"><label for="hc-monitor-select">Monitor</label><select id="hc-monitor-select" disabled><option>Sin datos</option></select><span id="hc-chart-summary"></span></div><div id="hc-chart"></div><details class="hc-samples"><summary>Consultar muestras exactas</summary><div id="hc-samples"></div></details></section>
+<section class="hc-card hc-external"><div class="hc-section-head"><div><p class="hc-kicker">SERVICIOS / 02</p><h2>Disponibilidad externa</h2></div><span class="hc-section-icon">{{svg('network',20)}}</span></div><p id="hc-provider" class="hc-provider">Sin datos</p><div id="hc-monitors"></div></section>
+<section class="hc-card hc-mail-card"><div class="hc-section-head"><div><p class="hc-kicker">INTEGRACIONES / 03</p><h2>Correo y sincronización</h2></div><span class="hc-section-icon">{{svg('mail',20)}}</span></div><div id="hc-mail"></div></section>
+<section class="hc-card hc-alert-card"><div class="hc-section-head"><div><p class="hc-kicker">PREVENCIÓN / 04</p><h2>Alertas y colas</h2></div><span class="hc-section-icon">{{svg('bell',20)}}</span></div><div id="hc-queues"></div></section>
+</div>
+<div class="hc-footer"><button class="hc-link" id="hc-history-open" type="button">{{svg('timer',16)}} Historial de caídas <span id="hc-incident-count">—</span></button><button class="hc-link" id="hc-infra-open" type="button">{{svg('layers',16)}} Infraestructura y detalle</button><span>Acceso exclusivo · Superusuario</span></div>
+<dialog id="hc-history-dialog" class="hc-dialog" aria-labelledby="hc-history-title"><div class="hc-dialog-head"><h2 id="hc-history-title">Historial de caídas</h2><button type="button" data-hc-close aria-label="Cerrar historial">Cerrar</button></div><div id="hc-incidents"></div><p class="hc-note">Solo eventos devueltos por UptimeRobot; no representa necesariamente todo el histórico.</p></dialog>
+<dialog id="hc-infra-dialog" class="hc-dialog" aria-labelledby="hc-infra-title"><div class="hc-dialog-head"><h2 id="hc-infra-title">Infraestructura y detalle</h2><button type="button" data-hc-close aria-label="Cerrar infraestructura">Cerrar</button></div><div id="hc-infra"></div><p>CPU, RAM, disco físico y despliegues se consultan en Railway. El tamaño lógico no equivale a la ocupación del volumen.</p><p><a href="https://railway.com/dashboard" target="_blank" rel="noopener noreferrer">Railway</a> · <a href="https://dashboard.uptimerobot.com/" target="_blank" rel="noopener noreferrer">UptimeRobot y alertas externas</a></p><p>Si el servidor está caído, este panel no puede emitir avisos. Configura alertas por correo en UptimeRobot.</p></dialog>
+</section>
+{% endblock %}

@@ -397,6 +397,7 @@ def initialize():
             for issue,actor in actors.items():
                 db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT DO NOTHING",issue,actor)
         maildesk.install(db, ident)
+        __import__('health_center').install(db)
         incident_merge.install(db)
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
@@ -739,7 +740,7 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"inicio_sesion","correcto",row["id"])
         return redirect("/clave" if row["first_login"] else "/")
     if not user:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas","/api/health-center")) or path=="/api/ayuda":
             raise Notice("Inicia sesión para continuar.",401)
         return redirect("/login")
     uid, admin = user["id"], superuser.is_root(db,user["id"])
@@ -779,9 +780,15 @@ def portal(db, env, append_header):
         security.audit(db,env,now,"cambio_contraseña","correcto",uid)
         return redirect("/")
     if user["first_login"]:
-        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
+        if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas","/api/health-center")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
+    if path in ("/health-center","/api/health-center"):
+        if not admin:raise Notice("Centro de monitoreo reservado al Superusuario.",403)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        if path.startswith("/api/"):
+            import health_center
+            return iam.reply(health_center.snapshot(db,now,PG))
     if path=="/api/admin/incidencias/unir-seleccion":
         if method!="POST":
             raise Notice("Método no disponible.",405)
@@ -934,6 +941,8 @@ def portal(db, env, append_header):
         if tab in access_policy.HOME:
             access_policy.require(permissions,access_policy.HOME[tab],Notice)
     ctx["own_photo"]=bool(db.one("SELECT uid FROM profile_photos WHERE uid=?",uid))
+    if path=="/health-center":
+        return page("health_center.html",**ctx)
     if path=="/incidencias/importar-zoho":
         if not permissions["admin_import"]:raise Notice("No tienes permiso para importar incidencias.",403)
         if method=="GET":return page("importar_zoho.html",**ctx,planned=None,imported=None)
@@ -1218,6 +1227,8 @@ def portal(db, env, append_header):
             ("reports","Reportes BI","chart-column","teal","/reportes")):
             if permissions.get(permission):
                 cards.append(dict(label=label,icon=icon,tone=tone,href=href,count=None))
+        if admin:
+            cards.append(dict(label="ASIT Health Center",icon="heart-pulse",tone="teal",href="/health-center",count=None))
         if permissions.get("help",False):
             cards.append(dict(label="Centro de ayuda IA",icon="bot",tone="cyan",href="/ayuda",count=None))
         return page("configuracion_general.html",**ctx,settings_cards=cards)
@@ -1605,7 +1616,13 @@ def portal(db, env, append_header):
         if item["area"] and not routing_policy.can_manage_area(db,uid,admin,item["area"]):
             raise Notice("No tienes permiso para responder en esta área.",403)
         recipient=maildesk.status_recipient(db,iid)
-        query=parse_qs(env.get("QUERY_STRING","")).get("q",[""])[-1]
+        params=parse_qs(env.get("QUERY_STRING",""))
+        query=params.get("q",[""])[-1]
+        if params.get("validate")==["1"]:
+            if not recipient:raise Notice("Esta incidencia no tiene correo válido.",400)
+            try:matches=maildesk.cc_registered_users(db,query)
+            except ValueError as exc:raise Notice(str(exc))
+            return iam.reply(dict(blocked=bool(matches),message=maildesk.cc_registered_message(matches) if matches else ""))
         suggestions,corporate,directory_status=maildesk.directory_suggestions(db,item["project"],item["area"],query,recipient,uid) if recipient else ([],False,"unavailable")
         return 200,[("Content-Type","application/json; charset=utf-8"),("Cache-Control","private, no-store")],json.dumps({"suggestions":suggestions,"corporate":corporate,"directory_status":directory_status},ensure_ascii=False).encode()
 

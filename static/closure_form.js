@@ -188,6 +188,40 @@
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', list.id);
   input.setAttribute('aria-expanded', 'false');
+  const alert = document.querySelector('#issue-cc-registered-alert');
+  let checkTimer, checkRequest, checkedValue = '';
+  function checkRegistered(immediate=false) {
+    clearTimeout(checkTimer);
+    checkRequest?.abort();checkRequest=null;
+    const value=input.value.trim();
+    input.setCustomValidity('');
+    input.removeAttribute('aria-invalid');
+    alert.textContent='';alert.hidden=true;
+    if(!value||!input.validity.valid)return;
+    const run=async()=>{
+      const request=new AbortController();checkRequest=request;
+      try{
+        const url=new URL(input.dataset.ccUrl,location.origin);
+        url.searchParams.set('validate','1');url.searchParams.set('q',value);
+        const response=await fetch(url,{signal:request.signal,cache:'no-store',headers:{Accept:'application/json'}});
+        if(!response.ok)throw Error('No se pudo verificar el CC.');
+        const data=await response.json();
+        if(checkRequest!==request||input.value.trim()!==value)return;
+        checkedValue=value;
+        if(data.blocked&&typeof data.message==='string'){
+          input.setCustomValidity(data.message);
+          input.setAttribute('aria-invalid','true');
+          alert.textContent=data.message;alert.hidden=false;
+        }
+      }catch(e){
+        if(checkRequest===request&&e.name!=='AbortError'){
+          alert.textContent='No se pudo verificar el correo en este momento. Se validará nuevamente al guardar.';
+          alert.hidden=false;
+        }
+      }finally{if(checkRequest===request)checkRequest=null;}
+    };
+    if(immediate)run();else checkTimer=setTimeout(run,180);
+  }
   let timer, pending, options = [], active = -1;
   const cancel = () => {
     window.clearTimeout(timer);
@@ -207,6 +241,7 @@
   function select(index) {
     const parts=input.value.split(",");parts.pop();parts.push(options[index].email);input.value=parts.map(x=>x.trim()).filter(Boolean).join(",");
     close();
+    checkedValue='';checkRegistered(true);
   }
   function display(suggestions) {
     options = suggestions;
@@ -261,8 +296,9 @@
       }
     }, 240);
   }
-  input.addEventListener('input', search);
-  input.addEventListener('blur', close);
+  input.addEventListener('input', ()=>{checkedValue='';search();checkRegistered();});
+  input.addEventListener('blur', ()=>{close();if(input.value.trim()!==checkedValue&&!checkRequest)checkRegistered(true);});
+  if(input.value.trim())checkRegistered(true);
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape' && (!list.hidden || pending)) {
       event.preventDefault();
