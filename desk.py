@@ -26,6 +26,7 @@ import academy
 import bi
 import bi_dashboard
 import personal_tasks
+import personal_performance
 import manuals
 import operations
 import notifications
@@ -1358,6 +1359,12 @@ def portal(db, env, append_header):
             env["desk.action"]="Actualización de tarea personal"
             return iam.reply(personal_tasks.mutate(db,uid,user["role"],form,now,Notice))
         raise Notice("Método no disponible.",405)
+    if path=="/api/reportes/mi-desempeno":
+        access_policy.require(permissions,"dashboard",Notice)
+        if method!="GET":raise Notice("Método no disponible.",405)
+        period=parse_qs(env.get("QUERY_STRING","")).get("period",["today"])[-1]
+        if period not in personal_performance.PERIODS:raise Notice("Periodo inválido.")
+        return iam.reply(personal_performance.snapshot(db,uid,admin,period,now,permissions["manage"]))
     if path=="/api/reportes/preferencias":
         access_policy.require(permissions,"reports",Notice)
         if method=="GET":

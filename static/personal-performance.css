@@ -1,0 +1,31 @@
+#my-performance{--mp-bg:#fff;--mp-text:#172033;--mp-muted:#64748b;--mp-border:#e1e7ef;margin-top:22px;color:var(--mp-text);min-width:0}
+[data-theme="dark"] #my-performance{--mp-bg:#19263a;--mp-text:#f1f5f9;--mp-muted:#a7b6ca;--mp-border:#35445a}
+#my-performance *{box-sizing:border-box}#my-performance [hidden]{display:none!important}
+#my-performance .mp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;background:transparent;padding:0;border:0;color:var(--mp-text)}
+#my-performance h2,#my-performance h3,#my-performance p{margin:0;color:inherit}
+#my-performance h2{font-size:22px;letter-spacing:-.035em}
+#my-performance .mp-kicker{color:#3975dc;font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:750}
+#my-performance .mp-head p:not(.mp-kicker),#my-performance .mp-chart>p,#my-performance .mp-footnote,#mp-status{color:var(--mp-muted);font-size:12px}
+#my-performance #mp-period{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--mp-bg);color:var(--mp-text);border:1px solid var(--mp-border);border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;white-space:nowrap;cursor:pointer}
+#mp-period svg{width:18px;height:18px;stroke:#3975dc;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#mp-status{min-height:20px;margin:6px 0 10px!important}
+#my-performance .mp-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#my-performance article{background:var(--mp-bg);border:1px solid var(--mp-border);border-radius:12px;padding:14px;min-width:0;color:var(--mp-text);box-shadow:0 2px 5px #17203308}
+.mp-kpis article{display:flex;flex-direction:column;gap:6px}
+#my-performance .mp-kpis small{font-size:12px;font-weight:650;color:var(--mp-muted)}
+#my-performance .mp-kpis strong{font-size:clamp(20px,2vw,30px);font-weight:750;overflow-wrap:anywhere;line-height:1.15}
+#my-performance .mp-kpis span{font-size:11px;color:var(--mp-muted)}
+.mp-charts{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+#my-performance .mp-chart h3{font-size:15px;font-weight:700;margin-bottom:4px}
+.mp-canvas{height:190px;position:relative;margin-top:12px}.mp-ring{height:142px;position:relative;margin:12px auto 8px;max-width:190px}
+.mp-ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.mp-ring-center strong{font-size:25px}.mp-ring-center small{font-size:11px;color:var(--mp-muted)}
+.mp-legend,.mp-risk{display:grid;gap:8px;margin-top:12px}.mp-legend span,.mp-risk span{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--mp-muted)}.mp-legend b,.mp-risk b{margin-left:auto;color:var(--mp-text)}
+#my-performance i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none;background:var(--mp-color)}
+.mp-green{--mp-color:#16a085}.mp-yellow{--mp-color:#eab044}.mp-red{--mp-color:#e35b62}.mp-neutral{--mp-color:#94a3b8}
+#my-performance progress{display:block;width:100%;height:9px;border:0;border-radius:8px;overflow:hidden;background:var(--mp-border);margin-top:6px;accent-color:var(--mp-color)}
+#my-performance progress::-webkit-progress-bar{background:var(--mp-border)}#my-performance progress::-webkit-progress-value{background:var(--mp-color);border-radius:8px}#my-performance progress::-moz-progress-bar{background:var(--mp-color);border-radius:8px}
+#my-performance .mp-footnote{margin-top:12px;line-height:1.5}
+#my-performance details{margin-top:8px;color:var(--mp-muted);font-size:12px}#my-performance summary{cursor:pointer}.mp-table{max-height:140px;overflow:auto}.mp-table table{width:100%;font-size:12px}
+@media(max-width:1100px){.mp-charts{grid-template-columns:1fr 1fr}.mp-trend{grid-column:1/-1}}
+@media(max-width:640px){#my-performance .mp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mp-charts{grid-template-columns:1fr}.mp-trend{grid-column:auto}#my-performance .mp-head{align-items:flex-start}#my-performance #mp-period{max-width:48%;white-space:normal}#my-performance h2{font-size:19px}}

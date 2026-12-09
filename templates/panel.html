@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block view_assets %}<link rel="stylesheet" href="/static/personal-tasks.css?v=3"><script defer src="/static/personal-tasks.js?v=3"></script>{% endblock %}{% block content %}
+{% extends "base.html" %}{% block view_assets %}<link rel="stylesheet" href="/static/personal-tasks.css?v=3"><script defer src="/static/personal-tasks.js?v=3"></script><link rel="stylesheet" href="/static/personal-performance.css?v=1"><script defer src="/static/chart.umd.js"></script><script defer src="/static/personal-performance.js?v=1"></script>{% endblock %}{% block content %}
 {% if path == '/' %}
 {% include "partials/_home_tabs.html" %}<div class="home-panels">
 {% if permissions.get("dashboard",true) %}<section id="home-panel" data-tab-panel="panel">{% include "partials/_home_panel.html" %}</section>{% endif %}
