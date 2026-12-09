@@ -74,6 +74,12 @@ def serve(route):
                 route.fulfill(json=data)
         else:
             route.fulfill(body=templates.get_template("manuales.html").render(path=path,academy=data,academy_areas=["Sistemas"],compliance=[],staff=[],csrf="test",**context),content_type="text/html")
+    elif path=="/api/reportes/mi-desempeno":
+        period=parse_qs(urlsplit(route.request.url).query).get("period",["today"])[-1]
+        n={"today":2,"7d":5,"month":9}[period]
+        route.fulfill(json=dict(period=period,from_date="2026-12-01",to_date="2026-12-09",attended=n,pending=3,resolved=1,
+            sla=dict(percent=100,met=1,late=0,unknown=0),risk=dict(green=1,yellow=1,red=1,neutral=0),
+            mttr=dict(seconds=5400,samples=1,unknown=0),trend=dict(labels=["09/12"],attended=[n],resolved=[1])))
     elif path=="/api/reportes/preferencias":
         import bi_dashboard
         key=id(route.request.frame.page)
@@ -430,7 +436,18 @@ with sync_playwright() as playwright:
                 expect(page.get_by_role("tab",name="Programador")).to_have_attribute("data-asit-action","calendar-days")
                 assert page.locator("[data-home-tabs] button").count() == 4
                 assert page.locator(".activity-kpis article").count() == 8
-                assert page.locator("#home-panel table").count()==0
+                assert page.locator(".activity-kpis table").count()==0
+                expect(page.locator("#mp-attended")).to_have_text("2")
+                expect(page.locator("#mp-pending")).to_have_text("3")
+                expect(page.locator("#mp-mttr")).to_have_text("1 h 30 min")
+                expect(page.locator("#mp-sla")).to_have_text("100%")
+                expect(page.locator("#mp-period-label")).to_have_text("Hoy")
+                for label,n in (("Últimos 7 días","5"),("Mes actual","9"),("Hoy","2")):
+                    page.locator("#mp-period").tap()
+                    expect(page.locator("#mp-period-label")).to_have_text(label)
+                    expect(page.locator("#mp-attended")).to_have_text(n)
+                    expect(page.locator("#mp-pending")).to_have_text("3")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
                 expect(page.locator("[data-kpi=total] [data-kpi-value]")).to_have_text("1")
                 page.locator("[data-kpi=total]").tap()
                 expect(page.locator("#dashboard-drill")).to_be_visible()
