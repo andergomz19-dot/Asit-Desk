@@ -132,7 +132,7 @@ def match(db,message,mailbox,services,now):
             weak.add(iid);continue
         title=bool(m["subject"] and m["subject"]==subject_key(r["title"]))
         quoted=title and quote_match(m["body"],r["impact"])
-        if not (m["reply"] or quoted or not title):continue
+        if not (m["reply"] or quoted or not title or (not m["mid"] and trusted and r["address"].casefold()==address)):continue
         if trusted and r["address"].casefold()==address:strong.add(iid)
         else:weak.add(iid)
     # Historical tickets without metadata: an exact subject + quoted original
