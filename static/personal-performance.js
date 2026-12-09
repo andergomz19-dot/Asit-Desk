@@ -19,6 +19,8 @@ function render(d){current=d;for(const k of ['attended','pending','resolved'])se
  $('trend-empty').hidden=!!(d.attended||d.resolved);$('content').hidden=false;set('status',d.from_date.split('-').reverse().join('/')+' – '+d.to_date.split('-').reverse().join('/'));charts(d);}
 async function load(next){if(busy)return;busy=true;$('period').disabled=true;set('status','Cargando tus indicadores…');try{const r=await fetch('/api/reportes/mi-desempeno?period='+periods[next],{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});if(!r.ok)throw Error('No se pudieron consultar tus indicadores.');const d=await r.json();if(d.period!==periods[next])throw Error('Periodo inesperado');render(d);index=next;set('period-label',names[index]);$('period').setAttribute('aria-label','Cambiar periodo: '+names[index]);}catch(e){set('status','No se pudieron actualizar los indicadores. '+(current?'Se conserva la última consulta.':'Pulsa el botón para reintentar.'));}finally{busy=false;$('period').disabled=false;}}
 $('period').addEventListener('click',()=>load(current?(index+1)%periods.length:index));
+$('values-open').addEventListener('click',()=>$('values-dialog').showModal());
+$('values-close').addEventListener('click',()=>$('values-dialog').close());
 const panel=root.closest('[data-tab-panel]');let loaded=false;function activate(){if(!loaded&&!panel?.hidden){loaded=true;load(0);}else if(current&&!panel?.hidden){trend?.resize();ring?.resize();}}
 if(panel)new MutationObserver(activate).observe(panel,{attributes:true,attributeFilter:['hidden']});activate();
 })();

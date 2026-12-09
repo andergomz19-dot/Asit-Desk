@@ -950,6 +950,37 @@ with sync_playwright() as playwright:
         page.close()
         browser.close()
         browser=getattr(playwright,engine).launch()
+        # The activity dashboard must fit real desktop viewports without clipping.
+        for width,height in ((1024,768),(1280,720),(1366,768),(1920,1080)):
+            fit=browser.new_page(viewport={"width":width,"height":height},service_workers="block",reduced_motion="reduce")
+            fit.route("**/*",serve)
+            fit.goto("https://desk.test/")
+            expect(fit.locator("#mp-content")).to_be_visible()
+            expect(fit.locator("#mp-period-label")).to_have_text("Hoy")
+            fit.evaluate("document.fonts.ready")
+            for period in ("Hoy","Últimos 7 días","Mes actual"):
+                expect(fit.locator("#mp-period-label")).to_have_text(period)
+                sizes=fit.evaluate("""() => {
+                    const root=document.querySelector('#home-panel'), main=root.closest('main');
+                    const nodes=[...root.querySelectorAll('.sdesk-kpi-card,.mp-kpis article,.mp-chart,#my-performance #mp-content > .mp-footnote,#mp-period')];
+                    return {document:document.documentElement.scrollHeight,body:document.body.scrollHeight,viewport:innerHeight,
+                        mainScroll:main.scrollHeight,mainClient:main.clientHeight,rootBottom:root.getBoundingClientRect().bottom,
+                        outside:nodes.filter(n=>{let r=n.getBoundingClientRect();return r.bottom>innerHeight+2||r.top<0||r.right>innerWidth+2}).map(n=>n.className||n.id),
+                        clipped:nodes.filter(n=>n.scrollHeight>n.clientHeight+2).map(n=>n.className||n.id)};
+                }""")
+                assert sizes["document"]<=height+2 and sizes["body"]<=height+2 and sizes["rootBottom"]<=height+2 and not sizes["outside"] and not sizes["clipped"] and sizes["mainScroll"]<=sizes["mainClient"]+2,(engine,width,height,period,sizes)
+                fit.locator("#mp-period").click()
+            fit.locator("#mp-values-open").click()
+            expect(fit.locator("#mp-values-dialog")).to_be_visible()
+            expect(fit.locator("#mp-values")).to_contain_text("09/12")
+            fit.locator("#mp-values-close").click()
+            expect(fit.locator("#mp-values-dialog")).to_be_hidden()
+            fit.get_by_role("tab",name="Programador").click()
+            expect(fit.locator("#home-panel")).to_be_hidden()
+            fit.get_by_role("tab",name="Panel de información").click()
+            expect(fit.locator("#mp-content")).to_be_visible()
+            print(f"ACTIVITY_FIT_OK {engine} {width}x{height}",flush=True)
+            fit.close()
         desktop=browser.new_page(viewport={"width":1720,"height":864},service_workers="block",reduced_motion="reduce")
         desktop.route("**/*",serve)
         for width,height in ((1366,768),(1720,864)):
