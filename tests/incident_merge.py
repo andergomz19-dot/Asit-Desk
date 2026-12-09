@@ -1,0 +1,180 @@
+"""Synthetic, HTTP-level tests for merger, retention, permissions and mail routing."""
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+from cryptography.fernet import Fernet
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.pop("DATABASE_URL",None)
+        os.environ.pop("RAILWAY_ENVIRONMENT_ID",None)
+        os.environ.update(SQLITE_PATH=tmp+"/merge.sqlite",ADMIN_RFC="DEMO000101AAA",
+                          ASIT_SUPERUSER_RFC="DEMO000101AAA",ADMIN_INITIAL_PASSWORD="SoloPrueba12345")
+        if os.getenv("ASIT_AUDIT_POSTGRES")=="1":
+            os.environ["ASIT_SECURITY_KEY"]=Fernet.generate_key().decode()
+            import psycopg2
+            dsn="postgresql://asit_test:asit_test@127.0.0.1:5432/asit_test"
+            with psycopg2.connect(dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("CREATE SCHEMA merge_test")
+            os.environ["DATABASE_URL"]=dsn+"?options=-csearch_path%3Dmerge_test"
+        import desk, bi
+        desk.initialize()
+        db=desk.DB()
+        now=int(time.time())
+        root=desk.superuser.owner_id(db)
+        db.run("UPDATE users SET first_login=0 WHERE id=?",root)
+        def new_user(rfc,role):
+            return db.one("""INSERT INTO users(rfc,name,department,role,password,first_login)
+                VALUES(?,?,'Redes Farmacia',?,'test',0) RETURNING id""",rfc,rfc,role)["id"]
+        admin=new_user("TEST000101ABC","Administrador")
+        supervisor=new_user("TEST000102ABC","Supervisor")
+        agent=new_user("TEST000103ABC","Agente")
+        other=new_user("TEST000104ABC","Usuario")
+        pid=db.one("INSERT INTO projects(name,description,owner) VALUES('QA merge','',?) RETURNING id",root)["id"]
+        for uid in (root,admin,supervisor,agent):
+            db.run("INSERT INTO members VALUES(?,?)",pid,uid)
+        for key,actor in (("root",root),("admin",admin),("supervisor",supervisor),("agent",agent),("other",other)):
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(key),actor,"csrf",now+7200)
+            desk.security.record_session(db,desk.digest(key),now,True)
+
+        def ticket(title,client="pemex",state="En atención",start=now):
+            iid=desk.issue_lifecycle.create(db,pid,title,"Descripción ficticia","Media",state,root,None,start)
+            desk.assign_folio(db,iid,client)
+            db.run("INSERT INTO issue_clients VALUES(?,?)",iid,client)
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,root,"Alta original",start)
+            return iid
+
+        keep=ticket("Folio que se conserva",start=now-1400)
+        duplicate=ticket("Folio duplicado sintético",start=now-3000)
+        incompatible=ticket("Cliente diferente","cnbv")
+        terminal=ticket("Folio cerrado",state="Cerrada")
+        extra=ticket("Otra posible duplicada")
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",keep,"official-sla-8","Redes Farmacia")
+        desk.sla_catalog.update(db,dict(db.one("SELECT * FROM issues WHERE id=?",keep),area="",kind=""),
+                                "Redes Farmacia","official-sla-8","En atención",root,now-1300,desk.Notice)
+        prior=dict(db.one("SELECT * FROM issues WHERE id=?",keep))
+        sla=dict(db.one("SELECT * FROM issue_sla WHERE issue=?",keep))
+        event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                     duplicate,root,"Nota interna preservada",now-100)["id"]
+        db.run("INSERT INTO internal_events VALUES(?)",event)
+        fid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",
+                   duplicate,"prueba.txt",b"archive file")["id"]
+        db.conn.commit()
+
+        def call(path, payload=None, key="root", token="csrf", status=200, as_json=True):
+            path,_,query=path.partition("?")
+            raw=(json.dumps(payload) if as_json else urlencode(dict(csrf=token,**payload))).encode() if payload is not None else b""
+            result=[]
+            environ=dict(PATH_INFO=path,QUERY_STRING=query,REQUEST_METHOD="POST" if payload is not None else "GET",
+                         CONTENT_LENGTH=str(len(raw)),HTTP_COOKIE="desk="+key,HTTP_X_CSRFTOKEN=token,
+                         CONTENT_TYPE="application/json" if as_json else "application/x-www-form-urlencoded")
+            environ["wsgi.input"]=io.BytesIO(raw)
+            page=b"".join(desk.application(environ,lambda s,h:result.append(int(s.split()[0]))))
+            assert result==[status],(path,key,result,page[:400])
+            return page
+        api="/api/admin/incidencias/unir-seleccion"
+        def payload(main,*ids):
+            return dict(principal=main,confirmed=True,selection=[dict(id=i,version=db.one("SELECT updated FROM issues WHERE id=?",i)["updated"]) for i in (main,*ids)])
+        data=payload(keep,duplicate)
+        assert b"merge-incident-selection" in call("/incidencias")
+        for role in ("admin","supervisor","agent","other"):
+            assert b'merge-incident-selection' not in call("/incidencias",key=role)
+            call(api,data,key=role,status=403)
+        call(api,data,token="incorrecto",status=403)
+        stale=payload(keep,duplicate)
+        stale["selection"][1]["version"]-=1
+        call(api,stale,status=409)
+        call(api,payload(keep,duplicate,incompatible),status=400)
+        call(api,payload(terminal,duplicate),status=400)
+        public=ticket("Con código privado")
+        db.run("INSERT INTO public_reports VALUES(?,?,?)",public,"sintetico","Solicitante QA")
+        db.conn.commit()
+        call(api,payload(keep,public),status=400)
+        assert not db.one("SELECT 1 FROM issue_merges")
+        original_counts={table:db.one("SELECT COUNT(*) AS n FROM "+table)["n"] for table in ("events","issues","mail_out")}
+        assert json.loads(call(api,data))["merged"]==1
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",keep))==prior
+        assert dict(db.one("SELECT * FROM issue_sla WHERE issue=?",keep))==sla
+        assert all(db.one("SELECT COUNT(*) AS n FROM "+table)["n"]==count for table,count in original_counts.items())
+        assert db.one("SELECT actor FROM issue_merges WHERE duplicate=?",duplicate)["actor"]==root
+        assert b"Folio duplicado sint" not in call("/incidencias?estado=__all_states__")
+        assert b"Folio duplicado sint" not in call("/incidencias/gestion-masiva")
+        assert duplicate not in {r["id"] for r in bi.records(db,root,True,now)}
+        assert b"Folios unidos" in call(f"/incidencias/{keep}?resultado=unida")
+        assert b"Nota interna preservada" in call(f"/incidencias/{duplicate}")
+        assert call(f"/incidencias/{duplicate}/archivos/{fid}")==b"archive file"
+        call(f"/incidencias/{duplicate}",key="other",status=404)
+        call(f"/incidencias/{duplicate}/archivos/{fid}",key="other",status=404)
+        call(f"/incidencias/{duplicate}",{"body":"No se debe guardar"},status=409,as_json=False)
+        call(api,data,status=409)
+        call(api,payload(extra,keep),status=409)
+        assert not db.one("SELECT 1 FROM mail_out")
+        print("PASS permisos, archivo y archivos, BI, atomicidad, sin correos y SLA intacto.")
+
+        mailmain=ticket("Principal de correo")
+        maildup=ticket("Duplicada de correo")
+        maildifferent=ticket("Otro solicitante")
+        for iid,email,thread in ((mailmain,"qa@example.test","principal"),(maildup,"qa@example.test","dup"),(maildifferent,"other@example.test","other")):
+            db.run("INSERT INTO mail_threads VALUES(?,?,?)",iid,email,"tag-"+thread)
+            db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,desk.maildesk.MAILBOX+":"+thread,thread)
+        db.conn.commit()
+        call(api,payload(mailmain,maildup,maildifferent),status=400)
+        assert json.loads(call(api,payload(mailmain,maildup)))["merged"]==1
+        message=dict(id="msg-new-dup",conversationId="dup",subject="RE: Duplicada",body={"content":"Respuesta ficticia"},
+                     **{"from":{"emailAddress":{"address":"qa@example.test"}}})
+        desk.maildesk.receive(db,message)
+        assert db.one("SELECT issue FROM issue_chat WHERE message=?","Respuesta ficticia")["issue"]==mailmain
+        assert db.one("SELECT message FROM outlook_threads WHERE issue=?",mailmain)["message"]=="principal"
+        assert db.one("SELECT message FROM outlook_threads WHERE issue=?",maildup)["message"]=="msg-new-dup"
+        print("PASS respuestas entrantes de hilos unidos y separación entre solicitantes.")
+        if os.getenv("ASIT_MERGE_BROWSER"):
+            import threading
+            from wsgiref.simple_server import make_server
+            from playwright.sync_api import sync_playwright
+            ui_main=ticket("Principal del navegador")
+            ui_dup=ticket("Duplicada del navegador")
+            db.conn.commit()
+            def local_app(environ, start):
+                environ["wsgi.url_scheme"]="https" if desk.PG else "http"
+                return desk.application(environ,start)
+            with make_server("127.0.0.1",0,local_app) as server, sync_playwright() as pw:
+                worker=threading.Thread(target=server.serve_forever,daemon=True)
+                worker.start()
+                url=f"http://127.0.0.1:{server.server_port}"
+                browser=pw.chromium.launch(executable_path=os.getenv("ASIT_CHROMIUM_PATH") or None,args=["--no-sandbox"])
+                try:
+                    page=browser.new_page(viewport={"width":1280,"height":900})
+                    page.context.add_cookies([dict(name="desk",value="root",url=url)])
+                    page.goto(url+"/incidencias")
+                    welcome=page.locator("#tour-welcome")
+                    welcome.wait_for(state="visible")
+                    page.locator("#tour-later").click()
+                    welcome.wait_for(state="hidden")
+                    for iid in (ui_main,ui_dup):
+                        page.locator(f'tr[data-id="{iid}"] .incident-row-check').check()
+                    page.get_by_role("button",name="Unir incidencias",exact=True).click()
+                    page.get_by_label("Folio principal",exact=True).select_option(str(ui_main))
+                    page.get_by_label("Confirmo que los demás folios son duplicados.").check()
+                    page.get_by_role("button",name="Confirmar unión",exact=True).click()
+                    page.wait_for_url("**/incidencias/"+str(ui_main)+"?resultado=unida")
+                    assert page.get_by_text("Incidencias unidas correctamente.",exact=False).is_visible()
+                    page.get_by_role("link",name="Duplicada del navegador",exact=False).click()
+                    assert page.get_by_text("Historial · Solo lectura").is_visible()
+                    page.goto(url+"/incidencias?estado=__all_states__")
+                    assert page.locator(f'tr[data-id="{ui_dup}"]').count()==0
+                    print("PASS recorrido real en Chromium: marcar, confirmar, abrir historial y ocultar duplicado.")
+                finally:
+                    browser.close()
+                    server.shutdown()
+                    worker.join()
+        db.conn.close()
+
+if __name__=="__main__":
+    main()

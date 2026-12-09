@@ -29,6 +29,11 @@
       </div>
     </header>
 
+    {% if merge_success %}<p class="issue-success" role="status">Incidencias unidas correctamente. El folio principal conserva sus tiempos.</p>{% endif %}
+    {% if merged_folios %}<details class="card sdp-merged-folios" {{'open' if merge_success}}>
+      <summary>Folios unidos ({{merged_folios|length}})</summary>
+      <ul>{% for m in merged_folios %}<li><a href="/incidencias/{{m.id}}">{{m.folio or m.id}} · {{m.title}}</a> <small>Unido el {{m.stamp|fecha}}</small></li>{% endfor %}</ul>
+    </details>{% endif %}
     <div class="sdp-tabs-wrap" data-sdp-tabs>
       <div class="sdp-tablist" focusgroup="tablist nomemory" aria-label="Secciones de la incidencia">
         <button type="button" id="sdp-tab-conv" data-sdp-tab="conversacion" aria-selected="true" focusgroupstart>Conversación</button>
