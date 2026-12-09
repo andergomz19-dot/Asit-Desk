@@ -172,7 +172,12 @@ def serve(route):
             headers={"Content-Security-Policy":"default-src 'self'; img-src 'self' data:"})
     elif path=="/incidencias/9/cc-sugerencias":
         assert route.request.method == "GET"
-        route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
+        query=parse_qs(urlsplit(route.request.url).query)
+        if query.get("validate")==["1"]:
+            blocked="interno@example.test" in [x.strip().lower() for x in query.get("q",[""])[-1].split(",")]
+            route.fulfill(json=dict(blocked=blocked,message="El correo interno@example.test pertenece a Usuario interno QA. Retira esa dirección del CC y reasigna la incidencia." if blocked else ""))
+        else:
+            route.fulfill(json={"suggestions":[{"name":"Contacto de prueba","email":"cc.prueba@example.test"}]})
     elif path=="/incidencias/9/quick-update":
         payload=route.request.post_data_json
         if payload["campo"]=="estatus":
@@ -321,7 +326,16 @@ with sync_playwright() as playwright:
         expect(cc_page.get_by_role("option",name="Contacto de prueba · cc.prueba@example.test")).to_be_visible()
         cc.press("ArrowDown");cc.press("Enter")
         expect(cc).to_have_value("cc.prueba@example.test")
+        cc.fill("cc.prueba@example.test,INTERNO@example.test")
+        alert=cc_page.locator("#issue-cc-registered-alert")
+        expect(alert).to_be_visible()
+        expect(alert).to_contain_text("Usuario interno QA")
+        expect(alert).to_contain_text("reasigna la incidencia")
+        assert not cc.evaluate("e=>e.checkValidity()")
+        cc_page.locator("#issue-cc-follow").focus()
+        expect(alert).to_be_visible()
         cc.fill("cc.prueba@example.test,otro@example.test")
+        expect(alert).to_be_hidden()
         assert cc.evaluate("e=>e.checkValidity()")
         assert cc_page.evaluate("new FormData(document.querySelector('#issue-follow-form')).get('cc_email')")=="cc.prueba@example.test,otro@example.test"
         # Native select avoids iOS checkbox activation quirks; validate the real submitted values.

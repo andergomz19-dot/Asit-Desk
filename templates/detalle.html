@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=8"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261208-modal4"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=9"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261209-cc1"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
 {% set folio_num = item.folio or item.id %}
@@ -281,7 +281,7 @@
             <details class="issue-reply-options sdp-cc-compact">
               <summary><span>CC (copias)</span><small>Opcional</small></summary>
               <div class="issue-cc-field sdp-cc-grid">
-                <label for="issue-cc-email"><span>Correos</span><input type="email" multiple id="issue-cc-email" name="cc_email" maxlength="5100" inputmode="email" autocomplete="off" spellcheck="false" placeholder="Nombre o correo, separados por coma" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias"></label>
+                <label for="issue-cc-email"><span>Correos</span><input type="email" multiple id="issue-cc-email" name="cc_email" maxlength="5100" inputmode="email" autocomplete="off" spellcheck="false" placeholder="Nombre o correo, separados por coma" data-cc-url="/incidencias/{{item.id}}/cc-sugerencias" aria-describedby="issue-cc-registered-alert"><small id="issue-cc-registered-alert" role="alert" hidden></small></label>
                 <label class="issue-cc-follow" for="issue-cc-follow"><span>Seguimiento</span><select id="issue-cc-follow" name="cc_follow"><option value="1" selected>Mantener en seguimiento</option><option value="0">Solo esta respuesta</option></select></label>
               </div>
             </details>

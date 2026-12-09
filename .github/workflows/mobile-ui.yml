@@ -37,6 +37,7 @@ jobs:
       - run: python tests/security.py
       - run: python tests/iam.py
       - run: python tests/personal_tasks.py
+      - run: python tests/cc_registered_users.py
       - run: python tests/personal_performance.py
       - run: python tests/classifications.py
       - run: python tests/sla_bulk.py
