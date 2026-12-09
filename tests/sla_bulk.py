@@ -21,7 +21,11 @@ def main():
         from openpyxl import load_workbook
         desk.initialize()
         db=desk.DB()
-        assert len([r for r in sla_catalog.all_records(db) if r["code"].startswith("official-sla-")])==24
+        official=[r for r in sla_catalog.all_records(db) if r["code"].startswith("official-sla-")]
+        # Production extended the catalogue after the original 24-entry fixture.
+        expected={(area,track,name,days) for area,track,name,days in sla_catalog.SEED}
+        assert len(official)==len(expected)
+        assert {(r["department_name"],r["subarea"],r["name"],r["duration"]) for r in official}==expected
         assert sla_catalog.seed(db)==0
         db.run("UPDATE users SET first_login=0 WHERE id=1")
         now=int(time.time())
