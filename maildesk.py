@@ -649,7 +649,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if iid and not db.one("SELECT issue FROM mail_threads WHERE issue=?",iid):
             raise ValueError("La incidencia seleccionada ya no está disponible.")
         thread={"issue":iid} if iid else None
-    elif automatic or address in services:
+    elif automatic:
         thread=db.one("""SELECT t.issue FROM outlook_threads o JOIN mail_threads t ON t.issue=o.issue
             WHERE o.conversation=? AND t.address=?""",conversation,address)
     else:
@@ -739,7 +739,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         if not automatic and not is_service_address(db,address):
             link=ensure_chat_link(db,iid,address)
             db.run("INSERT INTO mail_out(issue,body) VALUES(?,?)", iid, f"Registramos tu solicitud con el folio {folio}.\nEstado actual: {state}.\nContinúa la conversación con el equipo de soporte en este enlace privado:\n{link}")
-    if not automatic and address not in services:
+    if not automatic:
         mail_correlation.remember(db,key,iid,message,services,now,origin=not bool(thread))
     if identity:
         db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
