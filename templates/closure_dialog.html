@@ -1,9 +1,31 @@
-<section id="closure-inline" aria-labelledby="closure-title" hidden><div class="closure-head"><h2 id="closure-title">Clasificación de resolución</h2><p id="closure-target"></p></div>
-<div class="closure-fields">
-<label>Cliente *<select disabled name="closure_client"></select></label>
-<label>Persona que resolvió la incidencia *<select disabled name="closure_resolver"></select></label>
-<label>Área encargada *<select disabled name="closure_area"></select></label>
-<label>Clasificación de cierre del área *<select disabled name="closure_classification"></select></label>
-<label>Tipo de solución *<select disabled name="closure_solution"></select></label>
-<p class="closure-send-note">Al pulsar Enviar se enviará la respuesta redactada y los archivos adjuntos al cliente.</p>
-</div><p id="closure-error" role="alert"></p></section>
+<div id="closure-summary" class="sdp-closure-summary" hidden>
+  <span class="sdp-closure-summary-text" id="closure-summary-text">Clasificación de resolución lista.</span>
+  <button type="button" id="open-closure-modal" class="sdp-closure-edit-btn">Editar clasificación</button>
+</div>
+<dialog id="closure-modal" class="sdesk-filters-dialog sdp-closure-dialog" aria-labelledby="closure-title">
+  <div class="filters-shell">
+    <header class="filters-head">
+      <div>
+        <h1 id="closure-title">Clasificación de resolución</h1>
+        <small id="closure-target">Completa los datos para resolver la incidencia.</small>
+      </div>
+      <button type="button" id="close-closure-modal" class="sdp-modal-close" aria-label="Cerrar clasificación">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    <div class="filters-body">
+      <div class="sdesk-filter-grid sdp-closure-grid">
+        <label class="sdesk-field"><span>Cliente *</span><select disabled name="closure_client"></select></label>
+        <label class="sdesk-field"><span>Persona que resolvió la incidencia *</span><select disabled name="closure_resolver"></select></label>
+        <label class="sdesk-field"><span>Área encargada *</span><select disabled name="closure_area"></select></label>
+        <label class="sdesk-field"><span>Clasificación de cierre del área *</span><select disabled name="closure_classification"></select></label>
+        <label class="sdesk-field sdp-closure-full"><span>Tipo de solución *</span><select disabled name="closure_solution"></select></label>
+      </div>
+      <p class="closure-send-note">Es obligatorio escribir una respuesta al cliente para resolver o cerrar. Guarda la clasificación y después pulsa Enviar.</p>
+    </div>
+    <footer class="filters-foot">
+      <button type="button" id="cancel-closure-modal">Cancelar</button>
+      <button type="button" id="save-closure-modal" class="primary">Guardar</button>
+    </footer>
+  </div>
+</dialog>

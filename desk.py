@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import incident_triage as triage
 import issue_lifecycle
+import incident_merge
 import superuser
 import zoho_import
 import routing_policy
@@ -395,6 +396,7 @@ def initialize():
             for issue,actor in actors.items():
                 db.run("INSERT INTO resolutions VALUES(?,?) ON CONFLICT DO NOTHING",issue,actor)
         maildesk.install(db, ident)
+        incident_merge.install(db)
         portal_chat.install(db, ident)
         workflow.install(db,binary,ident)
         triage.install(db)
@@ -779,6 +781,12 @@ def portal(db, env, append_header):
         if iam_api or path.startswith(("/api/academia/","/api/reportes/","/api/tareas")) or path=="/api/ayuda":
             raise Notice("Cambia tu contraseña antes de continuar.",403)
         return redirect("/clave")
+    if path=="/api/admin/incidencias/unir-seleccion":
+        if method!="POST":
+            raise Notice("Método no disponible.",405)
+        result=incident_merge.merge(db,uid,form,now,PG,Notice)
+        env["desk.action"]="Unión de "+str(result["merged"])+" duplicadas al folio "+result["folio"]
+        return 200,[("Content-Type","application/json")],json.dumps(result).encode()
     if path=="/api/admin/incidencias/eliminar-seleccion":
         if not permissions["admin_delete"]:
             raise Notice("Solo los administradores pueden eliminar incidencias.",403)
@@ -807,7 +815,8 @@ def portal(db, env, append_header):
         if not ids:
             raise Notice("Selección inválida.")
         updated_ids=[]
-        for iid in ids:
+        for iid in sorted(ids):
+            incident_merge.writable(db,iid,Notice)
             row=db.one("SELECT id,state,updated FROM issues WHERE id=?",iid)
             if not row:
                 continue
@@ -848,7 +857,10 @@ def portal(db, env, append_header):
             raise Notice("Selección inválida.")
         targets=[]
         kind_name=""
-        for iid in ids:
+        for iid in sorted(ids):
+            if not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
+                continue
+            incident_merge.writable(db,iid,Notice)
             row=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
                 FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?""",iid)
             if not row or not routing_policy.can_view_issue(db,uid,admin,iid):
@@ -1123,6 +1135,7 @@ def portal(db, env, append_header):
                 issue=db.one(issue_fields+assignment_scope+" AND i.id=?",*args,iid)
                 if not issue:
                     raise Notice("La incidencia ya no está disponible para asignar a esta persona.",404)
+                incident_merge.writable(db,iid,Notice)
                 result=db.run("""UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?
                     AND state NOT IN ('Resuelta','Cerrada')
                     AND EXISTS(SELECT 1 FROM members m WHERE m.project=issues.project AND m.uid=?)""",
@@ -1256,6 +1269,7 @@ def portal(db, env, append_header):
             raise Notice("Solo administración puede revisar la correlación de correos.",403)
         if method=="POST":
             try:
+                if PG:db.one("SELECT pg_advisory_xact_lock(71833421)")
                 maildesk.mail_correlation.resolve_review(db,form.get("message",""),form.get("decision",""))
             except ValueError as exc:
                 raise Notice(str(exc))
@@ -1498,7 +1512,12 @@ def portal(db, env, append_header):
     if chat:
         iid = int(chat[1])
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
-        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid) or (not permissions["manage"] and issue["reporter"] != uid):
+        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid,archived=True) or (not permissions["manage"] and issue["reporter"] != uid):
+            raise Notice("Conversación no disponible.",404)
+        if method=="POST":
+            incident_merge.lock(db,iid)
+        if incident_merge.principal(db,iid) is not None and not (
+                permissions["manage"] and permissions["ticket_chat"] and incident_merge.has_private_followup(db,iid)):
             raise Notice("Conversación no disponible.",404)
         if method=="POST":
             access_policy.require(permissions,"respond",Notice)
@@ -1509,7 +1528,7 @@ def portal(db, env, append_header):
     if download and method == "GET":
         iid, fid = map(int, download.groups())
         issue = db.one("SELECT project FROM issues WHERE id=?", iid)
-        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid):
+        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
             raise Notice("Archivo no disponible.", 404)
         file = db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=? AND (?=1 OR id NOT IN(SELECT file FROM internal_files))", iid, fid,int(permissions["manage"]))
         if not file:
@@ -1535,7 +1554,7 @@ def portal(db, env, append_header):
         if method=="POST":
             results=bulk_incidents.execute(db,form,issue_query,uid,admin,permissions,STATES,active_priorities,now,Notice)
             env["desk.action"]="Gestión masiva: "+str(sum(r["ok"] for r in results))+" incidencias actualizadas"
-        items=db.rows(issue_query+" WHERE i.state NOT IN ('Resuelta','Cerrada') ORDER BY i.updated DESC,i.id DESC LIMIT 100")
+        items=db.rows(issue_query+" WHERE "+incident_merge.ACTIVE+" AND i.state NOT IN ('Resuelta','Cerrada') ORDER BY i.updated DESC,i.id DESC LIMIT 100")
         return page("bulk_incidents.html",**ctx,issues=items,results=results,solutions=closure_catalog.directory(db,uid)["solutions"])
     deletion = re.fullmatch(r"/incidencias/([1-9][0-9]{0,8})/eliminar",path)
     if deletion:
@@ -1555,8 +1574,12 @@ def portal(db, env, append_header):
     if quick and method=="POST":
         if not permissions["manage"]:
             raise Notice("No tienes permiso para gestionar incidencias.",403)
-        item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
-        if not item or not routing_policy.can_view_issue(db,uid,admin,item["id"]):
+        iid=int(quick[1])
+        if not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
+            raise Notice("Incidencia no disponible.",404)
+        incident_merge.writable(db,iid,Notice)
+        item=db.one(issue_query+" WHERE i.id=?",iid)
+        if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Incidencia no disponible.",404)
         if form.get("campo")=="estatus" and not permissions["admin_status"]:
             raise Notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
@@ -1583,8 +1606,30 @@ def portal(db, env, append_header):
     if match:
         iid = int(match[1])
         item = db.one(issue_query+" WHERE i.id=?",iid)
-        if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
+        if not item or not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
             raise Notice("Incidencia no disponible.",404)
+        if method=="POST":
+            incident_merge.writable(db,iid,Notice)
+        target=incident_merge.principal(db,iid)
+        if target is not None:
+            internal=int(permissions["manage"])
+            archive_events=db.rows("""SELECT e.body,e.stamp,u.name FROM events e JOIN users u ON u.id=e.author
+                WHERE e.issue=? AND (?=1 OR NOT EXISTS(SELECT 1 FROM internal_events x WHERE x.event=e.id))
+                ORDER BY e.stamp,e.id""",iid,internal)
+            archive_messages=db.rows("SELECT speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY stamp,id",iid) if permissions["ticket_chat"] and (internal or item["reporter"]==uid) else []
+            archive_files=db.rows("""SELECT f.id,f.filename FROM issue_files f WHERE f.issue=?
+                AND (?=1 OR NOT EXISTS(SELECT 1 FROM internal_files k WHERE k.file=f.id)) ORDER BY f.id""",iid,internal)
+            main=db.one("SELECT folio FROM issue_folios WHERE issue=?",target) if routing_policy.can_view_issue(db,uid,admin,target) else None
+            return page("incidencia_unida.html",**ctx,item=item,history=archive_events,messages=archive_messages,
+                        archives=archive_files,main_id=target if main else None,main=main,
+                        private_chat=permissions["manage"] and permissions["ticket_chat"] and incident_merge.has_private_followup(db,iid))
+        ctx["merged_folios"]=[
+            row for row in db.rows("""SELECT im.duplicate AS id,im.stamp,i.title,f.folio FROM issue_merges im
+                JOIN issues i ON i.id=im.duplicate LEFT JOIN issue_folios f ON f.issue=i.id
+                WHERE im.principal=? ORDER BY im.stamp,im.duplicate""",iid)
+            if permissions["manage"] and routing_policy.can_view_issue(db,uid,admin,row["id"],archived=True)
+        ]
+        ctx["merge_success"]=bool(ctx["merged_folios"] and parse_qs(env.get("QUERY_STRING","")).get("resultado")==["unida"])
         team = db.rows("""SELECT u.id,u.name FROM users u WHERE
             (u.active=1 AND u.password<>'disabled' AND (u.role=? OR EXISTS(SELECT 1 FROM members m WHERE m.project=? AND m.uid=u.id)))
             OR u.id=? ORDER BY u.name""",superuser.root_role(db),item["project"],item["assignee"])
@@ -1682,8 +1727,6 @@ def portal(db, env, append_header):
             if files:access_policy.require(permissions,"attach",Notice)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
-            if closing and not body.strip():
-                raise Notice("La respuesta es obligatoria para resolver o cerrar la incidencia.")
             mode="client" if closing else form.get("mode","client")
             if mode not in ("client","internal") or (mode=="internal" and not manage):
                 raise Notice("Opción de respuesta no disponible.",403)
@@ -1703,7 +1746,7 @@ def portal(db, env, append_header):
                 if re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I):
                     raise Notice("Quita el enlace privado de seguimiento antes de enviar una copia CC.")
             state_change=manage and form.get("state",item["state"])!=item["state"]
-            if mode=="client" and manage and not body and not files and (closing or not state_change) and not any(k in form for k in ("priority","assignee","area","kind")):
+            if mode=="client" and manage and not body and not files and not state_change and not any(k in form for k in ("priority","assignee","area","kind")):
                 raise Notice("Escribe una respuesta para el cliente.")
             if manage and mode=="client" and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
@@ -1886,7 +1929,7 @@ def portal(db, env, append_header):
         eligible_ids={int(u["id"]) for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
         if manage and not item["assignee"] and eligible_ids:
             candidates=db.rows("""SELECT u.id,u.name,COUNT(i.id) AS workload FROM members m
-                JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada')
+                JOIN users u ON u.id=m.uid LEFT JOIN issues i ON i.assignee=u.id AND i.state NOT IN ('Resuelta','Cerrada') AND NOT EXISTS (SELECT 1 FROM issue_merges im WHERE im.duplicate=i.id)
                 WHERE m.project=? AND u.role='Agente' AND u.active=1 AND u.password<>'disabled' GROUP BY u.id,u.name ORDER BY COUNT(i.id),u.name,u.id""",item["project"])
             suggested=next((u for u in candidates if u["id"] in eligible_ids),None)
         if item["priority"] not in active_priorities:
@@ -1929,6 +1972,7 @@ def portal(db, env, append_header):
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}
         per_page=50
+        ctx["can_merge"]=admin and user["role"]==superuser.ROLE
         raw_page=query.get("page","1")
         page_num=int(raw_page) if raw_page.isdigit() and int(raw_page)>=1 else 1
         clauses=[visibility]

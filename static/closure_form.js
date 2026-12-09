@@ -1,12 +1,16 @@
 (() => {
   'use strict';
-  const section=document.querySelector('#closure-inline'), detail=document.querySelector('#closure-detail-data');
-  if(!section||!detail) return;
+  const dialog=document.querySelector('#closure-modal'), detail=document.querySelector('#closure-detail-data');
+  if(!dialog||!detail) return;
   const data=JSON.parse(detail.textContent),follow=detail.closest('form');
   const state=follow.elements.namedItem('state'),body=follow.elements.namedItem('body'),send=follow.querySelector('button[value="send"]');
-  const error=section.querySelector('#closure-error'),followError=follow.querySelector('#issue-follow-error');
+  const followError=follow.querySelector('#issue-follow-error');
+  const summary=follow.querySelector('#closure-summary'),summaryText=follow.querySelector('#closure-summary-text');
+  const openBtn=follow.querySelector('#open-closure-modal'),closeBtn=dialog.querySelector('#close-closure-modal');
+  const cancelBtn=dialog.querySelector('#cancel-closure-modal'),saveBtn=dialog.querySelector('#save-closure-modal');
   const catalog=data.catalog;
-  let saving=false, blocked=false,initialized=false;
+  let saving=false, initialized=false, confirmed=false;
+  let previousState=state.value;
   const terminal=s=>['Resuelta','Cerrada'].includes(s);
   const required=()=>terminal(state.value)&&state.value!==data.state;
   const norm=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
@@ -19,30 +23,62 @@
     if(el.dataset.locked==='1'){const option=el.selectedOptions[0];el.replaceChildren(option);}
     return el;
   }
-  function showClassification(){
-    const show=required();
-    if(show&&!initialized){
-      select('client',Object.entries(catalog.clients),data.client,true);
-      select('resolver',catalog.people.map(x=>[x.id,x.name]),data.assignee,true);
-      const areaMatch=catalog.areas.find(a=>norm(a.name)===norm(data.area));
-      const areaField=select('area',catalog.areas.map(x=>[x.code,x.name]),areaMatch?.code,true);
-      areaField.dataset.locked='1';
-      select('solution',catalog.solutions.map(x=>[x.code,x.name]),'');
-      const choices=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===String(data.project))&&c.areas.some(a=>norm(a)===norm(data.area)));
-      select('classification',choices.map(c=>[c.code,(c.subarea?c.subarea+' · ':'')+c.name]),data.kind,true);
-      blocked=!areaMatch||!choices.length||!catalog.people.length||!catalog.solutions.length;
-      error.textContent=!areaMatch||!choices.length?'Clasifica el área de la incidencia en la bandeja antes de resolverla.':!catalog.people.length?'No hay personas autorizadas del área con acceso al proyecto.':!catalog.solutions.length?'No hay tipos de solución activos.':'';
-      initialized=true;
-    }
-    section.hidden=!show;
-    section.querySelectorAll('select').forEach(el=>{
-      el.disabled=!show||el.dataset.locked==='1';
-      el.required=show&&!el.disabled;
+  function initFields(){
+    if(initialized)return;
+    select('client',Object.entries(catalog.clients),data.client,true);
+    select('resolver',catalog.people.map(x=>[x.id,x.name]),data.assignee,true);
+    const areaMatch=catalog.areas.find(a=>norm(a.name)===norm(data.area));
+    const areaField=select('area',catalog.areas.map(x=>[x.code,x.name]),areaMatch?.code,true);
+    areaField.dataset.locked='1';
+    select('solution',catalog.solutions.map(x=>[x.code,x.name]),'');
+    const choices=(catalog.classifications||[]).filter(c=>(c.project===null||String(c.project)===String(data.project))&&c.areas.some(a=>norm(a)===norm(data.area)));
+    select('classification',choices.map(c=>[c.code,(c.subarea?c.subarea+' · ':'')+c.name]),data.kind,true);
+    initialized=true;
+  }
+  function syncSelectStates(active){
+    dialog.querySelectorAll('select').forEach(el=>{
+      el.disabled=!active||el.dataset.locked==='1';
+      el.required=active&&!el.disabled;
     });
-    body.required=show;
-    section.querySelector('#closure-target').textContent='Nuevo estado: '+state.value+' · Completa los datos y pulsa Enviar.';
-    send.disabled=saving||(show&&blocked);
-    if(!show){body.removeAttribute('aria-invalid');followError.textContent='';}
+  }
+  function updateSummary(){
+    const active=required();
+    if(summary){
+      summary.hidden=!(active&&confirmed);
+      if(active&&confirmed&&summaryText){
+        const sol=follow.elements.namedItem('closure_solution');
+        const solLabel=sol?.selectedOptions?.[0]?.textContent?.trim()||'';
+        summaryText.textContent='Clasificación lista ('+state.value+(solLabel?' · '+solLabel:'')+')';
+      }
+    }
+  }
+  function openModal(){
+    initFields();
+    syncSelectStates(true);
+    dialog.querySelector('#closure-target').textContent='Nuevo estado: '+state.value+' · Completa los datos y pulsa Guardar.';
+    if(!dialog.open){
+      dialog.showModal();
+      const firstEditable=dialog.querySelector('select:not(:disabled)');
+      if(firstEditable)firstEditable.focus();
+    }
+  }
+  function showClassification(shouldOpen=false){
+    const show=required();
+    if(show){
+      initFields();
+      syncSelectStates(true);
+      body.required=false;
+      if(shouldOpen)openModal();
+    }else{
+      confirmed=false;
+      syncSelectStates(false);
+      body.required=false;
+      body.removeAttribute('aria-invalid');
+      followError.textContent='';
+      if(dialog.open)dialog.close('reset');
+    }
+    updateSummary();
+    send.disabled=saving;
   }
   const reassignment = follow.querySelector('#issue-reassign');
   const area = follow.elements.namedItem('reassignment_area');
@@ -56,20 +92,55 @@
     area.required=active;
     send.textContent=active?'Confirmar reasignación':idleLabel;
   }
-  state.addEventListener('change',()=>{showClassification();showReassignment();});
+  if(saveBtn){
+    saveBtn.addEventListener('click',()=>{
+      const selects=[...dialog.querySelectorAll('select:not(:disabled)')];
+      for(const el of selects){
+        if(!el.reportValidity()){el.focus();return;}
+      }
+      confirmed=true;
+      previousState=state.value;
+      dialog.close('save');
+      updateSummary();
+    });
+  }
+  const dismissModal=()=>{if(dialog.open)dialog.close('cancel');};
+  if(closeBtn)closeBtn.addEventListener('click',dismissModal);
+  if(cancelBtn)cancelBtn.addEventListener('click',dismissModal);
+  if(openBtn)openBtn.addEventListener('click',()=>{if(required())openModal();});
+  dialog.addEventListener('close',()=>{
+    const rv=dialog.returnValue;
+    dialog.returnValue='';
+    if(rv!=='save'&&rv!=='reset'&&required()&&!confirmed){
+      state.value=previousState;
+      showClassification(false);
+      showReassignment();
+    }
+  });
+  state.addEventListener('change',()=>{
+    if(!required())previousState=state.value;
+    showClassification(true);
+    showReassignment();
+  });
   showReassignment();
   body.addEventListener('input',()=>{if(body.value.trim()){body.removeAttribute('aria-invalid');followError.textContent='';}});
-  showClassification();
+  showClassification(false);
   follow.addEventListener('submit',async e=>{
     if(e.submitter?.value==='draft')return;
     e.preventDefault();
     if(saving)return;
     followError.textContent='';
-    if(required()&&!body.value.trim()){
-      followError.textContent='La respuesta es obligatoria para resolver o cerrar la incidencia.';
-      body.setAttribute('aria-invalid','true');body.focus();return;
+    if(required()&&!confirmed){
+      openModal();
+      return;
     }
-    if((required()&&blocked)||!follow.reportValidity())return;
+    if(required()&&!body.value.trim()){
+      followError.textContent='Escribe una respuesta para resolver o cerrar la incidencia.';
+      body.setAttribute('aria-invalid','true');
+      (follow.querySelector('#rich-reply-editor:not([hidden])')||body).focus();
+      return;
+    }
+    if(!follow.reportValidity())return;
     const payload=new FormData(follow);
     payload.set('action','send');
     saving=true;send.disabled=true;follow.setAttribute('aria-busy','true');
@@ -93,7 +164,7 @@
       controls.forEach(el=>el.disabled=false);
       saving=false;send.textContent=idleLabel;follow.removeAttribute('aria-busy');
       showReassignment();
-      showClassification();
+      showClassification(false);
       followError.focus();
     }
   });

@@ -419,6 +419,8 @@
     selectAll.disabled=!visible.length||deletionUncertain;
     selectionTools.hidden=!n;
     $('#incident-selected-count').textContent=n+' seleccionadas';
+    const mergeBtn=$('#merge-incident-selection');
+    if(mergeBtn) mergeBtn.disabled=n<2||n>50||deletionUncertain;
     const delBtn=$('#delete-incident-selection');
     if(delBtn){
       delBtn.disabled=n>2000||deletionUncertain;
@@ -457,6 +459,47 @@
     });
     tbody.addEventListener('change',event=>{if(event.target.matches('.incident-row-check'))syncSelection();});
     $('#clear-incident-selection').onclick=()=>{for(const row of rows)row.querySelector('.incident-row-check').checked=false;syncSelection();};
+    const mergeBtn=$('#merge-incident-selection'), mergeDlg=$('#incident-merge-dialog');
+    if(mergeBtn && mergeDlg){
+      const form=$('#incident-merge-form'), principal=$('#incident-merge-principal');
+      const confirm=$('#incident-merge-confirmation'), submit=$('#confirm-incident-merge');
+      const error=$('#incident-merge-error'), cancel=$('#cancel-incident-merge');
+      let snapshot=[], sending=false, refreshRequired=false;
+      mergeBtn.onclick=()=>{
+        const selected=checkedRows();
+        if(selected.length<2||selected.length>50)return;
+        form.reset(); error.textContent=''; refreshRequired=false; submit.disabled=false;
+        principal.replaceChildren(new Option('Selecciona el folio que se conservará',''));
+        for(const row of selected){
+          principal.append(new Option(row.dataset.ticket+' · '+row.dataset.asunto,row.dataset.id));
+        }
+        snapshot=selected.map(row=>({id:Number(row.dataset.id),version:Number(row.dataset.version)}));
+        mergeDlg.showModal();
+      };
+      cancel.onclick=()=>mergeDlg.close();
+      mergeDlg.addEventListener('cancel',event=>{if(sending)event.preventDefault();});
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(sending||refreshRequired||!confirm.checked||!principal.value)return;
+        sending=true; submit.disabled=true; cancel.disabled=true; error.textContent='';
+        try{
+          const res=await fetch('/api/admin/incidencias/unir-seleccion',{
+            method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf},
+            body:JSON.stringify({selection:snapshot,principal:Number(principal.value),confirmed:true})
+          });
+          const payload=await res.json();
+          if(!res.ok){error.textContent=payload.error||'No se pudieron unir las incidencias.';return;}
+          if(!Number.isInteger(payload.principal))throw new Error();
+          window.location.assign('/incidencias/'+payload.principal+'?resultado=unida');
+          refreshRequired=true;
+        }catch{
+          refreshRequired=true;
+          error.textContent='No se pudo confirmar el resultado. Actualiza el listado antes de repetir.';
+        }finally{
+          sending=false; submit.disabled=refreshRequired; cancel.disabled=false;
+        }
+      };
+    }
     if (deleteDialog && $('#delete-incident-selection')) {
       const submit=$('#confirm-incident-delete'), error=$('#incident-delete-error');
       function validateDeletion(){

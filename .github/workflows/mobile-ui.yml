@@ -17,6 +17,7 @@ jobs:
       - run: pip install Jinja2==3.1.6 playwright==1.55.0
       - name: CC múltiple en Chromium y WebKit
         run: python tests/mobile_ui.py --cc-only
+      - run: python tests/tasks_browser.py
       - run: python tests/mobile_ui.py
         if: always()
       - uses: actions/upload-artifact@v4
@@ -35,6 +36,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python tests/security.py
       - run: python tests/iam.py
+      - run: python tests/personal_tasks.py
       - run: python tests/classifications.py
       - run: python tests/sla_bulk.py
       - run: python tests/academy_bi.py
