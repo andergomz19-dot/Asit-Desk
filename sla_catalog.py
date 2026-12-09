@@ -4,10 +4,22 @@ from uuid import uuid4
 
 FARMACIA=("Proveedores","Cambio de EAN","Transcripciones","Liberación de NUR","Cambio de equivalencias","Validación de recetas","Formateo de usuarios y contraseñas","Falta de medicamento","Incidencia en mostrador","Cantidad incorrecta","Negativa de servicio","Falta de red proveedor")
 MORALES=(("Monto 0",1),("Agregado",3),("Diferencia de precios",2),("Validación de estado de cuenta",1),("Actualización ABC",1),("Cambios de directorio web",1),("Carga de lista de precios",5),("Análisis de lista de precios",3),("Solicitud de reportes",2),("Otros",1))
+FISICAS=(("Alta de médico / especialista",2),("Actualización de cédula o expediente",2),("Cambio de domicilio o consultorio",2),("Revisión de tabulador médico",3),("Validación de estado de cuenta",1),("Otros",1))
+PRECIOS=(("Carga de lista de precios",3),("Actualización de tarifas y convenios",2),("Diferencia de precios",2),("Análisis de lista de precios",3),("Ajuste de descuentos institucionales",2),("Otros",1))
+OPERACIONES=(("Seguimiento y conciliación de folios",2),("Actualización de cuenta CLABE / pagos",2),("Facturación y rechazo de XML",2),("Autorización médica / operativa",1),("Solicitud de reportes",2),("Otros",1))
+SISTEMAS=(("Accesos y credenciales de portal",1),("Error en plataforma / aplicativo",1),("Configuración de catálogos o plantillas",2),("Soporte técnico y depuración",2),("Otros",1))
 SEED=tuple(("Redes Farmacia","Incidencia Farmacia",n,0) for n in FARMACIA)+(
     ("Atención a Clientes (CAT)","TRACK: Área Médica","Solicitudes e incidencias relacionadas con la validación de surtido de medicamentos",0),
     ("Atención a Clientes (CAT)","TRACK: Área Comercial","Solicitudes e incidencias de entrega de medicamentos reportadas por el cliente",0),
-)+tuple(("Redes Personas Morales","Personas Morales",n,d) for n,d in MORALES)
+)+tuple(("Redes Personas Morales","Personas Morales",n,d) for n,d in MORALES)+tuple(
+    ("Redes Personas Físicas","Personas Físicas",n,d) for n,d in FISICAS
+)+tuple(
+    ("Redes Lista de Precios","Lista de Precios",n,d) for n,d in PRECIOS
+)+tuple(
+    ("Operaciones","Operaciones",n,d) for n,d in OPERACIONES
+)+tuple(
+    ("Sistemas","Sistemas",n,d) for n,d in SISTEMAS
+)
 TERMINAL=("Resuelta","Cerrada")
 
 def columns(db,pg,table):

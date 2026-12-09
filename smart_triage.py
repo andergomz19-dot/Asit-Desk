@@ -4,7 +4,7 @@ import unicodedata
 from clients import ALIASES
 import sla_catalog
 
-VERSION = "5.0"
+VERSION = "5.1"
 # Synonyms keyed by canonical catalog names, never by mutable database IDs.
 SYNONYMS = {
     "liberacion de nur": ("liberar nur", "liberar el nur", "nur bloqueado", "desbloquear nur", "desbloqueo de nur", "liberacion nur"),
@@ -41,6 +41,7 @@ SYNONYMS.update({
 SYNONYMS["falta de medicamento"] += ("no cuentan con el medicamento", "no tienen medicina", "medicamento no disponible", "no hay existencia del medicamento")
 SYNONYMS["negativa de servicio"] += ("no le quisieron dar servicio", "se negaron a atender", "no quisieron atender")
 SYNONYMS["liberacion de nur"] += ("solicita liberar el nur", "nur no se puede utilizar", "liberacion del nur", "nur retenido")
+SYNONYMS["carga de lista de precios"] += ("carga del listado institucional de precios", "incorporar el nuevo listado de tarifas", "incorporacion al catalogo de convenios", "incorporar listado de tarifas")
 SYNONYMS["diferencia de precios"] += ("el costo no coincide", "diferencia de importe", "diferencia de importes", "precio distinto al autorizado", "discrepancia en el importe")
 SYNONYMS["formateo de usuarios y contrasenas"] += ("olvido su contrasena", "no recuerda su contrasena")
 # Stock shortages are expressed as reported events, not just catalog labels.
@@ -326,16 +327,41 @@ def department_evidence(subject,body,active_areas):
                 return set(),"destino explícito no reconocido o inactivo"
     return signals-{None},""
 
+def institutional_account_intent(words):
+    """Distinguish administrative work of an explicitly institutional provider
+    from generic catalogue labels shared by several active departments."""
+    text=" ".join(words)
+    institutional=bool(re.search(r"\b(?:prestador institucional|persona moral|administracion de un hospital|administrador de una clinica|hospital con convenio|clinica constituida como persona moral)\b",text))
+    if not institutional:return set()
+    kinds=set()
+    if re.search(r"\b(?:carga del listado institucional de precios|incorporar (?:el )?(?:nuevo )?listado de tarifas|cargar (?:la )?lista de precios|carga de lista de precios)\b",text):
+        kinds.add("carga de lista de precios")
+    if re.search(r"\b(?:diferencia de importes|discrepancia en el importe|precio distinto al autorizado|diferencia de precios)\b",text):
+        kinds.add("diferencia de precios")
+    if re.search(r"\b(?:validar|revisar|conciliar) (?:el )?(?:estado de cuenta|movimientos administrativos) (?:del|de un) prestador institucional\b",text):
+        kinds.add("validacion de estado de cuenta")
+    return kinds
+
 def area_evidence(subject,body,records,active_areas,project):
     """Resolve operational department first; catalog evidence only corroborates or exposes conflicts."""
     signals,error=department_evidence(subject,body,active_areas)
     if error:return set(),error
     head,content=routing_text(subject,body)
+    contextual=institutional_account_intent(content)
+    pm=next((v for v in active_areas.values() if " ".join(tokens(v))=="redes personas morales"),None)
+    # An explicit institutional actor and a single current administrative action
+    # disambiguate only that shared category; other operational signals remain.
+    preferred=pm if pm and len(contextual)==1 and not (signals-{pm}) else None
+    if preferred:
+        signals.add(preferred)
     for row in records:
         if row["archived"] or row["project"] not in (None,project):
             continue
         if max(evidence(row,head)[0],evidence(row,content)[0])>=90:
-            signals.update(active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"])
+            areas={active_areas.get(sla_catalog.normalized_area(a)) for a in row["areas"]}-{None}
+            if preferred and " ".join(tokens(row["name"])) in contextual:
+                areas=areas & {preferred}
+            signals.update(areas)
     return signals-{None},""
 
 def decide_department(subject,body,records,active_areas,project,reason=""):
