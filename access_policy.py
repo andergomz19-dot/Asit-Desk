@@ -128,7 +128,7 @@ def defaults(role):
     result["initial_classify"]=role in ("Administrador","Supervisor")
     result["reassign_department"]=role in ("Administrador","Supervisor","Agente")
     result.update(tasks_create=role in builtins,tasks_edit=role in builtins,tasks_delete=role in builtins,
-                  tasks_team=role in ("Administrador","Supervisor"),tasks_assign=role in ("Administrador","Supervisor"),tasks_manage_team=role in ("Administrador","Supervisor"),tasks_global=role=="Administrador")
+                  tasks_team=role=="Supervisor",tasks_assign=role=="Supervisor",tasks_manage_team=role=="Supervisor",tasks_global=False)
     return result
 
 def effective(flags):
