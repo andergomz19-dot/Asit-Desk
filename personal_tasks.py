@@ -6,7 +6,7 @@ import superuser
 import access_policy
 
 STATES=("Nueva","En proceso","Terminada","Detenida")
-COLORS=("yellow","blue","green","pink","purple","orange")
+COLORS=("yellow","blue","green","pink","purple","orange","red","gray")
 def install(db,ident):
     db.run("""CREATE TABLE IF NOT EXISTS personal_tasks(
       id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id),
@@ -28,11 +28,17 @@ def scope(db,uid,role):
                 if routing_policy.actor_department(db,u["id"])==area and iam_catalogs.effective(db,u["id"],u["role"]).get("tasks",False):
                     ids.add(u["id"])
     return ids
+def assignable(db,uid,role):
+    flags=iam_catalogs.effective(db,uid,role)
+    if not flags.get("tasks_assign"):return {uid}
+    allowed=scope(db,uid,role)
+    return {uid}|{r["id"] for r in db.rows("SELECT id FROM users WHERE active=1 AND password<>'disabled'") if r["id"] in allowed}
+
 def snapshot(db,uid,role):
     ids=sorted(scope(db,uid,role));marks=",".join("?" for _ in ids)
     people=[dict(r) for r in db.rows("SELECT id,name FROM users WHERE id IN ("+marks+") ORDER BY name",*ids)]
     tasks=[dict(r) for r in db.rows("SELECT t.*,u.name AS owner_name FROM personal_tasks t JOIN users u ON u.id=t.owner WHERE t.owner IN ("+marks+") ORDER BY t.updated DESC,t.id",*ids)]
-    return dict(uid=uid,people=people,tasks=tasks,supervisor=len(ids)>1,permissions=iam_catalogs.effective(db,uid,role))
+    return dict(uid=uid,people=people,assignable=sorted(assignable(db,uid,role)),tasks=tasks,supervisor=len(ids)>1,permissions=iam_catalogs.effective(db,uid,role))
 def mutate(db,uid,role,form,now,notice):
     ids=scope(db,uid,role);action=form.get("action");tid=form.get("id","")
     if not isinstance(tid,str) or len(tid)>36:raise notice("Identificador inválido.")
@@ -63,7 +69,9 @@ def mutate(db,uid,role,form,now,notice):
             except ValueError:raise notice("Fecha inválida.")
         owner=form.get("owner",uid)
         if type(owner) is not int or owner not in ids:raise notice("No puedes asignar a ese usuario.",403)
-        if (action=="create" and owner!=uid) or (action=="update" and owner!=existing["owner"]):access_policy.require(flags,"tasks_assign",notice)
+        if (action=="create" and owner!=uid) or (action=="update" and owner!=existing["owner"]):
+            access_policy.require(flags,"tasks_assign",notice)
+            if owner not in assignable(db,uid,role):raise notice("Selecciona un usuario activo y autorizado.",403)
         if action=="create":
             db.run("INSERT INTO personal_tasks(id,owner,creator,title,description,color,state,tags,due,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",str(uuid.uuid4()),owner,uid,title,description,color,state,tags,due,now,now)
         else:
