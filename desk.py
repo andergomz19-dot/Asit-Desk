@@ -858,6 +858,8 @@ def portal(db, env, append_header):
         targets=[]
         kind_name=""
         for iid in sorted(ids):
+            if not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
+                continue
             incident_merge.writable(db,iid,Notice)
             row=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
                 FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?""",iid)
@@ -1130,10 +1132,10 @@ def portal(db, env, append_header):
             if method=="POST" and form.get("assignment"):
                 access_policy.require(permissions,"assign",Notice)
                 iid=number(form,"assignment")
-                incident_merge.writable(db,iid,Notice)
                 issue=db.one(issue_fields+assignment_scope+" AND i.id=?",*args,iid)
                 if not issue:
                     raise Notice("La incidencia ya no está disponible para asignar a esta persona.",404)
+                incident_merge.writable(db,iid,Notice)
                 result=db.run("""UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=?
                     AND state NOT IN ('Resuelta','Cerrada')
                     AND EXISTS(SELECT 1 FROM members m WHERE m.project=issues.project AND m.uid=?)""",
@@ -1554,9 +1556,12 @@ def portal(db, env, append_header):
     if quick and method=="POST":
         if not permissions["manage"]:
             raise Notice("No tienes permiso para gestionar incidencias.",403)
-        incident_merge.writable(db,int(quick[1]),Notice)
-        item=db.one(issue_query+" WHERE i.id=?",int(quick[1]))
-        if not item or not routing_policy.can_view_issue(db,uid,admin,item["id"]):
+        iid=int(quick[1])
+        if not routing_policy.can_view_issue(db,uid,admin,iid,archived=True):
+            raise Notice("Incidencia no disponible.",404)
+        incident_merge.writable(db,iid,Notice)
+        item=db.one(issue_query+" WHERE i.id=?",iid)
+        if not item or not routing_policy.can_view_issue(db,uid,admin,iid):
             raise Notice("Incidencia no disponible.",404)
         if form.get("campo")=="estatus" and not permissions["admin_status"]:
             raise Notice("Solo los administradores pueden cambiar el estado desde la bandeja.",403)
