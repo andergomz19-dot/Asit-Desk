@@ -11,7 +11,9 @@ def main():
         for engine in ("chromium","webkit"):
             browser=getattr(p,engine).launch()
             for width,can_assign in ((1280,True),(390,True),(390,False)):
+                print(f"Testing {engine}, width={width}, assign={can_assign}",flush=True)
                 page=browser.new_page(viewport=dict(width=width,height=844),has_touch=True)
+                page.on("pageerror",lambda exc: print("PAGE_ERROR",exc,flush=True))
                 people=[dict(id=1,name="Ana creadora"),dict(id=2,name="Agente autorizado")]
                 data=dict(uid=1,people=people,assignable=[1,2] if can_assign else [1],supervisor=True,tasks=[],permissions=dict(tasks_create=True,tasks_edit=True,tasks_delete=True,tasks_assign=can_assign,tasks_manage_team=can_assign))
                 sent=[]
@@ -47,12 +49,18 @@ def main():
                 page.locator("#pt-due").fill("2026-12-09")
                 page.locator("#pt-description").fill("Detalle de prueba")
                 assert page.evaluate("document.querySelector('#pt-editor').scrollWidth <= document.querySelector('#pt-editor').clientWidth+1")
-                page.get_by_role("button",name="Guardar y añadir otra",exact=True).click()
+                expect(page.locator("#pt-editor")).to_be_visible()
+                more=page.locator("#pt-more")
+                expect(more).to_be_visible()
+                expect(more).to_be_enabled()
+                expect(more).to_have_attribute("aria-label","Guardar y añadir otra")
+                more.scroll_into_view_if_needed()
+                more.click(timeout=10000)
                 expect(page.locator("#pt-title")).to_have_value("")
                 expect(page.locator("#pt-owner")).to_have_value("1")
                 expect(page.get_by_role("radio",name="Amarillo")).to_be_checked()
                 assert sent and sent[0]["owner"]==(2 if can_assign else 1) and sent[0]["color"]=="red" and sent[0]["due"]=="2026-12-09"
-                page.get_by_role("button",name="Cancelar",exact=True).click()
+                page.locator("#pt-cancel").click()
                 expect(page.locator("#pt-editor")).to_be_hidden()
                 page.close()
             browser.close()

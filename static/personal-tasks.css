@@ -30,3 +30,6 @@
 #pt-editor #pt-delete{margin-right:auto;color:#b42318}
 #pt-editor #pt-error:empty{display:none}
 @media(max-width:520px){#personal-tasks #pt-editor{padding:16px}#pt-editor .pt-fields{grid-template-columns:1fr;gap:13px}#pt-editor .pt-swatch{width:40px;height:40px}#pt-editor footer{display:grid;grid-template-columns:1fr 1fr}#pt-editor #pt-more{grid-column:1/-1;grid-row:2}#pt-editor #pt-delete{margin:0}}
+
+#pt-editor footer{position:sticky;bottom:-1px;background:#fff;padding-bottom:4px;z-index:2}
+#pt-editor footer button{position:relative;white-space:normal;overflow-wrap:anywhere}
