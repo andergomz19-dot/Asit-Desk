@@ -348,6 +348,7 @@ _AUDIT_PREFIXES = (
     "Correlación de correo:",
     "Regla de reenvío:",
     "Adjuntos de correo no importados:",
+    "Archivos recibidos por correo:",
 )
 
 
@@ -355,20 +356,23 @@ def _norm_compare(text):
     return re.sub(r"\s+", " ", _clean_mail_text(text or "")).strip().casefold()
 
 
-def _split_ticket_history(history, item, event_files):
+def _split_ticket_history(history, item, event_files, request_thread=None):
     """Separate human email/reply conversation from internal/system audit events."""
     item = dict(item) if item else {}
     conversation = []
     audit = []
     impact_norm = _norm_compare(item.get("impact") or "")
+    top_norm = _norm_compare(request_thread[0].get("body") or "") if request_thread else ""
+    initial_norms = {n for n in (impact_norm, top_norm) if n}
     # Identify the oldest mail-intake event that duplicates the initial request body.
     dup_initial_id = None
-    if impact_norm:
+    if initial_norms:
         for e in reversed(history):
-            if e.get("private"):
+            raw_e = (e.get("body") or "").strip()
+            if e.get("private") or raw_e.startswith(_AUDIT_PREFIXES):
                 continue
             if (e.get("author_rfc") or "") == "ASIT:CORREO":
-                if _norm_compare(e.get("clean_body") or "") == impact_norm:
+                if _norm_compare(e.get("clean_body") or "") in initial_norms:
                     dup_initial_id = e["id"]
                 break
 
@@ -2077,7 +2081,7 @@ def portal(db, env, append_header):
             msg["segments"]=segs
         # Unplaced inline images: content photos first, email signatures always at the bottom.
         inline_images=sorted([img for img in inline_all if img["id"] not in placed_inline],key=lambda x:(1 if x["is_signature"] else 0,x["id"]))
-        conversation_history,audit_history=_split_ticket_history(history,item,ctx.get("event_files") or {})
+        conversation_history,audit_history=_split_ticket_history(history,item,ctx.get("event_files") or {},request_thread)
         followers_list=maildesk.followers(db,iid)
         initial_cc=[]
         seen_icc=set()

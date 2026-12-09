@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=10"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261209-cc1"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=11"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261209-cc1"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
 {% set folio_num = item.folio or item.id %}
@@ -45,79 +45,31 @@
           <section class="sdp-request-card" aria-label="Descripción de la solicitud">
             <div class="sdp-request-meta-head">
               <span class="sdp-section-label">Descripción</span>
-              {% if request_thread|default([])|length > 1 %}<span class="sdesk-history-count">{{request_thread|length}} mensajes en el hilo</span>{% endif %}
+              {% if request_thread|default([])|length > 1 %}<span class="sdesk-history-count">{{request_thread|length - 1}} {{'mensaje previo' if request_thread|length == 2 else 'mensajes previos'}} en el correo</span>{% endif %}
             </div>
 
-            {% if request_thread|default([])|length > 1 %}
-            <ol class="sdesk-timeline sdesk-request-timeline">
-              {% for msg in request_thread %}
-              <li class="sdesk-tl-item {{'is-primary-request' if loop.first}}">
-                <span class="sdesk-tl-node" aria-hidden="true"></span>
-                <details class="sdesk-tl-card sdesk-tl-foldable" {{'open' if loop.first}}>
-                  <summary class="sdesk-tl-header sdesk-tl-fold-summary">
-                    <div class="sdesk-tl-head-main">
-                      <strong class="sdesk-tl-name">{{msg.display_name}}</strong>
-                      {% if msg.display_email %}<span class="sdesk-tl-email">{{msg.display_email}}</span>{% endif %}
-                      {% if msg.date_label %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><time class="sdesk-tl-time">{{msg.date_label}}</time>{% endif %}
-                      {% if msg.cc_list %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><span class="sdesk-tl-meta">{{msg.cc_list|length}} {{'copia' if msg.cc_list|length==1 else 'copias'}}</span>{% endif %}
-                    </div>
-                    <span class="sdesk-tl-chevron" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
-                  </summary>
-                  {% if msg.cc_list %}
-                  <div class="sdesk-tl-cc-bar">
-                    <div class="sdesk-tl-cc-row">
-                      <span class="sdesk-tl-cc-label">CC:</span>
-                      <span class="sdesk-tl-cc-inline">{% for rec in msg.cc_list[:3] %}<span class="sdesk-tl-cc-chip" title="{{rec.email or rec.label}}">{{rec.email or rec.label}}</span>{% endfor %}</span>
-                      {% if msg.cc_list|length > 3 %}
-                      <details class="sdesk-tl-cc-menu">
-                        <summary class="sdesk-tl-cc-toggle">+{{msg.cc_list|length - 3}} más</summary>
-                        <ul class="sdesk-tl-cc-list" aria-label="Todos los correos en copia">
-                          {% for rec in msg.cc_list %}<li><span class="sdesk-tl-cc-mail">{{rec.email or rec.label}}</span></li>{% endfor %}
-                        </ul>
-                      </details>
-                      {% endif %}
-                    </div>
-                  </div>
-                  {% endif %}
-                  <div class="sdesk-tl-content">
-                    {% if msg.segments|default([]) %}
-                      {% for seg in msg.segments %}
-                        {% if seg.kind=='image_row' and permissions.get('download',true) %}
-                        <div class="issue-inline-row">{% for img in seg.images %}<figure class="issue-inline-figure {{'is-signature' if img.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{img.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" alt="{{img.filename}}" loading="lazy" decoding="async"></a></figure>{% endfor %}</div>
-                        {% elif seg.kind=='image' and permissions.get('download',true) %}
-                        <figure class="issue-inline-figure {{'is-signature' if seg.image.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{seg.image.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" alt="{{seg.image.filename}}" loading="lazy" decoding="async"></a></figure>
-                        {% elif seg.kind=='text' %}
-                        <p class="prose sdesk-tl-body">{{seg.text}}</p>
-                        {% endif %}
-                      {% endfor %}
-                    {% else %}
-                    <p class="prose sdesk-tl-body">{{msg.body}}</p>
-                    {% endif %}
-                  </div>
-                </details>
-              </li>
-              {% endfor %}
-            </ol>
-            {% else %}
+            {% set primary_msg = request_thread[0] if request_thread|default([]) else none %}
             <article class="sdp-message-card sdp-message-initial">
               <header class="sdp-message-head">
                 <span class="sdp-msg-icon" aria-hidden="true">{{svg('mail', 15)}}</span>
                 <div class="sdp-msg-author">
-                  <strong>{{requester_name|default('Solicitante',true)}}</strong>
-                  {% if requester_email %}<span class="sdp-msg-email">{{requester_email}}</span>{% endif %}
+                  <strong>{{(primary_msg.display_name if primary_msg else '') or requester_name|default('Solicitante',true)}}</strong>
+                  {% set shown_email = (primary_msg.display_email if primary_msg and primary_msg.display_email else requester_email) %}
+                  {% if shown_email %}<span class="sdp-msg-email">{{shown_email}}</span>{% endif %}
                   <span class="sdp-role-pill is-initial">Solicitud inicial</span>
                 </div>
-                <span class="sdp-msg-date">{{item.updated|fecha}}</span>
+                <span class="sdp-msg-date">{{(primary_msg.date_label if primary_msg and primary_msg.date_label else (item.updated|fecha))}}</span>
               </header>
-              {% if initial_cc|default([]) %}
+              {% set card_cc = initial_cc|default([]) %}
+              {% if card_cc %}
               <div class="sdp-msg-cc-bar">
                 <span class="sdesk-tl-cc-label">CC:</span>
-                {% for addr in initial_cc %}<span class="sdesk-tl-cc-chip" title="{{addr}}">{{addr}}</span>{% endfor %}
+                {% for addr in card_cc %}<span class="sdesk-tl-cc-chip" title="{{addr}}">{{addr}}</span>{% endfor %}
               </div>
               {% endif %}
               <div class="sdp-message-body">
-                {% if request_thread|default([]) and request_thread[0].segments|default([]) %}
-                  {% for seg in request_thread[0].segments %}
+                {% if primary_msg and primary_msg.segments|default([]) %}
+                  {% for seg in primary_msg.segments %}
                     {% if seg.kind=='image_row' and permissions.get('download',true) %}
                     <div class="issue-inline-row">{% for img in seg.images %}<figure class="issue-inline-figure {{'is-signature' if img.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{img.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" alt="{{img.filename}}" loading="lazy" decoding="async"></a></figure>{% endfor %}</div>
                     {% elif seg.kind=='image' and permissions.get('download',true) %}
@@ -127,11 +79,48 @@
                     {% endif %}
                   {% endfor %}
                 {% else %}
-                <p class="prose">{{request_thread[0].body if request_thread|default([]) else (item.impact or 'No se registró una descripción.')}}</p>
+                <p class="prose">{{primary_msg.body if primary_msg else (item.impact or 'No se registró una descripción.')}}</p>
+                {% endif %}
+
+                {% if request_thread|default([])|length > 1 %}
+                <details class="sdesk-tl-quoted sdp-thread-fold">
+                  <summary>Ver hilo de correo anterior ({{request_thread|length - 1}})</summary>
+                  <div class="sdp-quoted-thread-list">
+                    {% for msg in request_thread[1:] %}
+                    <article class="sdp-quoted-msg">
+                      <header class="sdp-quoted-msg-head">
+                        <strong>{{msg.display_name}}</strong>
+                        {% if msg.display_email %}<span class="sdp-msg-email">{{msg.display_email}}</span>{% endif %}
+                        {% if msg.date_label %}<span class="sdesk-tl-sep" aria-hidden="true">·</span><time>{{msg.date_label}}</time>{% endif %}
+                      </header>
+                      {% if msg.cc_list %}
+                      <div class="sdp-quoted-cc">
+                        <span class="sdesk-tl-cc-label">CC:</span>
+                        {% for rec in msg.cc_list %}<span class="sdesk-tl-cc-chip" title="{{rec.email or rec.label}}">{{rec.email or rec.label}}</span>{% endfor %}
+                      </div>
+                      {% endif %}
+                      <div class="sdp-quoted-msg-body">
+                        {% if msg.segments|default([]) %}
+                          {% for seg in msg.segments %}
+                            {% if seg.kind=='image_row' and permissions.get('download',true) %}
+                            <div class="issue-inline-row">{% for img in seg.images %}<figure class="issue-inline-figure {{'is-signature' if img.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{img.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{img.id}}?ver=1" alt="{{img.filename}}" loading="lazy" decoding="async"></a></figure>{% endfor %}</div>
+                            {% elif seg.kind=='image' and permissions.get('download',true) %}
+                            <figure class="issue-inline-figure {{'is-signature' if seg.image.is_signature}}"><a href="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" target="_blank" rel="noopener" title="Abrir {{seg.image.filename}} en tamaño completo"><img src="/incidencias/{{item.id}}/archivos/{{seg.image.id}}?ver=1" alt="{{seg.image.filename}}" loading="lazy" decoding="async"></a></figure>
+                            {% elif seg.kind=='text' %}
+                            <p class="prose">{{seg.text}}</p>
+                            {% endif %}
+                          {% endfor %}
+                        {% else %}
+                        <p class="prose">{{msg.body}}</p>
+                        {% endif %}
+                      </div>
+                    </article>
+                    {% endfor %}
+                  </div>
+                </details>
                 {% endif %}
               </div>
             </article>
-            {% endif %}
 
             {% if inline_images|default([]) and permissions.get('download',true) %}
             <section class="issue-inline-images" aria-label="Imágenes incrustadas del correo">
