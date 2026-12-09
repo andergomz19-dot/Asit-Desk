@@ -21,7 +21,7 @@ def install(db):
         db.run("CREATE INDEX IF NOT EXISTS mail_correlation_"+col+" ON mail_correlation("+col+")")
     db.run("""CREATE TABLE IF NOT EXISTS mail_correlation_review(
         message TEXT PRIMARY KEY, mailbox TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL,
-        candidates TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, stamp INTEGER NOT NULL)""")
+        candidates TEXT NOT NULL, reason TEXT NOT NULL, preview TEXT NOT NULL, filenames TEXT NOT NULL, payload TEXT NOT NULL, stamp INTEGER NOT NULL)""")
 
 def normal(value):
     return " ".join(unicodedata.normalize("NFKC",str(value or "")).casefold().split())
@@ -164,17 +164,17 @@ def hold(db,key,message,attachments,skipped,mailbox,forced_area,candidates,reaso
         inline_cids=[[k[0],k[1].hex(),v] for k,v in message.get("_inline_cids",{}).items()],
         attachments=[[a[0],base64.b64encode(bytes(a[1])).decode(),bool(len(a)>2 and a[2])] for a in attachments],
         skipped=list(skipped),forced_area=forced_area)
-    db.run("""INSERT INTO mail_correlation_review(message,mailbox,sender,subject,candidates,reason,payload,stamp)
-        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(message) DO NOTHING""",key,mailbox,sender(message),
-        str(message.get("subject") or "")[:500],json.dumps(candidates),reason,json.dumps(payload),now)
+    db.run("""INSERT INTO mail_correlation_review(message,mailbox,sender,subject,candidates,reason,preview,filenames,payload,stamp)
+        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(message) DO NOTHING""",key,mailbox,sender(message),
+        str(message.get("subject") or "")[:500],json.dumps(candidates),reason,
+        str((message.get("body") or {}).get("content") or "")[:4000],json.dumps([a[0] for a in attachments]),json.dumps(payload),now)
 
 def review_rows(db):
     rows=[]
-    for row in db.rows("SELECT message,mailbox,sender,subject,candidates,reason,payload,stamp FROM mail_correlation_review ORDER BY stamp LIMIT 100"):
+    for row in db.rows("SELECT message,mailbox,sender,subject,candidates,reason,preview,filenames,stamp FROM mail_correlation_review ORDER BY stamp LIMIT 100"):
         item=dict(row)
-        p=json.loads(item.pop("payload"))
-        item["body"]=str((p["message"].get("body") or {}).get("content") or "")[:4000]
-        item["files"]=[a[0] for a in p["attachments"]]
+        item["body"]=item.pop("preview")
+        item["files"]=json.loads(item.pop("filenames"))
         item["candidates"]=[]
         for iid in json.loads(row["candidates"]):
             ticket=db.one("""SELECT i.id,i.title,i.impact,f.folio,t.address FROM issues i
@@ -201,5 +201,7 @@ def resolve_review(db,key,decision):
     db.run("DELETE FROM mail_seen WHERE message=?",key)
     if identity:
         db.run("DELETE FROM mail_global_seen WHERE identity=? AND issue IS NULL AND mailbox=?",identity,row["mailbox"])
-    maildesk.receive(db,message,files,p["skipped"],row["mailbox"],p["forced_area"],review_decision=chosen)
+    result=maildesk.receive(db,message,files,p["skipped"],row["mailbox"],p["forced_area"],review_decision=chosen)
+    if not result:raise ValueError("No fue posible procesar el correo; se conservó para revisión.")
     db.run("DELETE FROM mail_correlation_review WHERE message=?",key)
+    return result
