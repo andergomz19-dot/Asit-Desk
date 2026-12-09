@@ -48,7 +48,7 @@ def main():
         empty=mp.aggregate([],[],uid,"today",now,True)
         assert empty["sla"]["percent"] is None and empty["mttr"]["seconds"] is None
         token="qa-performance"
-        actual=int(time.time())
+        actual=now
         db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(token),uid,"csrf",actual+7200);desk.security.record_session(db,desk.digest(token),actual,True)
         db.conn.commit()
         def call(query="",cookie=token,status=200):
