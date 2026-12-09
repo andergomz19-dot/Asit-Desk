@@ -966,7 +966,8 @@ with sync_playwright() as playwright:
                     return {document:document.documentElement.scrollHeight,body:document.body.scrollHeight,viewport:innerHeight,
                         mainScroll:main.scrollHeight,mainClient:main.clientHeight,rootBottom:root.getBoundingClientRect().bottom,
                         outside:nodes.filter(n=>{let r=n.getBoundingClientRect();return r.bottom>innerHeight+2||r.top<0||r.right>innerWidth+2}).map(n=>n.className||n.id),
-                        clipped:nodes.filter(n=>n.scrollHeight>n.clientHeight+2).map(n=>n.className||n.id)};
+                        clipped:nodes.filter(n=>n.scrollHeight>n.clientHeight+2).map(n=>n.className||n.id),
+                        geometry:[...root.querySelectorAll('.sdesk-panel-head,.sdesk-kpi-grid,.mp-head,#mp-status,.mp-kpis,.mp-charts,.mp-canvas,.mp-ring,.mp-legend,.mp-risk,#my-performance #mp-content > .mp-footnote')].map(n=>({name:n.className||n.id,top:Math.round(n.getBoundingClientRect().top),height:Math.round(n.getBoundingClientRect().height)}))};
                 }""")
                 assert sizes["document"]<=height+2 and sizes["body"]<=height+2 and sizes["rootBottom"]<=height+2 and not sizes["outside"] and not sizes["clipped"] and sizes["mainScroll"]<=sizes["mainClient"]+2,(engine,width,height,period,sizes)
                 fit.locator("#mp-period").click()
