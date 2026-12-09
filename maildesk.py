@@ -52,19 +52,9 @@ def install(db, ident):
         "mail_out_rich(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, html TEXT NOT NULL)",
         "mail_followers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, address TEXT NOT NULL, tag TEXT NOT NULL UNIQUE, added_by INTEGER REFERENCES users(id) ON DELETE SET NULL, PRIMARY KEY(issue,address))",
         "mail_follow_delivery(outgoing INTEGER PRIMARY KEY REFERENCES mail_out(id) ON DELETE CASCADE, tag TEXT NOT NULL)",
-        "mail_initial_cc(issue INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE, addresses TEXT NOT NULL)",
     ]:
         db.run("CREATE TABLE IF NOT EXISTS " + table)
     mail_correlation.install(db)
-
-def initial_cc(db, iid):
-    try:
-        row = db.one("SELECT addresses FROM mail_initial_cc WHERE issue=?", iid)
-    except Exception:
-        return []
-    if not row or not row["addresses"]:
-        return []
-    return [a.strip().lower() for a in row["addresses"].split(",") if a.strip()]
 
 def display_requester_name(value):
     """A display name, never an address or a fabricated name."""
@@ -685,15 +675,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             mail_correlation.hold(db,key,message,attachments,skipped,mailbox,forced_area,candidates,reason,now)
             return
         thread={"issue":correlated} if correlated else None
-    incoming_cc=[]
-    for rec in (message.get("ccRecipients") or []):
-        em=(rec.get("emailAddress") or {})
-        addr=(em.get("address") or "").strip().lower()
-        if addr and re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+",addr) and addr!=address and not is_service_address(db,addr):
-            if addr not in incoming_cc:
-                incoming_cc.append(addr)
-    cc_header=("CC: "+", ".join(incoming_cc)+"\n") if incoming_cc else ""
-    event_body = "De: " + address + "\n" + cc_header + body
+    event_body = "De: " + address + "\n" + body
     chat_id=None
     if thread:
         source = thread["issue"]
@@ -736,8 +718,7 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         ).rowcount:
             sla_catalog.update(db,dict(previous),previous["area"],previous["kind"],"En atención",uid,now,ValueError)
             db.run("DELETE FROM resolutions WHERE issue=?", iid)
-            reopen_ev=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"Estado: Resuelta → En atención",now)["id"]
-            db.run("INSERT INTO internal_events VALUES(?)",reopen_ev)
+            event_body = "Estado: Resuelta → En atención\n" + event_body
             queue_status(db,iid,"Resuelta","En atención")
         elif not automatic:
             current=db.one("SELECT state FROM issues WHERE id=?",iid)["state"]
@@ -786,8 +767,6 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
             e=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,
                      "Regla de reenvío: incidencias.bi@amhi.mx → "+(area or "área inactiva; revisión requerida"),now)
             db.run("INSERT INTO internal_events VALUES(?)",e["id"])
-        if incoming_cc:
-            db.run("INSERT INTO mail_initial_cc(issue,addresses) VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET addresses=excluded.addresses",iid,", ".join(incoming_cc))
         db.run("INSERT INTO mail_threads VALUES(?,?,?)", iid, address, secrets.token_hex(8))
         sender_name=display_requester_name(message.get("from", {}).get("emailAddress", {}).get("name"))
         if sender_name:
@@ -803,13 +782,10 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         mail_correlation.remember(db,key,iid,message,services,now,origin=not bool(thread))
     if identity:
         db.run("UPDATE mail_global_seen SET issue=? WHERE identity=?",iid,identity)
-    reply_event_id=None
-    if thread:
-        reply_event_id=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id", iid, uid, event_body, now)["id"]
+    db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, uid, event_body, now)
     store_attachments(db,iid,message_key(mailbox,message["id"]),attachments,skipped,uid,now,chat_id,
                       html_body=message.get("_html_body") if chat_id is None else None,
-                      inline_cids=message.get("_inline_cids") if chat_id is None else None,
-                      reply_event_id=reply_event_id)
+                      inline_cids=message.get("_inline_cids") if chat_id is None else None)
     return iid
 
 def graph(url, token, payload=None, prefer='IdType="ImmutableId", outlook.body-content-type="text"'):
@@ -923,7 +899,7 @@ def html_to_body_with_markers(html_text, cid_map):
     return text[:4000] if text else None
 
 
-def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,backfill=False,html_body=None,inline_cids=None,reply_event_id=None):
+def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,backfill=False,html_body=None,inline_cids=None):
     if not db.run("INSERT INTO mail_attachment_scans_v2(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid).rowcount:
         return
     db.run("INSERT INTO mail_attachment_scans(message,issue) VALUES(?,?) ON CONFLICT DO NOTHING",message_id,iid)
@@ -967,14 +943,10 @@ def store_attachments(db,iid,message_id,files,skipped,actor,now,chat_id=None,bac
                                iid,"Solicitante · correo","Archivos adjuntos del correo recibido.",now)["id"]
             for fid in real_file_ids:
                 db.run("INSERT INTO chat_files(message,file) VALUES(?,?)",chat_id,fid)
-            if reply_event_id is not None:
-                from workflow import link_event_files
-                link_event_files(db,reply_event_id,real_file_ids)
-            elif chat_id is not None:
-                event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
-                       "Archivos recibidos por correo: "+", ".join(real_file_names),now)["id"]
-                from workflow import link_event_files
-                link_event_files(db,event,real_file_ids)
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,actor,
+                   "Archivos recibidos por correo: "+", ".join(real_file_names),now)["id"]
+            from workflow import link_event_files
+            link_event_files(db,event,real_file_ids)
             db.run("UPDATE issues SET updated=CASE WHEN updated>=? THEN updated+1 ELSE ? END WHERE id=?",now,now,iid)
     if html_body and cid_map and not backfill:
         marked=html_to_body_with_markers(html_body,cid_map)

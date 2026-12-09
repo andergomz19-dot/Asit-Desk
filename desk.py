@@ -336,106 +336,6 @@ def _format_history_event(row):
     return item
 
 
-_RE_AUDIT_LINE = re.compile(
-    r"^(?:Estado|Área|Responsable|Prioridad|Clasificación|Archivos adjuntos|Archivos recibidos por correo)\s*:",
-    re.IGNORECASE,
-)
-_AUDIT_PREFIXES = (
-    "Incidencia registrada.",
-    "Clasificación automática",
-    "Canalización automática",
-    "Clasificación de cierre",
-    "Correlación de correo:",
-    "Regla de reenvío:",
-    "Adjuntos de correo no importados:",
-    "Archivos recibidos por correo:",
-)
-
-
-def _norm_compare(text):
-    return re.sub(r"\s+", " ", _clean_mail_text(text or "")).strip().casefold()
-
-
-def _split_ticket_history(history, item, event_files, request_thread=None):
-    """Separate human email/reply conversation from internal/system audit events."""
-    item = dict(item) if item else {}
-    conversation = []
-    audit = []
-    impact_norm = _norm_compare(item.get("impact") or "")
-    top_norm = _norm_compare(request_thread[0].get("body") or "") if request_thread else ""
-    initial_norms = {n for n in (impact_norm, top_norm) if n}
-    # Identify the oldest mail-intake event that duplicates the initial request body.
-    dup_initial_id = None
-    if initial_norms:
-        for e in reversed(history):
-            raw_e = (e.get("body") or "").strip()
-            if e.get("private") or raw_e.startswith(_AUDIT_PREFIXES):
-                continue
-            if (e.get("author_rfc") or "") == "ASIT:CORREO":
-                if _norm_compare(e.get("clean_body") or "") in initial_norms:
-                    dup_initial_id = e["id"]
-                break
-
-    for e in history:
-        raw = (e.get("body") or "").strip()
-        is_private = bool(e.get("private"))
-        if is_private or raw.startswith(_AUDIT_PREFIXES):
-            audit.append(e)
-            continue
-        if dup_initial_id is not None and e["id"] == dup_initial_id:
-            continue
-
-        # Strip technical change lines (e.g. "Estado: En atención → Resuelta") from conversation display.
-        clean_lines = (e.get("clean_body") or "").splitlines()
-        meta_lines = []
-        msg_lines = []
-        leading = True
-        for line in clean_lines:
-            stripped = line.strip()
-            if leading and not stripped:
-                continue
-            if leading and _RE_AUDIT_LINE.match(stripped):
-                meta_lines.append(stripped)
-                continue
-            leading = False
-            msg_lines.append(line)
-
-        if meta_lines:
-            audit_entry = dict(e)
-            audit_entry["clean_body"] = "\n".join(meta_lines)
-            audit_entry["rich_html"] = ""
-            audit_entry["rich_changes"] = ""
-            audit.append(audit_entry)
-
-        msg_text = "\n".join(msg_lines).strip()
-        linked_files = (event_files or {}).get(e["id"], [])
-        has_rich = bool((e.get("rich_html") or "").strip())
-        if not msg_text and not has_rich and not linked_files:
-            if not meta_lines:
-                audit.append(e)
-            continue
-
-        conv_entry = dict(e)
-        conv_entry["clean_body"] = msg_text
-        conv_entry["rich_changes"] = ""
-        is_inbound_mail = (
-            (e.get("author_rfc") or "") == "ASIT:CORREO"
-            or bool(re.match(r"^(?:De|From)\s*:", raw, re.IGNORECASE))
-            or raw.startswith("Comentario de seguimiento CC:")
-        )
-        assignee_id = item.get("assignee")
-        if is_inbound_mail:
-            conv_entry["sender_role"] = "requester"
-        elif assignee_id is not None:
-            conv_entry["sender_role"] = "agent" if e.get("author") == assignee_id else "requester"
-        else:
-            is_staff = (e.get("author_role") or "") in ("Administrador", "Supervisor", "Agente")
-            conv_entry["sender_role"] = "agent" if is_staff else "requester"
-        conversation.append(conv_entry)
-
-    return conversation, audit
-
-
 def initialize():
     db = DB()
     ident = "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY"
@@ -1960,8 +1860,7 @@ def portal(db, env, append_header):
                     body_html=body_html if mode=="client" else "",support_reply=mode=="client")
             elif body or files:
                 maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
-            cc_lines=["CC: "+cc_email] if cc_email else []
-            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(cc_lines+changes+[body]).strip(),now)["id"]
+            event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if body_html:
                 db.run("INSERT INTO event_rich_replies(event,html,changes) VALUES(?,?,?)",event,body_html,"\n".join(changes))
             if mode=="internal":
@@ -1975,7 +1874,7 @@ def portal(db, env, append_header):
                 message=("Incidencia resuelta correctamente." if state=="Resuelta" else "Incidencia cerrada correctamente.") if closing else ("Incidencia reasignada correctamente." if reassigning else "Seguimiento guardado correctamente.")
                 return 200,[("Content-Type","application/json")],json.dumps(dict(ok=True,location=destination,message=message)).encode()
             return redirect(destination)
-        raw_history=db.rows("""SELECT e.*,u.name,u.rfc AS author_rfc,u.role AS author_role,COALESCE(u.email,'') AS author_email,private.event AS private FROM events e JOIN users u ON u.id=e.author
+        raw_history=db.rows("""SELECT e.*,u.name,COALESCE(u.email,'') AS author_email,private.event AS private FROM events e JOIN users u ON u.id=e.author
             LEFT JOIN internal_events private ON private.event=e.id WHERE issue=? AND (?=1 OR private.event IS NULL) ORDER BY e.id DESC""",iid,int(manage))
         history=[_format_history_event(r) for r in raw_history]
         # Use only the rich fragment belonging to each already authorized event.
@@ -2081,23 +1980,7 @@ def portal(db, env, append_header):
             msg["segments"]=segs
         # Unplaced inline images: content photos first, email signatures always at the bottom.
         inline_images=sorted([img for img in inline_all if img["id"] not in placed_inline],key=lambda x:(1 if x["is_signature"] else 0,x["id"]))
-        conversation_history,audit_history=_split_ticket_history(history,item,ctx.get("event_files") or {},request_thread)
-        followers_list=maildesk.followers(db,iid)
-        initial_cc=[]
-        seen_icc=set()
-        for addr in maildesk.initial_cc(db,iid):
-            if addr not in seen_icc:
-                seen_icc.add(addr);initial_cc.append(addr)
-        if request_thread:
-            for rec in request_thread[0].get("cc_list") or []:
-                addr=(rec.get("email") or rec.get("label") or "").strip().lower()
-                if addr and addr not in seen_icc:
-                    seen_icc.add(addr);initial_cc.append(addr)
-        for flw in followers_list:
-            addr=(flw.get("address") or "").strip().lower()
-            if addr and addr not in seen_icc:
-                seen_icc.add(addr);initial_cc.append(addr)
-        return page("detalle.html", cc_followers=followers_list if cc_available else [], cc_available=cc_available, notification_recipient=maildesk.status_recipient(db,iid) or "", initial_cc=initial_cc, conversation_history=conversation_history, audit_history=audit_history, zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
+        return page("detalle.html", cc_followers=maildesk.followers(db,iid) if cc_available else [], cc_available=cc_available, notification_recipient=maildesk.status_recipient(db,iid) or "", zoho_source=zoho_source, requester_name=requester_name, requester_email=requester_email, request_thread=request_thread, inline_images=inline_images, attached=attached, suggested=suggested, can_chat=permissions["ticket_chat"] and (manage or item["reporter"]==uid), **ctx, item=item, team=team, manage=manage, history=history, mail=mail)
     if path=="/incidencias" and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""), keep_blank_values=True)
         query={k:v[-1] for k,v in query_values.items()}
