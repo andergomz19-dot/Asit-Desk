@@ -1,6 +1,7 @@
 """Recepción pública y conversación compartida por incidencia."""
 from clients import intake_project
 from iam_catalogs import default_priority
+import incident_merge
 import hashlib
 import json
 import logging
@@ -41,6 +42,7 @@ def dispatch(db, now, issue=None, agent=None):
         WHERE presence.stamp>=? AND EXISTS(SELECT 1 FROM sessions s WHERE s.uid=u.id AND s.expires>?)
         AND u.first_login=0 AND u.active=1 AND u.password<>'disabled' AND i.assignee IS NULL
         AND i.state NOT IN ('Cerrada','Resuelta')
+        AND NOT EXISTS(SELECT 1 FROM issue_merges im WHERE im.duplicate=i.id)
         AND u.role NOT IN ('Administrador','Superusuario','Usuario')
         AND NOT EXISTS(SELECT 1 FROM archived_projects a WHERE a.project=i.project)
         AND EXISTS(SELECT 1 FROM members m WHERE m.project=i.project AND m.uid=u.id)
@@ -62,6 +64,10 @@ def dispatch(db, now, issue=None, agent=None):
         if area and allowed["ticket_chat"] and allowed["respond"] and ((not row["area"] and row["role"]!="Agente") or (row["area"] and normalized_area(row["area"])==normalized_area(area))):
             match=row
             break
+    if match:
+        incident_merge.lock(db,match["id"])
+        if incident_merge.principal(db,match["id"]) is not None:
+            return False
     if match and db.run("UPDATE issues SET assignee=?,state=CASE WHEN state='Nueva' THEN 'En atención' ELSE state END,updated=? WHERE id=? AND updated=? AND assignee IS NULL AND state NOT IN ('Cerrada','Resuelta')",
                         match["uid"],max(now,match["updated"]+1),match["id"],match["updated"]).rowcount:
         db.run("DELETE FROM waiting_public_chats WHERE issue=?",match["id"])
@@ -114,6 +120,9 @@ def assistant(question, title, history):
                      if part.get("type")=="output_text").strip()[:4000]
 
 def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Notice, files=()):
+    if method=="POST" and path=="/seguimiento":
+        incident_merge.lock(db,iid)
+    target=incident_merge.principal(db,iid)
     ticket = db.one("SELECT i.id,i.title,i.state,i.reporter,f.folio,u.name AS responsible, EXISTS(SELECT 1 FROM waiting_public_chats w WHERE w.issue=i.id) AS waiting FROM issues i LEFT JOIN users u ON u.id=i.assignee LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?",iid)
     if method=="POST":
         message=form.get("message","").strip()
@@ -121,7 +130,7 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             raise Notice("Escribe un mensaje de hasta 2,000 caracteres o adjunta un archivo.")
         from maildesk import queue_update,status_recipient
         support=speaker.startswith("Equipo · ")
-        if support and status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
+        if target is None and support and status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
             raise Notice("Para enviar archivos por correo, deben sumar como máximo 2.8 MB.")
         limit(db,f"chat:{iid}",40,600,Notice)
         now=int(time.time())
@@ -137,12 +146,15 @@ def conversation(db, iid, speaker, path, ctx, form, method, page, redirect, Noti
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
                          iid,actor or ticket["reporter"],"Chat · "+speaker+"\n"+message,now)["id"]
             link_event_files(db,event,file_ids)
-        queue_update(db,iid,ticket["state"],ticket["state"],["Nuevo mensaje en el chat de la incidencia."],
-                     message if support else "",file_ids if support else ())
+        if target is None:
+            queue_update(db,iid,ticket["state"],ticket["state"],["Nuevo mensaje en el chat de la incidencia."],
+                         message if support else "",file_ids if support else ())
+        elif not support:
+            incident_merge.alert_principal(db,target,ticket["reporter"],now)
         return redirect(path)
     messages=db.rows("SELECT id,speaker,message,stamp FROM issue_chat WHERE issue=? ORDER BY id DESC LIMIT 100",iid)[::-1]
     linked={}
     for f in db.rows("SELECT c.message,f.id,f.filename FROM chat_files c JOIN issue_files f ON f.id=c.file WHERE f.issue=?",iid):
         linked.setdefault(f["message"],[]).append(f)
-    return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=False)
+    return page("chat.html",linked=linked,**ctx,ticket=ticket,messages=messages,ai=False,merged_private=target is not None)
 

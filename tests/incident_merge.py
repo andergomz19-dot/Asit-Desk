@@ -93,10 +93,6 @@ def main():
         call(api,stale,status=409)
         call(api,payload(keep,duplicate,incompatible),status=400)
         call(api,payload(terminal,duplicate),status=400)
-        public=ticket("Con código privado")
-        db.run("INSERT INTO public_reports VALUES(?,?,?)",public,"sintetico","Solicitante QA")
-        db.conn.commit()
-        call(api,payload(keep,public),status=400)
         assert not db.one("SELECT 1 FROM issue_merges")
         original_counts={table:db.one("SELECT COUNT(*) AS n FROM "+table)["n"] for table in ("events","issues","mail_out")}
         assert json.loads(call(api,data))["merged"]==1
@@ -134,12 +130,69 @@ def main():
         assert db.one("SELECT message FROM outlook_threads WHERE issue=?",mailmain)["message"]=="principal"
         assert db.one("SELECT message FROM outlook_threads WHERE issue=?",maildup)["message"]=="msg-new-dup"
         print("PASS respuestas entrantes de hilos unidos y separación entre solicitantes.")
+        # Three distinct codes as in the reported case: keep their permissions,
+        # chats and attachment scopes separate after an operational merge.
+        tracked=[ticket(title) for title in ("Principal con código","RE: Duplicado privado 1","RE: Duplicado privado 2")]
+        original_messages=["Solo para titular QA principal","Solo para titular QA uno","Solo para titular QA dos"]
+        for idx,iid in enumerate(tracked):
+            db.run("INSERT INTO public_reports VALUES(?,?,?)",iid,desk.digest("privado-qa-"+str(idx)),"Solicitante sintético")
+            db.run("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?)",iid,"Solicitante",original_messages[idx],now)
+            db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("visit-"+str(idx)),None,"csrf",now+7200)
+        archive_file=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",
+                            tracked[1],"privado-uno.txt",b"private only")["id"]
+        first_chat=db.one("SELECT id FROM issue_chat WHERE issue=?",tracked[1])["id"]
+        db.run("INSERT INTO chat_files VALUES(?,?)",first_chat,archive_file)
+        db.run("INSERT INTO waiting_public_chats VALUES(?)",tracked[1])
+        for idx,iid in enumerate(tracked):
+            db.run("INSERT INTO mail_threads VALUES(?,?,?)",iid,f"qa-privado-{idx}@example.test",f"tag-private-{idx}")
+            db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,desk.maildesk.MAILBOX+":private-"+str(idx),f"private-{idx}")
+        db.conn.commit()
+        previous_count=db.one("SELECT COUNT(*) AS n FROM mail_out")["n"]
+        exact_main=dict(db.one("SELECT * FROM issues WHERE id=?",tracked[0]))
+        assert json.loads(call(api,payload(tracked[0],*tracked[1:])))["merged"]==2
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",tracked[0]))==exact_main
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out")["n"]==previous_count
+        assert b"Abrir seguimiento privado de este folio" in call(f"/incidencias/{tracked[1]}")
+        assert original_messages[1].encode() in call(f"/incidencias/{tracked[1]}/chat")
+        call(f"/incidencias/{tracked[1]}/chat",key="other",status=404)
+        for idx in range(3):
+            key="visit-"+str(idx)
+            call("/consultar",dict(code="privado-qa-"+str(idx)),key=key,status=303,as_json=False)
+            page=call("/seguimiento",key=key)
+            assert all((msg.encode() in page)==(n==idx) for n,msg in enumerate(original_messages))
+            if idx:
+                assert b"Principal con c" not in page and b"Tu chat est" not in page
+        assert call(f"/seguimiento/archivo/{archive_file}",key="visit-1")==b"private only"
+        call(f"/seguimiento/archivo/{archive_file}",key="visit-0",status=404)
+        call(f"/seguimiento/archivo/{archive_file}",key="visit-2",status=404)
+        public_reply="Nueva respuesta exclusiva del seguimiento uno"
+        call("/seguimiento",dict(message=public_reply),key="visit-1",status=303,as_json=False)
+        assert public_reply.encode() in call("/seguimiento",key="visit-1")
+        assert public_reply.encode() not in call("/seguimiento",key="visit-0")
+        assert db.one("SELECT issue FROM issue_chat WHERE message=?",public_reply)["issue"]==tracked[1]
+        alerts=lambda: db.one("""SELECT COUNT(*) AS n FROM events e JOIN internal_events x ON x.event=e.id
+            WHERE e.issue=? AND e.body LIKE ?""",tracked[0],"Nuevo mensaje en el seguimiento privado%")["n"]
+        assert alerts()==1
+        call(f"/incidencias/{tracked[1]}/chat",dict(message="Respuesta privada del equipo"),status=303,as_json=False)
+        assert b"Respuesta privada del equipo" in call("/seguimiento",key="visit-1")
+        assert b"Respuesta privada del equipo" not in call("/seguimiento",key="visit-0")
+        desk.maildesk.receive(db,dict(id="mail-private-reply",conversationId="private-1",subject="RE: Privado",
+            body={"content":"Correo exclusivo del seguimiento uno"},
+            **{"from":{"emailAddress":{"address":"qa-privado-1@example.test"}}}))
+        assert db.one("SELECT issue FROM issue_chat WHERE message=?","Correo exclusivo del seguimiento uno")["issue"]==tracked[1]
+        assert alerts()==2
+        assert db.one("SELECT COUNT(*) AS n FROM mail_out")["n"]==previous_count
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",tracked[0]))==exact_main
+        db.conn.commit()
+        print("PASS 3 códigos aislados, continuidad del chat y correo, y avisos privados al principal.")
         if os.getenv("ASIT_MERGE_BROWSER"):
             import threading
             from wsgiref.simple_server import make_server
             from playwright.sync_api import sync_playwright
             ui_main=ticket("Principal del navegador")
             ui_dup=ticket("Duplicada del navegador")
+            for iid in (ui_main,ui_dup):
+                db.run("INSERT INTO public_reports VALUES(?,?,?)",iid,desk.digest("browser-"+str(iid)),"Prueba")
             db.conn.commit()
             def local_app(environ, start):
                 environ["wsgi.url_scheme"]="https" if desk.PG else "http"
@@ -167,6 +220,8 @@ def main():
                     assert page.get_by_text("Incidencias unidas correctamente.",exact=False).is_visible()
                     page.get_by_role("link",name="Duplicada del navegador",exact=False).click()
                     assert page.get_by_text("Historial · Solo lectura").is_visible()
+                    page.get_by_role("link",name="Abrir seguimiento privado de este folio").click()
+                    assert page.get_by_text("Tu código sigue abriendo",exact=False).is_visible()
                     page.goto(url+"/incidencias?estado=__all_states__")
                     assert page.locator(f'tr[data-id="{ui_dup}"]').count()==0
                     print("PASS recorrido real en Chromium: marcar, confirmar, abrir historial y ocultar duplicado.")

@@ -2,6 +2,7 @@
 {% block content %}
 <div class="heading"><div><p class="eyebrow">Historial · Solo lectura</p><h1>{{item.folio or item.id}} · {{item.title}}</h1></div><a class="button" href="/incidencias">Volver a incidencias</a></div>
 <p class="issue-success">Este folio se unió como duplicado.{% if main %} La atención continúa en <a href="/incidencias/{{main_id}}">{{main.folio or main_id}}</a>.{% endif %}</p>
+{% if private_chat %}<p><a href="/incidencias/{{item.id}}/chat">Abrir seguimiento privado de este folio</a></p>{% endif %}
 <section class="card"><h2>Descripción original</h2><p style="white-space:pre-wrap">{{item.impact}}</p></section>
 {% if archives %}<section class="card"><h2>Archivos</h2><ul>{% for f in archives %}<li><a href="/incidencias/{{item.id}}/archivos/{{f.id}}">{{f.filename}}</a></li>{% endfor %}</ul></section>{% endif %}
 {% if history %}<section class="card"><h2>Historial original</h2>{% for e in history %}<article><h3>{{e.name}} · {{e.stamp|fecha}}</h3><p style="white-space:pre-wrap">{{e.body}}</p></article>{% endfor %}</section>{% endif %}

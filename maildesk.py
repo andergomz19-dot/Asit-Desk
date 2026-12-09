@@ -642,12 +642,12 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
     chat_id=None
     if thread:
         source = thread["issue"]
-        from incident_merge import principal
+        from incident_merge import alert_principal, has_private_followup, principal
         target = principal(db,source)
         # The original validated thread remains the authorization key. Only
         # consolidate new replies when the main ticket still has the same sender.
         iid = source
-        if target is not None:
+        if target is not None and not has_private_followup(db,source):
             destination = db.one("""SELECT t.address,i.project,p.name,COALESCE(c.client,pc.client) AS client
                 FROM mail_threads t JOIN issues i ON i.id=t.issue JOIN projects p ON p.id=i.project
                 LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
@@ -669,9 +669,10 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
         previous=db.one("""SELECT i.*,COALESCE(c.area,'') AS area,COALESCE(c.kind,'') AS kind
             FROM issues i LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?"""+(" FOR UPDATE OF i" if not isinstance(db.conn,__import__("sqlite3").Connection) else ""),iid)
         if target is not None and iid==source:
-            # The principal context changed. Keep the message only in its
-            # original, permission-scoped history; do not reactivate it or mail anyone.
-            pass
+            # Keep private follow-up or a changed context in its own thread.
+            # The main folio receives only an internal alert, never the content.
+            if not automatic:
+                alert_principal(db,target,previous["reporter"],now)
         elif not automatic and previous["state"]=="Resuelta" and db.run(
             "UPDATE issues SET state='En atención' WHERE id=? AND state='Resuelta'", iid
         ).rowcount:
