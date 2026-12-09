@@ -1,7 +1,7 @@
 name: Validación de buzones por área
 on:
   pull_request:
-    branches: [main]
+    branches: [main, staging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,8 @@ jobs:
           python-version: '3.13'
       - run: pip install -r requirements.txt
       - run: python -m unittest -v test_department_mailboxes
+      - name: Correlación de correo (100 escenarios sintéticos)
+        run: python -m unittest -v test_mail_correlation
       - name: Evaluación de precisión con los 10 correos sintéticos reales
         run: python tests/qa_rf_benchmark.py
       - name: Gestión masiva y correo de notificaciones
