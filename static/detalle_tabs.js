@@ -18,9 +18,7 @@
       const isSelected = tab === targetTab;
       tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
       tab.toggleAttribute('focusgroupstart', isSelected);
-      if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup')) {
-        tab.tabIndex = isSelected ? 0 : -1;
-      }
+      tab.tabIndex = isSelected ? 0 : -1;
     }
     for (const panel of panels) {
       if (panel.dataset.sdpPanel === key) panel.removeAttribute('hidden');
