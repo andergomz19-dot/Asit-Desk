@@ -153,6 +153,10 @@ def main():
                     page=browser.new_page(viewport={"width":1280,"height":900})
                     page.context.add_cookies([dict(name="desk",value="root",url=url)])
                     page.goto(url+"/incidencias")
+                    welcome=page.locator("#tour-welcome")
+                    welcome.wait_for(state="visible")
+                    page.locator("#tour-later").click()
+                    welcome.wait_for(state="hidden")
                     for iid in (ui_main,ui_dup):
                         page.locator(f'tr[data-id="{iid}"] .incident-row-check').check()
                     page.get_by_role("button",name="Unir incidencias",exact=True).click()
