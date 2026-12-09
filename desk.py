@@ -1498,10 +1498,14 @@ def portal(db, env, append_header):
     if chat:
         iid = int(chat[1])
         issue = db.one("SELECT project,reporter FROM issues WHERE id=?",iid)
-        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid) or (not permissions["manage"] and issue["reporter"] != uid):
+        if not issue or not routing_policy.can_view_issue(db,uid,admin,iid,archived=True) or (not permissions["manage"] and issue["reporter"] != uid):
             raise Notice("Conversación no disponible.",404)
         if method=="POST":
-            incident_merge.writable(db,iid,Notice)
+            incident_merge.lock(db,iid)
+        if incident_merge.principal(db,iid) is not None and not (
+                permissions["manage"] and permissions["ticket_chat"] and incident_merge.has_private_followup(db,iid)):
+            raise Notice("Conversación no disponible.",404)
+        if method=="POST":
             access_policy.require(permissions,"respond",Notice)
             if files:access_policy.require(permissions,"attach",Notice)
         speaker = ("Equipo · " if permissions["manage"] else "Solicitante · ") + user["name"]
@@ -1603,7 +1607,8 @@ def portal(db, env, append_header):
                 AND (?=1 OR NOT EXISTS(SELECT 1 FROM internal_files k WHERE k.file=f.id)) ORDER BY f.id""",iid,internal)
             main=db.one("SELECT folio FROM issue_folios WHERE issue=?",target) if routing_policy.can_view_issue(db,uid,admin,target) else None
             return page("incidencia_unida.html",**ctx,item=item,history=archive_events,messages=archive_messages,
-                        archives=archive_files,main_id=target if main else None,main=main)
+                        archives=archive_files,main_id=target if main else None,main=main,
+                        private_chat=permissions["manage"] and permissions["ticket_chat"] and incident_merge.has_private_followup(db,iid))
         ctx["merged_folios"]=[
             row for row in db.rows("""SELECT im.duplicate AS id,im.stamp,i.title,f.folio FROM issue_merges im
                 JOIN issues i ON i.id=im.duplicate LEFT JOIN issue_folios f ON f.issue=i.id

@@ -19,6 +19,16 @@ def lock(db, iid):
     return db.one("SELECT id FROM issues WHERE id=?" +
                   ("" if isinstance(db.conn, sqlite3.Connection) else " FOR UPDATE"), iid)
 
+def has_private_followup(db, iid):
+    return bool(db.one("SELECT 1 FROM public_reports WHERE issue=?", iid))
+
+def alert_principal(db, target, actor, now):
+    # Never copy a private conversation, recipient, file, or code into another folio.
+    event = db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",
+                   target, actor,
+                   "Nuevo mensaje en el seguimiento privado de un folio unido. Consulta Folios unidos.", now)
+    db.run("INSERT INTO internal_events VALUES(?)", event["id"])
+
 def writable(db, iid, notice):
     lock(db, iid)
     if principal(db, iid) is not None:
@@ -71,14 +81,12 @@ def merge(db, uid, form, now, pg, notice):
             raise notice("Solo se pueden unir incidencias del mismo proyecto y cliente.")
         if db.one("SELECT 1 FROM issue_merges WHERE principal=?", iid):
             raise notice("Un folio que ya reúne duplicados debe mantenerse como principal.", 409)
-        if db.one("SELECT 1 FROM public_reports WHERE issue=?", iid):
-            raise notice("Un folio con código privado de seguimiento debe mantenerse como principal.")
         if db.one("SELECT 1 FROM mail_out WHERE issue=?", iid):
             raise notice("Hay un correo pendiente de entrega o revisión en un duplicado.", 409)
         if db.one("SELECT 1 FROM mail_followers WHERE issue=?", iid):
             raise notice("Un folio con personas en copia debe mantenerse como principal.")
         sender = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
-        if sender and (not dest or sender["address"].strip().casefold() != dest["address"].strip().casefold()):
+        if sender and not has_private_followup(db,iid) and (not dest or sender["address"].strip().casefold() != dest["address"].strip().casefold()):
             raise notice("Para unir folios de correo, ambos deben tener el mismo remitente original.")
     for iid in sources:
         db.run("INSERT INTO issue_merges(duplicate,principal,actor,stamp) VALUES(?,?,?,?)", iid, keep, uid, now)
