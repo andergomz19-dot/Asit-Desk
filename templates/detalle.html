@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=7"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261208-modal4"></script><script defer src="/static/detalle_tabs.js?v=20261208-2"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=8"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261208-modal4"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
 {% set folio_num = item.folio or item.id %}
@@ -334,7 +334,7 @@
         </div>
       </div>
 
-      <div id="sdp-panel-detalles" role="tabpanel" aria-labelledby="sdp-tab-detalles" data-sdp-panel="detalles" hidden="until-found">
+      <div id="sdp-panel-detalles" role="tabpanel" aria-labelledby="sdp-tab-detalles" data-sdp-panel="detalles" hidden>
         <div class="sdp-panel-inner">
           {% if manage and closure_record and closure_record.client %}
           <section class="sdp-detail-card">

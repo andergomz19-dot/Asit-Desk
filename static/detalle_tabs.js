@@ -21,8 +21,8 @@
       tab.tabIndex = isSelected ? 0 : -1;
     }
     for (const panel of panels) {
-      if (panel.dataset.sdpPanel === key) panel.removeAttribute('hidden');
-      else panel.hidden = 'until-found';
+      // Boolean hidden is interoperable and prevents focus in inactive panels.
+      panel.hidden = panel.dataset.sdpPanel !== key;
     }
     targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (focusTab) targetTab.focus();
@@ -44,12 +44,9 @@
     }
   });
 
-  panels.forEach(panel => {
-    panel.addEventListener('beforematch', () => {
-      const tab = tabs.find(t => t.dataset.sdpTab === panel.dataset.sdpPanel);
-      if (tab) selectTab(tab);
-    });
-  });
+  // Synchronize initial visibility and focus on every browser.
+  const initial = tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0];
+  if (initial) selectTab(initial);
 
   const replyBtn = document.querySelector('[data-sdp-reply-focus]');
   if (replyBtn) {
