@@ -130,6 +130,41 @@ def main():
         assert db.one("SELECT message FROM outlook_threads WHERE issue=?",mailmain)["message"]=="principal"
         assert db.one("SELECT message FROM outlook_threads WHERE issue=?",maildup)["message"]=="msg-new-dup"
         print("PASS respuestas entrantes de hilos unidos y separación entre solicitantes.")
+        # Regression: a November NAFIN original and a December RE: duplicate
+        # from different projects and different requesters, both terminal.
+        pid2=db.one("INSERT INTO projects(name,description,owner) VALUES('QA intake','',?) RETURNING id",root)["id"]
+        title="NAFIN // Validación de LP// 25112026"
+        original=ticket(title,"nafin","Resuelta",now-14*86400)
+        repeated=ticket("RE: "+title,"nafin","Cerrada",now-86400)
+        wrong=ticket("RE: "+title,"cnbv","Cerrada")
+        unrelated=ticket("RE: NAFIN // Otra validación 25112026","nafin","Cerrada")
+        active=ticket("RE: "+title,"nafin","En atención")
+        unknown=ticket("RE: "+title,"nafin","Cerrada")
+        for iid in (repeated,wrong,unrelated,active,unknown):
+            db.run("UPDATE issues SET project=? WHERE id=?",pid2,iid)
+        db.run("DELETE FROM issue_clients WHERE issue=?",unknown)
+        for iid in (original,repeated,wrong,unrelated,active,unknown):
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?)",iid,"","Redes Lista de Precios")
+        for iid,email,thread in ((original,"nafin-one@example.test","nafin-one"),(repeated,"nafin-two@example.test","nafin-two")):
+            db.run("INSERT INTO mail_threads VALUES(?,?,?)",iid,email,"tag-"+thread)
+            db.run("INSERT INTO outlook_threads VALUES(?,?,?)",iid,desk.maildesk.MAILBOX+":"+thread,thread)
+        db.conn.commit()
+        for iid in (wrong,unrelated,active,unknown):
+            call(api,payload(original,repeated,iid),status=400)
+            assert not db.one("SELECT 1 FROM issue_merges WHERE duplicate=?",repeated)
+        exact_original=dict(db.one("SELECT * FROM issues WHERE id=?",original))
+        assert json.loads(call(api,payload(original,repeated)))["merged"]==1
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",original))==exact_original
+        desk.maildesk.receive(db,dict(id="nafin-two-followup",conversationId="nafin-two",subject="RE: "+title,
+            body={"content":"Respuesta privada de segundo remitente"},
+            **{"from":{"emailAddress":{"address":"nafin-two@example.test"}}}))
+        assert db.one("SELECT issue FROM issue_chat WHERE message=?","Respuesta privada de segundo remitente")["issue"]==repeated
+        assert not db.one("SELECT 1 FROM issue_chat WHERE issue=? AND message=?",original,"Respuesta privada de segundo remitente")
+        assert dict(db.one("SELECT * FROM issues WHERE id=?",original))==exact_original
+        assert not db.one("SELECT 1 FROM mail_out WHERE issue=?",original)
+        db.conn.commit()
+        print("PASS NAFIN: proyectos y remitentes distintos, mismo cliente/área/asunto, historial aislado y principal intacto.")
+
         # Three distinct codes as in the reported case: keep their permissions,
         # chats and attachment scopes separate after an operational merge.
         tracked=[ticket(title) for title in ("Principal con código","RE: Duplicado privado 1","RE: Duplicado privado 2")]
