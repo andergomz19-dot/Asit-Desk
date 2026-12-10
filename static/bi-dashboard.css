@@ -187,3 +187,18 @@
 #bi .bi-productivity td small{display:block;color:var(--ab-muted)}
 #bi #bi-custom-dates{display:grid;gap:6px}
 #bi .bi-quick-period{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+
+/* Principal: productividad por cliente, barras agrupadas y alternativa accesible. */
+#bi .bi-client-productivity{background:#fff;color:#18324f;border:1px solid #c5d5e7;padding:16px;margin:4px 0 12px;border-radius:10px;box-shadow:var(--bi-shadow)}
+#bi .bi-client-productivity header{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#bi .bi-client-productivity h2{font-size:1.15rem;margin:0 0 4px;color:#18324f}
+#bi .bi-client-chart-scroll{overflow-x:auto;max-width:100%;margin:10px 0}
+#bi .bi-client-chart-box{position:relative;height:300px;width:100%}
+#bi .bi-client-chart-note{font-size:11px;line-height:1.5;margin:8px 0}
+#bi .bi-client-productivity details summary{cursor:pointer;color:#145cba;font-size:12px}
+#bi .bi-client-productivity .ab-table-wrap{max-height:250px;overflow:auto}
+#bi .bi-client-productivity th{background:#e8f1fa;color:#18324f;white-space:nowrap}
+#bi .bi-client-productivity td{color:#18324f}
+#bi .bi-client-productivity button{background:#eff5fb;border:1px solid #c5d5e7;color:#145cba;border-radius:6px;padding:5px 10px}
+#bi .bi-client-productivity button:disabled{opacity:.65}
+@media(max-width:600px){#bi .bi-client-productivity{padding:12px}#bi .bi-client-chart-box{height:260px}}

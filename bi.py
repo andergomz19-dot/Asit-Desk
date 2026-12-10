@@ -17,7 +17,25 @@ TZ=ZoneInfo("America/Mexico_City")
 TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
 ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
-MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
+MULTI=("cliente","area","responsable","prioridad","estado","sla","productividad",*ADVANCED)
+PRODUCTIVITY_LABELS={"assigned":"Asignadas","final":"Finalizadas","pending":"Pendientes","resolved":"Resueltas"}
+
+def productivity_matches(row,key):
+    if key=="assigned":return bool(row["assignee"])
+    if key=="final":return row["state"] in TERMINAL
+    if key=="pending":return row["state"] not in TERMINAL
+    if key=="resolved":return row["state"]=="Resuelta"
+    return False
+
+def client_productivity(rows):
+    groups={}
+    for row in rows:
+        name=row["operational_client"]
+        counts=groups.setdefault(name,dict(total=0,**{k:0 for k in PRODUCTIVITY_LABELS}))
+        counts["total"]+=1
+        for key in PRODUCTIVITY_LABELS:counts[key]+=int(productivity_matches(row,key))
+    labels=sorted(groups,key=lambda name:(name=="Sin cliente identificado",-groups[name]["total"],name.casefold()))
+    return dict(labels=labels,**{k:[groups[name][k] for name in labels] for k in PRODUCTIVITY_LABELS})
 METRICS={"total":"Solicitudes totales","open":"Incidencias pendientes","resolution":"Porcentaje de incidencias resueltas","sla":"Incidencias atendidas a tiempo (%)","mttr":"Tiempo promedio de resolución","risk":"Críticas o sin asignar"}
 
 def day(ts):
@@ -39,6 +57,8 @@ def filters(env,now,notice):
             date.fromisoformat(result["drill_date"])
     except ValueError:
         raise notice("Selecciona un periodo válido de hasta 367 días, sin fechas futuras.")
+    if any(v not in PRODUCTIVITY_LABELS for v in result["productividad"]):
+        raise notice("Selecciona una categoría de productividad válida.")
     result.update(date_from=start.isoformat(),date_to=end.isoformat())
     for k,v in explorer.DEFAULTS.items():
         if not result[k]:result[k]=v
@@ -138,6 +158,7 @@ def selected(rows,f):
         matches("cliente",r["client_group"]) and matches("area",r["area"]) and
         matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
         matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"]) and
+        (not f.get("productividad") or any(productivity_matches(r,k) for k in f["productividad"])) and
         all(matches(k,explorer.dim(r,field)) for k,field in ADVANCED.items())]
 
 def cohort(rows,start,end,basis="created"):
@@ -250,7 +271,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         agent.update(name=u["name"],area=area)
         agents.append(agent)
     agents.sort(key=lambda r:(-r["assigned"],-r["assigned_final"],r["name"]))
-    return dict(agent_productivity=agents,filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
+    return dict(client_productivity=client_productivity(current),agent_productivity=agents,filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
         dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
         visual_charts=dashboard.aggregates(current),
         executive=dict(areas=[dict(area=a,total=sum(r['area']==a for r in current),final=sum(r['area']==a and r['state'] in TERMINAL for r in current),backlog=sum(r['area']==a and r['state'] not in TERMINAL for r in current),late=sum(r['area']==a and r['state'] not in TERMINAL and r['tone']=='red' for r in current),sla=pct(sum(r['area']==a and r['state'] in TERMINAL and r['tone']=='green' for r in current),sum(r['area']==a and r['state'] in TERMINAL and r['tone']!='neutral' for r in current)),mttr=avg([r['mttr'] for r in current if r['area']==a and r['mttr'] is not None])) for a in areas]),unknown_creation=sum(r["created"] is None for r in scoped),
