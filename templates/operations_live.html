@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Operación en vivo · ASIT DESK{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/operations-live.css?v=1"><script defer src="/static/operations-live.js?v=1"></script>{% endblock %}
+{% block content %}
+<section class="ops-live" aria-label="Operación en vivo">
+  <header class="ops-hero">
+    <div><span class="ops-eyebrow">ASIT DESK / CONTROL OPERATIVO</span><h1>Operación en vivo</h1><p>Disponibilidad y actividad del portal por área.</p></div>
+    <button class="ops-refresh" type="button" data-ops-refresh>Actualizar</button>
+  </header>
+  <p class="ops-feedback" role="status" data-ops-status></p>
+  <div data-ops-body>
+    <div class="ops-overview">
+      <div><small>Disponibles ahora</small><strong>{{ ops.available }}</strong></div>
+      <div><small>Usuarios habilitados</small><strong>{{ ops.total }}</strong></div>
+      <div><small>Áreas con visibilidad</small><strong>{{ ops.areas|length }}</strong></div>
+      <div><small>Última actualización · CDMX</small><strong class="ops-time">{{ ops.updated }}</strong></div>
+    </div>
+    <h2>Áreas</h2>
+    <div class="ops-grid">
+    {% for area in ops.areas %}
+      <a class="ops-area" href="/operacion-en-vivo?area={{ area.key }}#detalle-area"{% if ops.selected and ops.selected.key==area.key %} aria-current="true"{% endif %}>
+        <span class="ops-area-head"><strong>{{ area.name }}</strong><span aria-hidden="true">↗</span></span>
+        <span><b>{{ area.available }}</b> disponibles <small>de {{ area.total }}</small></span>
+        <meter min="0" max="{{ area.total or 1 }}" value="{{ area.available }}" aria-label="Usuarios disponibles"></meter>
+        <small>{{ area.away }} ausentes · {{ area.total-area.available-area.away }} sin señal reciente</small>
+      </a>
+    {% endfor %}
+    </div>
+    {% if ops.selected %}
+    <section class="ops-detail" id="detalle-area" aria-labelledby="ops-area-title">
+      <div class="ops-detail-heading"><div><span class="ops-eyebrow">DETALLE POR ÁREA</span><h2 id="ops-area-title">{{ ops.selected.name }}</h2></div><a href="/operacion-en-vivo">Ver todas las áreas</a></div>
+      <div class="ops-columns">
+        <article class="ops-panel"><h3>Personas y módulos</h3><p>Último módulo observado con actividad reciente, no una tarea en curso confirmada.</p>
+        <ul class="ops-list">
+        {% for person in ops.selected.people %}
+          <li><div><strong>{{ person.name }}</strong><small>{{ person.module or ('Primer ingreso pendiente' if person.initial else 'Sin módulo reciente') }}</small></div><span class="ops-tag ops-{{ person.state }}">{{ person.label }}</span></li>
+        {% else %}<li>No hay usuarios habilitados en esta área.</li>{% endfor %}
+        </ul></article>
+        <article class="ops-panel"><h3>Actividad registrada</h3><p>Hasta 30 acciones operativas en las últimas 24 horas.</p>
+        <ul class="ops-list">
+        {% for event in ops.recent %}
+          <li><div><strong>{{ event.action }}</strong><small>{{ event.person }} · {{ event.module }}</small></div><small>{{ event.stamp }}</small></li>
+        {% else %}<li>No hay actividad registrada en este periodo.</li>{% endfor %}
+        </ul></article>
+      </div>
+    </section>
+    {% else %}
+    <p class="ops-help">Selecciona un área para ver sus usuarios, módulos y actividad reciente.</p>
+    {% endif %}
+  </div>
+  <p class="ops-help">“Disponible” indica una señal e interacción recientes en ASIT DESK; no garantiza que una persona esté libre para recibir una incidencia. No se muestran contenidos, credenciales ni datos clínicos.</p>
+</section>
+{% endblock %}
