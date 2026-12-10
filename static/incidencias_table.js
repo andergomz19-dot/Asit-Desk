@@ -64,7 +64,9 @@
   function apply() {
     const q = normalize(committed.search), group = committed.group;
     const active = new Map();
-    let includeClosed = false;
+    const viewName = root.dataset.ticketView || 'todas';
+    let includeClosed = viewName === 'resueltas' || viewName === 'reasignadas';
+    const terminalStates = ['Resuelta','Cerrada'];
     let activeCount = 0;
     filters.forEach((f,i)=>{
       const val = committed.selected[i];
@@ -75,6 +77,7 @@
         if(key==='estatus'){
           includeClosed = true;
           if(val==='__all_states__') return;
+          if(val==='__active__'){ includeClosed = false; return; }
           if(val==='__closed__'){ active.set('estatus', new Set(['Resuelta','Cerrada'])); return; }
         }
         if(!active.has(key)) active.set(key,new Set());
@@ -95,8 +98,10 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = (includeClosed || !['Resuelta','Cerrada'].includes(row.dataset.estatus)) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
-      const hit = match && (['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
+      const terminal = terminalStates.includes(row.dataset.estatus);
+      const match = (includeClosed || !terminal) && (viewName !== 'resueltas' || terminal) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
+      // Search on the server also matches historic folios and internal numeric IDs.
+      const hit = match && (root.dataset.serverPaginated === '1' || ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
       row.hidden = !hit;
       return hit;
     });
@@ -139,8 +144,14 @@
   filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
   filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
   const serverPaginated = root.dataset.serverPaginated === '1';
-  function navigateWithFilters() {
+  const view = root.dataset.ticketView || 'todas';
+  function currentViewParams() {
     const params = new URLSearchParams();
+    if (view !== 'todas') params.set('vista', view);
+    return params;
+  }
+  function navigateWithFilters() {
+    const params = currentViewParams();
     const qVal = (quickSearch ? quickSearch.value : ($('#search')?.value || '')).trim();
     if (qVal) params.set('q', qVal);
     filters.forEach(f => {
@@ -155,6 +166,21 @@
   }
   const quickSearch = $('#quick-search');
   let searchTimer = null;
+  const viewForm = document.querySelector('#incident-view-form');
+  if (viewForm) viewForm.querySelector('select').addEventListener('change', () => {
+    clearTimeout(searchTimer);
+    if (quickSearch) {
+      let query = viewForm.querySelector('[name=q]');
+      if (!query) {
+        query = document.createElement('input');
+        query.type = 'hidden';
+        query.name = 'q';
+        viewForm.append(query);
+      }
+      query.value = quickSearch.value.trim();
+    }
+    viewForm.requestSubmit();
+  });
   if (quickSearch) {
     quickSearch.addEventListener('input', () => {
       if ($('#search')) $('#search').value = quickSearch.value;
@@ -189,7 +215,11 @@
   if (eraseBtn) eraseBtn.onclick=()=>{if($('#search'))$('#search').value='';if(quickSearch)quickSearch.value='';};
   $('#modal-reset').onclick=clearFields;
   $('#reset').onclick=()=>{
-    if (serverPaginated) { window.location.href = '/incidencias'; return; }
+    if (serverPaginated) {
+      const qs = currentViewParams().toString();
+      window.location.href = '/incidencias' + (qs ? '?' + qs : '');
+      return;
+    }
     clearFields();if(quickSearch)quickSearch.value='';committed=readFields();apply();
   };
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
@@ -396,6 +426,7 @@
       if(result.closure) data.closure_records[row.dataset.id]=result.closure;
       paint(row); close(); apply(); row.classList.remove('saved'); void row.offsetWidth; row.classList.add('saved');
       feedback.textContent=row.dataset.ticket+' · Cambio guardado.';
+      if (serverPaginated && view !== 'todas' && ['responsable','estatus','area'].includes(key)) window.location.reload();
     } catch(err) {
       close(); feedback.textContent=err.message||'No se pudo confirmar el guardado. Actualiza la bandeja.';
     } finally {row.removeAttribute('aria-busy'); $('#choices').inert=false;}
