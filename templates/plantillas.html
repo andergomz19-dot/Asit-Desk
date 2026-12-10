@@ -1,1 +1,118 @@
-{% extends "base.html" %}{% block content %}<h1>Mis plantillas de respuesta</h1>{% for name,body in templates.items() %}<details class="card"><summary>{{name}}</summary><form method="post">{{token()}}<input type="hidden" name="name" value="{{name}}"><label>Respuesta<textarea name="body" rows="12" maxlength="4000" required>{{body}}</textarea></label><button>Guardar mi versión</button></form></details>{% endfor %}<dialog id="template-editor" class="uw-dialog"><div class="uw-dialog-head"><h2>Nueva plantilla</h2><button type="button" data-uw-close aria-label="Cerrar">×</button></div><form method="post" class="card narrow">{{token()}}<label>Nombre<input name="name" maxlength="80" required></label><label>Respuesta<textarea name="body" required maxlength="4000"></textarea></label><button>Guardar plantilla</button></form></dialog>{% endblock %}
+{% extends "base.html" %}
+{% block view_assets %}
+<link rel="stylesheet" href="/static/closure_form.css?v=20261210-2">
+<script defer src="/static/plantillas.js?v=20261210-2"></script>
+{% endblock %}
+{% block content %}
+{% from "ui-icon.html" import art, svg %}
+<section class="sdp-tpl-page" data-csrf="{{csrf}}" data-upload-url="/plantillas/imagen">
+  <header class="sdp-tpl-header">
+    <div>
+      <h1>Mis plantillas</h1>
+      <p>Crea respuestas rápidas con texto, formato y la imagen de tu firma para usarlas directo en los tickets.</p>
+    </div>
+    <a class="sdp-tpl-back" href="/incidencias">{{art('chevron-left')}}<span>Volver a incidencias</span></a>
+  </header>
+
+  {% if tpl_msg == 'guardada' %}
+  <p class="issue-success" role="status">Plantilla guardada correctamente. Ya puedes seleccionarla en Plantillas al responder un ticket.</p>
+  {% elif tpl_msg == 'eliminada' %}
+  <p class="issue-success" role="status">Plantilla personalizada eliminada.</p>
+  {% endif %}
+
+  {% if template_images|default([]) %}
+  <section class="sdp-tpl-gallery card" aria-label="Firmas e imágenes subidas">
+    <div class="sdp-tpl-gallery-head">
+      <h2>Tus imágenes de firma guardadas</h2>
+      <small>Haz clic en una plantilla abajo y luego pulsa una firma para insertarla rápido.</small>
+    </div>
+    <div class="sdp-tpl-gallery-grid">
+      {% for img in template_images %}
+      <button type="button" class="sdp-tpl-thumb-btn" data-insert-saved-img="{{img.id}}" data-img-alt="{{img.filename}}" title="Insertar {{img.filename}} en la plantilla activa">
+        <img src="/plantillas/imagen/{{img.id}}" alt="{{img.filename}}" loading="lazy">
+        <span>{{img.filename}}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <form method="post" action="/plantillas" class="card sdp-tpl-card sdp-tpl-new" data-tpl-form aria-labelledby="tpl-new-heading">
+    {{token()}}
+    <input type="hidden" name="action" value="save">
+    <input type="hidden" name="body_html" value="">
+    <div class="sdp-tpl-card-head">
+      <h2 id="tpl-new-heading">Nueva plantilla o firma</h2>
+      <span class="sdp-tpl-badge">Personalizada</span>
+    </div>
+    <div class="sdp-tpl-field">
+      <label for="tpl-new-name">Nombre de la plantilla <span aria-hidden="true">*</span></label>
+      <input id="tpl-new-name" name="name" maxlength="80" required placeholder="Ej. Mi firma personal o Saludo con firma">
+    </div>
+    <div class="sdp-tpl-field">
+      <label for="tpl-new-body">Contenido y firma</label>
+      <div class="sdp-tpl-editor-box" data-tpl-editor-box>
+        <div class="rich-reply-toolbar sdp-tpl-toolbar" role="group" aria-label="Formato e imagen de firma">
+          <button type="button" data-tpl-cmd="bold" title="Negrita" aria-label="Negrita"><b>N</b></button>
+          <button type="button" data-tpl-cmd="italic" title="Cursiva" aria-label="Cursiva"><i>C</i></button>
+          <button type="button" data-tpl-cmd="underline" title="Subrayado" aria-label="Subrayado"><u>S</u></button>
+          <label class="sdp-tpl-img-btn" title="Insertar imagen de firma (PNG, JPG, GIF o WebP)" aria-label="Insertar imagen de firma">
+            {{art('paperclip')}}
+            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-tpl-file>
+          </label>
+        </div>
+        <div class="rich-reply-content sdp-tpl-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Contenido de la plantilla" data-tpl-editor data-placeholder="Escribe tu texto, o pega (Ctrl+V) / adjunta la imagen de tu firma aquí…"></div>
+      </div>
+      <textarea id="tpl-new-body" name="body" class="sdp-tpl-hidden-source" rows="6" maxlength="4000" hidden></textarea>
+      <small class="sdp-tpl-status" role="status" aria-live="polite" data-tpl-status></small>
+    </div>
+    <div class="sdp-tpl-actions">
+      <button type="submit" class="primary">Guardar plantilla</button>
+    </div>
+  </form>
+
+  <section class="sdp-tpl-list" aria-label="Plantillas guardadas">
+    {% for item in templates %}
+    {% set idx = loop.index %}
+    <details class="card sdp-tpl-details" {{'open' if item.is_custom or item.body_html}}>
+      <summary class="sdp-tpl-summary">
+        <div class="sdp-tpl-summary-title">
+          <strong>{{item.name}}</strong>
+          {% if item.body_html and 'data-tpl-img=' in item.body_html %}<span class="sdp-tpl-badge is-img">Con imagen / firma</span>{% endif %}
+          {% if item.is_custom %}<span class="sdp-tpl-badge is-custom">Personalizada</span>{% else %}<span class="sdp-tpl-badge">Base del sistema</span>{% endif %}
+        </div>
+        <span class="sdp-tpl-chevron" aria-hidden="true">{{svg('chevron-down', 16)}}</span>
+      </summary>
+      <form method="post" action="/plantillas" class="sdp-tpl-card" data-tpl-form>
+        {{token()}}
+        <input type="hidden" name="name" value="{{item.name}}">
+        <input type="hidden" name="body_html" value="{{item.body_html}}">
+        <div class="sdp-tpl-field">
+          <label for="tpl-body-{{idx}}">Contenido y firma</label>
+          <div class="sdp-tpl-editor-box" data-tpl-editor-box>
+            <div class="rich-reply-toolbar sdp-tpl-toolbar" role="group" aria-label="Formato e imagen de firma">
+              <button type="button" data-tpl-cmd="bold" title="Negrita" aria-label="Negrita"><b>N</b></button>
+              <button type="button" data-tpl-cmd="italic" title="Cursiva" aria-label="Cursiva"><i>C</i></button>
+              <button type="button" data-tpl-cmd="underline" title="Subrayado" aria-label="Subrayado"><u>S</u></button>
+              <label class="sdp-tpl-img-btn" title="Insertar imagen de firma (PNG, JPG, GIF o WebP)" aria-label="Insertar imagen de firma">
+                {{art('paperclip')}}
+                <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-tpl-file>
+              </label>
+            </div>
+            <div class="rich-reply-content sdp-tpl-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Contenido de {{item.name}}" data-tpl-editor data-placeholder="Escribe tu texto, o pega (Ctrl+V) / adjunta la imagen de tu firma aquí…"></div>
+          </div>
+          <textarea id="tpl-body-{{idx}}" name="body" class="sdp-tpl-hidden-source" rows="8" maxlength="4000" hidden>{{item.body}}</textarea>
+          <small class="sdp-tpl-status" role="status" aria-live="polite" data-tpl-status></small>
+        </div>
+        <div class="sdp-tpl-actions">
+          <button type="submit" name="action" value="save" class="primary">Guardar cambios</button>
+          {% if item.is_custom %}
+          <button type="submit" name="action" value="delete" class="sdp-tpl-danger" formnovalidate>{{'Restablecer original' if item.is_builtin else 'Eliminar plantilla'}}</button>
+          {% endif %}
+        </div>
+      </form>
+    </details>
+    {% endfor %}
+  </section>
+</section>
+{% endblock %}

@@ -583,9 +583,10 @@ def portal(db, env, append_header):
             public_upload = path in ("/reportar","/seguimiento") and session is not None
             manual = path == "/manuales" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_academy"] and not user["first_login"]
             profile_upload = path == "/perfil" and user and not user["first_login"]
+            template_img_upload = path == "/plantillas/imagen" and user and not user["first_login"]
             zoho_upload = path == "/incidencias/importar-zoho" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_import"] and not user["first_login"]
             contacts_upload = path == "/outlook/directorio" and user and iam_catalogs.effective(db,user["id"],user["role"])["admin_mail"] and not user["first_login"]
-            if not manual and not profile_upload and not public_upload and not zoho_upload and not contacts_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
+            if not manual and not profile_upload and not template_img_upload and not public_upload and not zoho_upload and not contacts_upload and (not user or user["first_login"] or not re.fullmatch(r"/(?:incidencias/(?:nueva|[1-9][0-9]{0,8}(?:/chat)?)|chat-interno/[1-9][0-9]{0,8})",path)):
                 raise Notice("Solicitud no disponible.", 403)
             form, files = upload_form(env, length, manual)
         else:
@@ -1344,12 +1345,56 @@ def portal(db, env, append_header):
             env["desk.action"]="Vaciado de directorio de correos"
             return redirect("/outlook?dir_msg=Se+vaci%C3%B3+el+directorio+de+correos.")
         raise Notice("Acción no disponible.")
+    if path=="/plantillas/imagen":
+        if method!="POST":
+            raise Notice("Método no disponible.",405)
+        if not files:
+            raise Notice("Selecciona o pega una imagen PNG, JPG, GIF o WebP.")
+        fname,blob=files[0]
+        mime,_ext=workflow.template_image_mime(blob)
+        if not mime:
+            raise Notice("Formato no compatible. Usa una imagen PNG, JPG, GIF o WebP.")
+        if len(blob)>1500000:
+            raise Notice("La imagen de firma puede pesar hasta 1.5 MB.")
+        count_row=db.one("SELECT COUNT(*) AS n FROM personal_template_images WHERE uid=?",uid)
+        if (count_row["n"] if count_row else 0)>=30:
+            raise Notice("Alcanzaste el máximo de 30 imágenes guardadas en plantillas.")
+        img_id=db.one("""INSERT INTO personal_template_images(uid,filename,mime,content,stamp)
+            VALUES(?,?,?,?,?) RETURNING id""",uid,fname,mime,blob,now)["id"]
+        db.conn.commit()
+        return 200,[("Content-Type","application/json")],json.dumps({"ok":True,"id":img_id,"url":f"/plantillas/imagen/{img_id}","filename":fname}).encode()
+    tpl_img=re.fullmatch(r"/plantillas/imagen/([1-9][0-9]{0,9})",path)
+    if tpl_img and method=="GET":
+        row=db.one("SELECT filename,mime,content FROM personal_template_images WHERE id=? AND uid=?",int(tpl_img[1]),uid)
+        if not row:
+            raise Notice("Imagen no disponible.",404)
+        return 200,[("Content-Type",row["mime"]),("Content-Disposition","inline; filename*=UTF-8''"+quote(row["filename"],safe="")),("X-Content-Type-Options","nosniff"),("Cache-Control","private, max-age=86400")],bytes(row["content"])
     if path=="/plantillas":
+        import rich_reply
         if method=="POST":
-            db.run("""INSERT INTO personal_templates VALUES(?,?,?) ON CONFLICT(uid,name)
-                DO UPDATE SET body=excluded.body""",uid,value(form,"name",80),value(form,"body",4000))
-            return redirect(path)
-        return page("plantillas.html",templates=workflow.templates(db,uid),**ctx)
+            tpl_action=form.get("action","save")
+            if tpl_action=="delete":
+                target_name=value(form,"name",80)
+                db.run("DELETE FROM personal_templates WHERE uid=? AND name=?",uid,target_name)
+                return redirect(path+"?msg=eliminada")
+            tpl_name=value(form,"name",80)
+            raw_html=form.get("body_html","")
+            clean_html,clean_text=("","")
+            if raw_html:
+                try:
+                    clean_html,clean_text=rich_reply.sanitize(raw_html)
+                except ValueError as exc:
+                    raise Notice(str(exc))
+            body_text=(clean_text if clean_html else value(form,"body",4000,False)).strip()
+            if not body_text and not clean_html:
+                raise Notice("Escribe el texto de la plantilla o inserta una imagen de firma.")
+            db.run("""INSERT INTO personal_templates(uid,name,body,body_html) VALUES(?,?,?,?)
+                ON CONFLICT(uid,name) DO UPDATE SET body=excluded.body, body_html=excluded.body_html""",
+                uid,tpl_name,body_text[:4000],clean_html)
+            return redirect(path+"?msg=guardada")
+        tpl_msg=parse_qs(env.get("QUERY_STRING","")).get("msg",[""])[0]
+        tpl_images=db.rows("SELECT id,filename FROM personal_template_images WHERE uid=? ORDER BY id DESC LIMIT 20",uid)
+        return page("plantillas.html",templates=workflow.template_items(db,uid),template_images=tpl_images,tpl_msg=tpl_msg,**ctx)
     route = re.fullmatch(r"/proyectos/([1-9][0-9]*)",path)
     if route:
         pid = int(route[1])
@@ -1566,6 +1611,8 @@ def portal(db, env, append_header):
         content=bytes(file["content"])
         if parse_qs(env.get("QUERY_STRING","")).get("ver")==["1"]:
             mime=next((m for signature,m in ((b"%PDF-","application/pdf"),(b"\x89PNG\r\n\x1a\n","image/png"),(b"\xff\xd8\xff","image/jpeg"),(b"GIF87a","image/gif"),(b"GIF89a","image/gif")) if content.startswith(signature)),None)
+            if not mime and len(content)>=12 and content[:4]==b"RIFF" and content[8:12]==b"WEBP":
+                mime="image/webp"
             if mime:
                 return 200,[("Content-Type",mime),("Content-Disposition","inline; filename*=UTF-8\x27\x27"+filename)],content
         return 200, [("Content-Type", "application/octet-stream"),
@@ -1757,7 +1804,8 @@ def portal(db, env, append_header):
                 raise Notice("Hasta 5 archivos y 5 MB por envío.")
             body = value(form,"body",4000,False)
             body_html=form.get("body_html","")
-            if body or files:access_policy.require(permissions,"respond",Notice)
+            has_content=bool(body or body_html or files)
+            if has_content:access_policy.require(permissions,"respond",Notice)
             if files:access_policy.require(permissions,"attach",Notice)
             changes = []
             closing=manage and closure_catalog.needs(item["state"],form.get("state",""))
@@ -1768,7 +1816,7 @@ def portal(db, env, append_header):
             if raw_cc:
                 access_policy.require(permissions,"manage",Notice)
                 access_policy.require(permissions,"respond",Notice)
-                if form.get("mode","client")!="client" or mode!="client" or not (body or files):
+                if form.get("mode","client")!="client" or mode!="client" or not (body or body_html or files):
                     raise Notice("La copia CC requiere una respuesta al solicitante.")
                 recipient=maildesk.status_recipient(db,iid)
                 if not recipient:
@@ -1780,7 +1828,7 @@ def portal(db, env, append_header):
                 if re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I):
                     raise Notice("Quita el enlace privado de seguimiento antes de enviar una copia CC.")
             state_change=manage and form.get("state",item["state"])!=item["state"]
-            if mode=="client" and manage and not body and not files and not state_change and not any(k in form for k in ("priority","assignee","area","kind")):
+            if mode=="client" and manage and not body and not body_html and not files and not state_change and not any(k in form for k in ("priority","assignee","area","kind")):
                 raise Notice("Escribe una respuesta para el cliente.")
             if manage and mode=="client" and maildesk.status_recipient(db,iid) and sum(len(v) for _,v in files)>2800000:
                 raise Notice("Para enviar la respuesta por correo, los adjuntos deben sumar como máximo 2.8 MB.")
@@ -1864,11 +1912,32 @@ def portal(db, env, append_header):
                     db.run("INSERT INTO internal_files VALUES(?)",file_id)
             if files:
                 changes.append("Archivos adjuntos: "+", ".join(n for n,_ in files))
-            if not changes and not body:
+            if body_html:
+                # Copy any personal template signature image into issue_files as inline-only.
+                tpl_map={}
+                for m_tid in re.finditer(r'src="/plantillas/imagen/([1-9][0-9]{0,9})"',body_html):
+                    tid=int(m_tid.group(1))
+                    if tid in tpl_map or len(tpl_map)>=5:
+                        continue
+                    timg=db.one("SELECT filename,content FROM personal_template_images WHERE id=? AND uid=?",tid,uid)
+                    if timg:
+                        nfid=db.one("INSERT INTO issue_files(issue,filename,content) VALUES(?,?,?) RETURNING id",iid,timg["filename"],bytes(timg["content"]))["id"]
+                        db.run("INSERT INTO mail_inline_images(file) VALUES(?) ON CONFLICT DO NOTHING",nfid)
+                        if mode=="internal":
+                            db.run("INSERT INTO internal_files VALUES(?)",nfid)
+                        tpl_map[tid]=nfid
+                for tid,nfid in tpl_map.items():
+                    body_html=re.sub(
+                        rf'<img\s+src="/plantillas/imagen/{tid}"(?:\s+data-tpl-img="{tid}")?',
+                        f'<img src="/incidencias/{iid}/archivos/{nfid}?ver=1" data-inline-fid="{nfid}"',
+                        body_html,
+                    )
+                body_html,_=rich_reply.sanitize(body_html)
+            if not changes and not body and not body_html:
                 raise Notice("Escribe un comentario o modifica la atención.")
-            if mode=="client" and manage and (body or files):
+            if mode=="client" and manage and (body or body_html or files):
                 msg=db.one("INSERT INTO issue_chat(issue,speaker,message,stamp) VALUES(?,?,?,?) RETURNING id",
-                           iid,user["name"],body,now)["id"]
+                           iid,user["name"],body or "[Firma adjunta]",now)["id"]
                 for fid in file_ids:
                     db.run("INSERT INTO chat_files VALUES(?,?)",msg,fid)
             if manage:
@@ -1879,7 +1948,7 @@ def portal(db, env, append_header):
                 maildesk.queue_update(db,iid,item["state"],state,public_changes,
                     body if mode=="client" else "",file_ids if mode=="client" else (),cc_email=cc_email,
                     body_html=body_html if mode=="client" else "",support_reply=mode=="client")
-            elif body or files:
+            elif body or body_html or files:
                 maildesk.queue_update(db,iid,item["state"],item["state"],["Se recibió una nueva respuesta del solicitante."])
             event=db.one("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?) RETURNING id",iid,uid,"\n".join(changes+[body]).strip(),now)["id"]
             if body_html:
@@ -1958,7 +2027,7 @@ def portal(db, env, append_header):
             loaded=dict(loaded,state=item["state"])
         saved_files=db.rows("SELECT name,LENGTH(content) AS size FROM draft_files WHERE issue=? AND uid=? ORDER BY id",iid,uid) if loaded else []
         ctx.update(draft=loaded,has_draft=bool(draft),saved_files=saved_files,saved=params.get("guardado")==["1"],
-            templates=workflow.templates(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
+            templates=workflow.templates(db,uid),templates_map=workflow.template_map(db,uid),classification=classification,kinds=kinds,entries=entries,selected_type=selected_type,areas=list(dict.fromkeys([*triage.directory(db,uid,admin,now)["areas"],*([classification["area"]] if classification["area"] else [])])))
         suggested = None
         eligible_ids={int(u["id"]) for u in routing_policy.area_people(detail_directory,classification["area"]) if u["project"]==str(item["project"])}
         if manage and not item["assignee"] and eligible_ids:
@@ -2306,7 +2375,7 @@ def application(env, start_response):
                 security.audit(db,env,int(time.time()),"control_total: "+env["REQUEST_METHOD"]+" "+path[:240],"rechazado "+str(err.status),env["desk.actor"])
             if err.status in (401,403) or (env.get("desk.control_total") and env.get("desk.actor") and env["REQUEST_METHOD"] in ("POST","PUT","PATCH","DELETE")):
                 db.conn.commit()
-            if path.endswith("/quick-update") or path.startswith("/api/") or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json") or (env.get("REQUEST_METHOD")=="POST" and re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}",path) and env.get("HTTP_ACCEPT")=="application/json"):
+            if path.endswith("/quick-update") or path.startswith("/api/") or path=="/plantillas/imagen" or (path=="/clasificaciones" and env.get("HTTP_ACCEPT")=="application/json") or (env.get("REQUEST_METHOD")=="POST" and re.fullmatch(r"/incidencias/[1-9][0-9]{0,8}",path) and env.get("HTTP_ACCEPT")=="application/json"):
                 code,extra,body=err.status,[("Content-Type","application/json")],json.dumps({"error":err.message}).encode()
             else:
                 code, extra, body = err.status, [], views.get_template("error.html").render(message=err.message).encode()
