@@ -50,6 +50,7 @@ jobs:
       - run: python tests/sla_batch.py
       - run: python tests/iam_batch.py
       - run: python tests/academy_bi.py
+      - run: python tests/bi_department.py
       - run: python tests/new_assignment.py
       - run: python tests/iam_catalogs.py
       - run: node --check static/iam_catalogs.js
@@ -123,6 +124,9 @@ jobs:
         env:
           ASIT_AUDIT_POSTGRES: '1'
       - run: python tests/iam_batch.py
+        env:
+          ASIT_AUDIT_POSTGRES: '1'
+      - run: python tests/bi_department.py
         env:
           ASIT_AUDIT_POSTGRES: '1'
       - name: Carga controlada PostgreSQL 18 (datos sintéticos)

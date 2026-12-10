@@ -35,8 +35,8 @@ FILTER_NAMES={"date_from":"Desde","date_to":"Hasta","date_basis":"Fecha base","c
 BASIS={"created":"Creación","resolved":"Resolución / cierre registrado","updated":"Última actualización"}
 METHODS=[
     "Población: incidencias autorizadas con los filtros y la fecha base seleccionados. Estado actual, no histórico al corte.",
-    "SLA de cierre: resueltas/cerradas evaluables cumplidas dividido entre cierres evaluables; no incluye casos sin SLA.",
-    "MTTR, mediana y P90: horas calendario entre primer evento registrado y resolución registrada; P90 por rango más próximo.",
+    "Cumplimiento del plazo de cierre: resueltas/cerradas evaluables cumplidas dividido entre cierres evaluables; no incluye casos sin SLA.",
+    "Tiempo promedio de resolución, mediana y P90: horas calendario entre primer evento registrado y resolución registrada; P90 por rango más próximo.",
     "Antigüedad activa: horas calendario desde creación hasta generación. Asignación: fecha de área SLA registrada; no primera respuesta.",
     "Variaciones: periodo previo de igual duración con los mismos filtros y atribución actual; no se interpretan como una fotografía histórica.",
     "Reaperturas: transiciones registradas de un estado terminal a uno activo. No se estiman datos faltantes.",
@@ -75,12 +75,12 @@ def analytics(data):
     alerts=[]
     for r in active:
         flags=[]
-        if r["tone"]=="red":flags.append("SLA vencido")
+        if r["tone"]=="red":flags.append("Plazo vencido")
         if r["priority"]=="Crítica":flags.append("Crítica")
         if r["assigned"]=="Sin asignar":flags.append("Sin asignar")
         if r["age_hours"] is not None and r["age_hours"]>=168:flags.append("7 días o más")
         if flags:
-            alerts.append(dict(r,flags=", ".join(flags),score=4*("SLA vencido" in flags)+3*("Crítica" in flags)+2*("Sin asignar" in flags)+("7 días o más" in flags)))
+            alerts.append(dict(r,flags=", ".join(flags),score=4*("Plazo vencido" in flags)+3*("Crítica" in flags)+2*("Sin asignar" in flags)+("7 días o más" in flags)))
     alerts.sort(key=lambda r:(-r["score"],-(r["age_hours"] or 0),r["id"]))
     classifications=groups(rows,"classification")
     top=next(((k,n) for k,n in classifications if k!="Sin clasificación"),None)
@@ -156,8 +156,8 @@ def executive_excel(data,area,now):
     merged(2,1,12,compact(area,180),LIGHT,NAVY,15,True);ws.row_dimensions[2].height=32
     merged(3,1,12,meta["period"]+"  |  "+meta["basis"]+"  |  "+meta["generated"],None,MUTED,10);ws.row_dimensions[3].height=25
     merged(4,1,12,"Uso interno · Población filtrada y autorizada · Estado actual al generar",None,MUTED,10)
-    cards=[("Incidencias",a["total"]),("Activas",a["active"]),("Resueltas / cerradas",a["closed"]),("SLA cierre",fmt(a["sla"],"%")),
-           ("SLA vencidas",a["overdue"]),("Críticas activas",a["critical"]),("Sin asignar",a["unassigned"]),("MTTR",fmt(a["mttr"]," h"))]
+    cards=[("Incidencias",a["total"]),("Activas",a["active"]),("Resueltas / cerradas",a["closed"]),("Cumplimiento del plazo",fmt(a["sla"],"%")),
+           ("Incidencias vencidas",a["overdue"]),("Críticas activas",a["critical"]),("Sin asignar",a["unassigned"]),("Tiempo promedio de resolución",fmt(a["mttr"]," h"))]
     for i,(label,value) in enumerate(cards):
         row=6+(i//4)*3;col=1+(i%4)*3
         merged(row,col,col+2,label,LIGHT,MUTED,10,True);ws.row_dimensions[row].height=22
@@ -247,8 +247,8 @@ def _detail_pdf(data,area,now):
         canvas.setFillColor(colors.HexColor("#"+MUTED));canvas.setFont("Helvetica",8);canvas.drawString(36,23,"Uso interno | "+meta["generated"]);canvas.drawRightString(A4[0]-36,23,"Página "+str(doc.page))
     story=[p("Informe ejecutivo de desempeño","BIHero"),p(compact(area,180),"BISection"),p(meta["period"]+" | Fecha base: "+meta["basis"],"BIText"),
         p("Población autorizada y filtrada · Estado actual al generar","BISmall")]
-    cards=[("Incidencias",a["total"]),("Activas",a["active"]),("Resueltas / cerradas",a["closed"]),("SLA cierre",fmt(a["sla"],"%")),
-           ("Vencidas activas",a["overdue"]),("Críticas activas",a["critical"]),("Sin asignar",a["unassigned"]),("MTTR",fmt(a["mttr"]," h"))]
+    cards=[("Incidencias",a["total"]),("Activas",a["active"]),("Resueltas / cerradas",a["closed"]),("Cumplimiento del plazo",fmt(a["sla"],"%")),
+           ("Vencidas activas",a["overdue"]),("Críticas activas",a["critical"]),("Sin asignar",a["unassigned"]),("Tiempo promedio de resolución",fmt(a["mttr"]," h"))]
     k=PDFTable([[[p(label,"BISmall"),p(value,"BIValue")] for label,value in cards[i:i+4]] for i in (0,4)],colWidths=[width/4]*4)
     k.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#"+LIGHT)),("BOX",(0,0),(-1,-1),.5,colors.white),("INNERGRID",(0,0),(-1,-1),2,colors.white),("VALIGN",(0,0),(-1,-1),"TOP"),("TOPPADDING",(0,0),(-1,-1),9),("BOTTOMPADDING",(0,0),(-1,-1),9)]))
     story+=[Spacer(1,8),k,p("Hallazgos del periodo","BISection")]+[p("• "+s) for s in a["insights"]]
@@ -298,7 +298,7 @@ def executive_pdf(data,area,now):
     c.setFont("Helvetica",8);c.setFillColor(ink("#c4d9ec"));c.drawRightString(W-37,H-39,meta["generated"])
     c.drawRightString(W-37,H-54,meta["period"])
     fit(26,H-82,area+" | Fecha base: "+meta["basis"],usable,9)
-    cards=[("INCIDENCIAS",a["total"],"#38bdf8"),("ACTIVAS",a["active"],"#fbbf24"),("FINALIZADAS",a["closed"],"#34d399"),("VENCIDAS",a["overdue"],"#fb7185"),("SLA CIERRE",fmt(a["sla"],"%"),"#2dd4bf"),("MTTR",fmt(a["mttr"]," h"),"#a78bfa")]
+    cards=[("INCIDENCIAS",a["total"],"#38bdf8"),("ACTIVAS",a["active"],"#fbbf24"),("FINALIZADAS",a["closed"],"#34d399"),("VENCIDAS",a["overdue"],"#fb7185"),("SLA CIERRE",fmt(a["sla"],"%"),"#2dd4bf"),("Tiempo promedio de resolución",fmt(a["mttr"]," h"),"#a78bfa")]
     cw=(usable-5*6)/6
     for i,(name,v,col) in enumerate(cards):
         x=margin+i*(cw+6);box(x,H-143,cw,50);c.setFillColor(ink(col));c.rect(x+5,H-98,cw-10,2,fill=1,stroke=0)
@@ -356,7 +356,7 @@ def executive_pdf(data,area,now):
     iy=H-546;box(margin,iy,usable,48)
     risk=max(by_area,key=lambda r:r["late"],default=None)
     best=max((r for r in by_area if r["sla"] is not None),key=lambda r:r["sla"],default=None)
-    insights=[("Mayor demanda",clients[0][0] if clients else "Sin datos"),("Mayor productividad",agents[0]["name"] if agents else "Sin datos"),("Mejor SLA",best["area"]+" · "+fmt(best["sla"],"%") if best else "Sin datos"),("Atención prioritaria",risk["area"]+" · "+str(risk["late"])+" vencidas" if risk and risk["late"] else "Sin vencidas")]
+    insights=[("Mayor demanda",clients[0][0] if clients else "Sin datos"),("Mayor productividad",agents[0]["name"] if agents else "Sin datos"),("Mejor cumplimiento del plazo",best["area"]+" · "+fmt(best["sla"],"%") if best else "Sin datos"),("Atención prioritaria",risk["area"]+" · "+str(risk["late"])+" vencidas" if risk and risk["late"] else "Sin vencidas")]
     for i,(k,v) in enumerate(insights):
         x=margin+10+i*usable/4;label(x,iy+31,k.upper(),7,"#9ac5e5",True);fit(x,iy+15,v,usable/4-18,9,"#fda4af" if i==3 else "#e8f7ff",True)
     label(margin,20,"Uso interno · Datos autorizados · Estado actual al generar · Consulte las páginas siguientes para metodología y acciones.",7,"#9bb6cf")

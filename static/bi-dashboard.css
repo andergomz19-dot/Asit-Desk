@@ -166,3 +166,32 @@
 
 /* Advanced tools remain available without crowding the main dashboard. */
 #bi .bi-advanced-tools{display:flex;justify-content:flex-end;margin:4px 0}#bi .bi-advanced-tools #bi-filter-open{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:36px;min-height:36px;padding:6px;border-radius:7px}#bi .bi-advanced-tools #bi-filter-count[hidden]{display:none!important}
+
+/* Reportes BI: surface deliberately light, independent of shell theme. */
+#bi.bi-dashboard[data-bi-theme]{--ab-bg-card:#fff;--ab-bg-elevated:#f1f5f9;--ab-bg-input:#fff;--ab-border:#d2dfed;--ab-text:#172c46;--ab-muted:#52657b;--ab-blue:#155fbd;--ab-green:#167343;--ab-yellow:#956000;--ab-red:#b42318;--bi-stage:#f3f7fb;--bi-shadow:0 3px 14px #163d6610;background:#f3f7fb;color:var(--ab-text);border-color:#d2dfed}
+#bi .bi-hero,#bi .bi-filter-rail{background:#fff;color:#172c46;border-color:#d2dfed}
+#bi .bi-hero h1,#bi .bi-hero p,#bi .bi-hero .ab-eyebrow,#bi .bi-command-label,#bi-last-sync,#bi .bi-hero #bi-clock{color:#25476a!important}
+#bi .bi-hero button,#bi .bi-hero a.ab-primary{background:#eaf2fc!important;color:#174d91!important;border-color:#d2dfed!important}
+#bi .bi-range summary,#bi .bi-range[open],#bi .bi-filter-rail select,#bi .bi-filter-rail input{background:#fff;color:#172c46;border-color:#d2dfed}
+#bi .bi-filter-rail .bi-filter-symbol,#bi .bi-filter-rail .bi-note,#bi .bi-filter-rail .bi-rail-note{color:#52657b!important}
+#bi .bi-range{min-width:215px}#bi .bi-period-menu{position:absolute;top:100%;left:0;z-index:30;display:grid;gap:4px;min-width:230px;max-width:min(320px,85vw);background:#fff;padding:8px;border:1px solid #d2dfed;border-radius:8px;box-shadow:0 12px 28px #142a4726}
+#bi .bi-period-menu button,#bi .bi-filter-rail button{background:#eef4fb!important;color:#174d91!important;border:1px solid #d2dfed!important}
+#bi #bi-custom-dates{display:grid;gap:6px}#bi .bi-kpi,#bi .bi-kpi:first-child,#bi .bi-mini,#bi .bi-insight,#bi-state-ribbon{background:#fff;color:#172c46;border-color:#d2dfed}
+#bi .bi-kpi strong,#bi .bi-kpi span,#bi .bi-mini h3,#bi .bi-insight strong,#bi .bi-state-chip,#bi .bi-logo-tile,#bi .bi-agent-column{color:#172c46!important}
+#bi .bi-kpi small,#bi .bi-insight small,#bi .bi-insight span,#bi .bi-state-chip small,#bi .bi-logo-tile small,#bi .bi-bubble-heading span,#bi .bi-extra>summary{color:#52657b!important}
+#bi .bi-kpi small.good,#bi .good{color:#167343!important}#bi .bi-kpi small.bad,#bi .bad{color:#b42318!important}
+#bi .bi-bubble-scene{background:#eff5fb;color:#172c46}#bi .bi-dept-orb{background:#fff!important;color:#172c46!important;box-shadow:0 2px 12px #142a471a}#bi .bi-orb-name,#bi .bi-orb-metric strong,#bi .bi-orb-risk,#bi .bi-orb-metric small,#bi .bi-orb-empty{color:#172c46!important}#bi .bi-orb-metric{background:#f1f5f9;border-color:#d2dfed}
+#bi .bi-logo-float span{color:#172c46}#bi .bi-agent-track{background:#e2e8f0}
+#bi .bi-productivity{background:#fff;color:#172c46;border:1px solid #d2dfed;border-radius:10px;padding:12px;box-shadow:var(--bi-shadow);margin:8px 0}
+#bi .bi-productivity header{display:flex;justify-content:space-between;align-items:start;gap:12px;background:transparent;padding:0;min-height:0}
+#bi .bi-productivity h2{font-size:16px;color:#172c46;margin:0 0 4px}
+#bi .bi-productivity header p,#bi .bi-productivity>p{font-size:11px;color:#52657b;margin:4px 0}
+#bi .bi-productivity-scroll{max-height:440px;overflow:auto;min-width:0}
+#bi .bi-productivity table{width:100%;min-width:900px;font-size:12px;border-collapse:collapse}
+#bi .bi-productivity th{position:sticky;top:0;background:#eaf1f9;color:#25476a;text-align:left;font-size:11px;z-index:1}
+#bi .bi-productivity td,#bi .bi-productivity th{padding:8px;border-bottom:1px solid #dce5ef}
+#bi .bi-productivity td small{display:block;color:#52657b}
+#bi .bi-person-link{background:none!important;border:0!important;color:#155fbd!important;padding:0!important;text-align:left;font-weight:650}
+#bi .bi-completion-track{display:block;height:5px;background:#e2e8f0;border-radius:9px;overflow:hidden;margin-top:4px;min-width:65px}
+#bi .bi-completion-track span{display:block;height:100%;background:#168253;border-radius:9px}
+@media(max-width:760px){#bi .bi-range{min-width:0;width:100%}#bi .bi-period-menu{position:static;box-shadow:none}#bi .bi-productivity header{flex-wrap:wrap}#bi .bi-productivity-scroll{max-height:390px}}

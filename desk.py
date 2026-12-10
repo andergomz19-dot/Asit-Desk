@@ -1440,6 +1440,7 @@ def portal(db, env, append_header):
             return iam.reply({"settings":bi_dashboard.save(db,uid,form,Notice)})
         raise Notice("Método no disponible.",405)
     if path in ("/api/reportes/bi-data","/reportes/exportar-excel-bi") and method=="GET":
+        if path=="/reportes/exportar-excel-bi":access_policy.require(permissions,"export",Notice)
         if path=="/reportes/exportar-excel-bi":
             fmt=parse_qs(env.get("QUERY_STRING","")).get("entrega",[""])[-1]
             if fmt:
@@ -2212,6 +2213,9 @@ def portal(db, env, append_header):
                     directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,requester_names=requester_names,
                     created=created_map,presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now,page_sla),pagination=pagination)
     if path in ("/","/reportes","/reportes/excel") and method=="GET":
+        if path.startswith("/reportes"):
+            visibility,visibility_args=bi.report_scope(db,uid,admin)
+            issue_scope=" WHERE "+visibility
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}
         issues = db.rows(issue_query+issue_scope+" ORDER BY i.updated DESC,i.id DESC", *visibility_args)
@@ -2280,13 +2284,16 @@ def portal(db, env, append_header):
                 ("Incidencias por estado",states),("Prioridad de las abiertas",
                     [(priority,sum(i["priority"]==priority for i in active)) for priority in iam_catalogs.priorities(db,False)]),*stats]
             if path=="/reportes/excel":
+                access_policy.require(permissions,"export",Notice)
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
-            users=db.rows("SELECT id,name FROM users WHERE role NOT IN (\'Administrador\',\'Superusuario\') AND active=1 AND password<>\'disabled\' ORDER BY name") if permissions["audit"] else []
-            selected=query.get("usuario","") if permissions["audit"] else str(uid)
+            report_department=bi.report_department(db,uid,admin)
+            report_audit=permissions["audit"] and report_department is None and global_operations
+            users=bi.report_staff(db,uid,admin) if report_audit else []
+            selected=query.get("usuario","") if report_audit else str(uid)
             if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):
                 raise Notice("Selecciona un usuario válido.")
-            if permissions["audit"] and selected and int(selected) not in {u["id"] for u in users}:
+            if report_audit and selected and int(selected) not in {u["id"] for u in users}:
                 selected=""
             offset=int(query["desde"]) if re.fullmatch(r"[0-9]{1,8}",query.get("desde","")) else 0
             activity=db.rows("""SELECT u.name,a.stamp,a.route,a.action FROM (
@@ -2297,12 +2304,12 @@ def portal(db, env, append_header):
                 ) a JOIN users u ON u.id=a.uid
                 WHERE (?=0 OR a.uid=?) ORDER BY a.stamp DESC, a.id DESC LIMIT 101 OFFSET ?""",
                 int(selected or 0),int(selected or 0),offset)
-            if agent:
+            if report_department is not None:
                 # Activity routes may refer to tickets outside the current department.
                 visible_ids={i["id"] for i in issues}
                 activity=[a for a in activity if not (m:=re.match(r"/incidencias/([0-9]+)(?:/|$)",a["route"])) or int(m[1]) in visible_ids]
             return page("reportes.html",**ctx,bi=bi.dataset(db,uid,admin,env,now,Notice),series=series,activity=activity[:100],users=users,
-                        selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
+                        selected=selected if report_audit else "",report_audit=report_audit,offset=offset,more=len(activity)>100)
         dashboard_people=[]
         reopened_count=0
         reopened=set()
