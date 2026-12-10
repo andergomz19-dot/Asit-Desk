@@ -2069,6 +2069,7 @@ def portal(db, env, append_header):
         offset=(page_num-1)*per_page
         issues=db.rows(issue_query+filter_where+" ORDER BY i.updated DESC,i.id DESC LIMIT ? OFFSET ?",*where_args,per_page,offset)
         page_ids=[i["id"] for i in issues]
+        page_sla=sla_catalog.snapshots(db,page_ids)
         schedule_kinds=classification_catalog.options(classification_catalog.records(db),allowed,(i["kind"] for i in issues))
         requester_names=maildesk.requester_names(db,issues) if issues else {}
         ctx["issue_success"]=""
@@ -2095,7 +2096,7 @@ def portal(db, env, append_header):
         if permissions["manage"] and page_ids:
             ctx["closure_data"]=dict(closure_catalog.directory(db,uid),classifications=classification_workspace.choices(db,{i["project"] for i in issues},uid,agent))
             placeholders=",".join("?" for _ in page_ids)
-            ctx["closure_records"]={str(r["issue"]):dict(r,classification=sla_catalog.snapshot(db,r["issue"]).get("classification_close","")) for r in db.rows(f"SELECT * FROM issue_closure WHERE issue IN ({placeholders})",*page_ids)}
+            ctx["closure_records"]={str(r["issue"]):dict(r,classification=page_sla.get(r["issue"],{}).get("classification_close","")) for r in db.rows(f"SELECT * FROM issue_closure WHERE issue IN ({placeholders})",*page_ids)}
         else:
             ctx.update(closure_data={},closure_records={})
         created_map=triage.creation_times(db," WHERE i.id IN ("+",".join("?" for _ in page_ids)+")",page_ids) if page_ids else {}
@@ -2110,7 +2111,7 @@ def portal(db, env, append_header):
                         active_filters=active_filters+int(bool(query.get("group"))))
         return page("incidencias.html",**ctx,issues=issues,visible_ids=set(page_ids),query=query,manage=permissions["manage"],
                     directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,requester_names=requester_names,
-                    created=created_map,presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now) if issues else {},pagination=pagination)
+                    created=created_map,presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now,page_sla),pagination=pagination)
     if path in ("/","/reportes","/reportes/excel") and method=="GET":
         query_values=parse_qs(env.get("QUERY_STRING",""))
         query = {k:v[-1] for k,v in query_values.items()}

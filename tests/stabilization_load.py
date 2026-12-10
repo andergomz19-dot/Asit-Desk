@@ -37,6 +37,9 @@ def main():
             iid=desk.issue_lifecycle.create(db,pid,f"Solicitud sintética {i}","Carga controlada","Media","Nueva",root,users[i%50][1],now)
             desk.assign_folio(db,iid,"pemex")
             db.run("INSERT INTO issue_clients(issue,client) VALUES(?,?) ON CONFLICT(issue) DO UPDATE SET client=excluded.client",iid,"pemex")
+            db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT(issue) DO UPDATE SET kind=excluded.kind,area=excluded.area",iid,"","Sistemas")
+        predicate,args=desk.routing_policy.issue_scope(db,users[0][1],False)
+        assert db.one("SELECT COUNT(*) AS n FROM issues i WHERE "+predicate,*args)["n"]==350
         db.conn.commit();db.conn.close()
         routes=["/","/incidencias","/health"]
         def hit(task):
@@ -47,26 +50,30 @@ def main():
             try:
                 b=b"".join(desk.application(env,lambda s,h:result.append(int(s.split()[0]))))
                 status=result[0]
+                if path=="/incidencias" and b"Solicitud sint" not in b: status=598
             except Exception as err:
                 status=500
                 print("LOAD_EXCEPTION",type(err).__name__,flush=True)
             return path,status,(time.perf_counter()-start)*1000
-        # Warm-up; each simulated user has its own session. Production has 2x4 worker threads.
+        # Compare exact baseline files in a separate subprocess on the same runner,
+        # with identical seeded data and deterministic warm-up; no external credentials.
         for i,route in enumerate(routes):
             _,status,_=hit((i,route))
             assert status==200,(route,status)
-        for concurrency in (5,15,50):
-            tasks=[(i,routes[i%len(routes)]) for i in range(concurrency*3)]
-            started=time.perf_counter()
-            with cf.ThreadPoolExecutor(max_workers=concurrency) as pool:rows=list(pool.map(hit,tasks))
-            times=sorted(x[2] for x in rows);statuses=Counter(x[1] for x in rows)
-            by=defaultdict(list)
-            for path,status,ms in rows:by[path].append(ms)
-            percentile=lambda v:round(sorted(v)[math.ceil(len(v)*.95)-1],1)
-            summary=dict(concurrency=concurrency,requests=len(rows),statuses=dict(statuses),p95_ms=percentile(times),per_route_p95={p:percentile(v) for p,v in by.items()},elapsed_s=round(time.perf_counter()-started,2))
-            print("LOAD_RESULT "+json.dumps(summary,sort_keys=True),flush=True)
-            assert statuses=={200:len(rows)},summary
-        print("LOAD_OK: functional concurrency, 50 sessions / 350 synthetic tickets; p95 is diagnostic, not a production SLA")
+        mode=os.environ.get("ASIT_LOAD_VARIANT","candidate")
+        for repetition in range(3):
+            for concurrency in (5,15,50):
+                tasks=[(i,routes[i%len(routes)]) for i in range(concurrency*3)]
+                started=time.perf_counter()
+                with cf.ThreadPoolExecutor(max_workers=concurrency) as pool:rows=list(pool.map(hit,tasks))
+                times=sorted(x[2] for x in rows);statuses=Counter(x[1] for x in rows)
+                by=defaultdict(list)
+                for path,status,ms in rows:by[path].append(ms)
+                percentile=lambda v:round(sorted(v)[math.ceil(len(v)*.95)-1],1)
+                summary=dict(variant=mode,repetition=repetition+1,concurrency=concurrency,requests=len(rows),statuses=dict(statuses),p95_ms=percentile(times),per_route_p95={p:percentile(v) for p,v in by.items()},elapsed_s=round(time.perf_counter()-started,2))
+                print("LOAD_RESULT "+json.dumps(summary,sort_keys=True),flush=True)
+                assert statuses=={200:len(rows)},summary
+        print("LOAD_OK: 50 sessions, 350 visible synthetic tickets; timings are diagnostic")
     finally:
         with admin.cursor() as cursor:cursor.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
         admin.close()
