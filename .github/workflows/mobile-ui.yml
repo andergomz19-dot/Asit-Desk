@@ -21,6 +21,7 @@ jobs:
       - run: python tests/health_center_browser.py
       - run: python tests/operations_live_browser.py
       - run: python tests/ticket_views.py --browser
+      - run: python tests/bi_supervision.py --browser
       - run: python tests/mobile_ui.py
         if: always()
       - uses: actions/upload-artifact@v4
@@ -50,6 +51,7 @@ jobs:
       - run: python tests/sla_batch.py
       - run: python tests/iam_batch.py
       - run: python tests/academy_bi.py
+      - run: python tests/bi_supervision.py
       - run: python tests/new_assignment.py
       - run: python tests/iam_catalogs.py
       - run: node --check static/iam_catalogs.js
@@ -123,6 +125,9 @@ jobs:
         env:
           ASIT_AUDIT_POSTGRES: '1'
       - run: python tests/iam_batch.py
+        env:
+          ASIT_AUDIT_POSTGRES: '1'
+      - run: python tests/bi_supervision.py
         env:
           ASIT_AUDIT_POSTGRES: '1'
       - name: Carga controlada PostgreSQL 18 (datos sintéticos)

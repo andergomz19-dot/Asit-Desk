@@ -18,18 +18,24 @@ TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
 ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
-METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
+METRICS={"total":"Incidencias totales","open":"Incidencias pendientes","resolution":"Porcentaje de incidencias resueltas","sla":"Incidencias dentro del plazo (%)","mttr":"Tiempo promedio de resolución (horas)","risk":"Críticas o sin asignar"}
 
 def day(ts):
     return datetime.fromtimestamp(ts,TZ).date() if ts is not None else None
 
 def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
-    keys=("date_from","date_to",*MULTI,"drill_date","drill_type",*explorer.DEFAULTS)
+    keys=("period","date_from","date_to",*MULTI,"drill_date","drill_type",*explorer.DEFAULTS)
     result={k:(list(dict.fromkeys(v for v in query.get(k,[]) if v)) if k in MULTI else query.get(k,[""])[-1]) for k in keys}
     if any(len(v)>200 for values in result.values() for v in (values if isinstance(values,list) else [values])) or any(len(result[k])>100 for k in MULTI):
         raise notice("Filtro demasiado largo.")
     today=day(now)
+    period=result["period"] or ("custom" if result["date_from"] or result["date_to"] else "month")
+    if period not in ("day","week","month","custom"):raise notice("Selecciona un periodo válido.")
+    result["period"]=period
+    if period!="custom":
+        start=today if period=="day" else today-timedelta(days=today.weekday()) if period=="week" else today.replace(day=1)
+        result.update(date_from=start.isoformat(),date_to=today.isoformat())
     try:
         start=date.fromisoformat(result["date_from"]) if result["date_from"] else today.replace(day=1)
         end=date.fromisoformat(result["date_to"]) if result["date_to"] else today
@@ -48,9 +54,26 @@ def filters(env,now,notice):
         raise notice("Filtro de exploración inválido.")
     return result,start,end
 
-def records(db,uid,admin,now):
+def report_department(db,uid):
+    import routing_policy
+    role=routing_policy.actor_role(db,uid)
+    if role in ("Supervisor","Agente"):
+        return routing_policy.actor_department(db,uid) or ""
+    return None
+
+def report_scope(db,uid,admin):
     import routing_policy
     predicate,args=routing_policy.issue_scope(db,uid,admin)
+    department=report_department(db,uid)
+    if department is None:return predicate,args
+    if not department:return "1=0",()
+    aliases=(department,"CAT","Atención a Clientes (CAT)") if sla_catalog.normalized_area(department)=="cat" else (department,)
+    condition=" OR ".join("LOWER(TRIM(bc.area))=LOWER(?)" for _ in aliases)
+    return "("+predicate+") AND EXISTS(SELECT 1 FROM issue_class bc WHERE bc.issue=i.id AND ("+condition+"))",(*args,*aliases)
+
+def records(db,uid,admin,now):
+    predicate,args=report_scope(db,uid,admin)
+    department=report_department(db,uid)
     scope=" WHERE "+predicate
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,i.updated,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
@@ -96,7 +119,7 @@ def records(db,uid,admin,now):
         t["reopened"]=reopened[t["id"]]
         if terminal and t["close_resolver"]:
             t["resolver"]=t["close_resolver"];t["resolved_by"]=t["close_resolver_name"];t["resolver_area"]=t["close_area"]
-        t["area"]=(t["close_area"] if terminal else None) or t["area"] or "Sin área"
+        t["area"]=(department if department is not None else (t["close_area"] if terminal else None)) or t["area"] or "Sin área"
         t["assigned"]=t["assigned"] or "Sin asignar"
         t["resolved"]=(t["resolved_at"] or history.get(t["id"]) or t["close_stamp"]) if terminal else None
         clock=dict(t)
@@ -122,7 +145,7 @@ def selected(rows,f):
         return not f[key] or any(v in f[key] for v in values)
     return [r for r in rows if
         matches("cliente",r["client_group"]) and matches("area",r["area"]) and
-        matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
+        matches("responsable",str(r["assignee"] or 0)) and
         matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"]) and
         all(matches(k,explorer.dim(r,field)) for k,field in ADVANCED.items())]
 
@@ -156,6 +179,21 @@ def ranking(rows):
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
     return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
+def productivity(rows,staff,filters):
+    """Current assignee, not inferred assignment history or resolver credit."""
+    people={r["id"]:dict(id=r["id"],name=r["name"],area=r["area"],assigned=0,final=0,pending=0,late=0,rate=None)
+            for r in staff if r["role"]=="Agente" and (not filters["area"] or r["area"] in filters["area"]) and (not filters["responsable"] or str(r["id"]) in filters["responsable"])}
+    for row in rows:
+        p=people.get(row["assignee"])
+        if p is None:continue
+        p["assigned"]+=1
+        if row["state"] in TERMINAL:p["final"]+=1
+        else:
+            p["pending"]+=1
+            p["late"]+=int(row["tone"]=="red")
+    for p in people.values():p["rate"]=pct(p["final"],p["assigned"])
+    return sorted(people.values(),key=lambda p:(-p["assigned"],-p["final"],p["name"].casefold(),p["id"]))
+
 def dataset(db,uid,admin,env,now,notice,record_cache=None):
     f,start,end=filters(env,now,notice)
     all_rows=records(db,uid,admin,now) if record_cache is None else record_cache
@@ -165,8 +203,15 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     global_scope=routing_policy.global_operations(db,uid,admin)
     staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
-    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
+    department=report_department(db,uid)
+    staff=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS configured_department,
+        d.active AS department_active,d.deleted AS department_deleted FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id
+        WHERE u.active=1 AND u.password<>'disabled'
         AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
+    active=routing_policy.active_departments(db)
+    staff=[dict(u,area=routing_policy.department_name(u,active) or "Sin departamento") for u in staff]
+    if department is not None:
+        staff=[u for u in staff if department and sla_catalog.normalized_area(u["area"])==sla_catalog.normalized_area(department)]
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
@@ -200,7 +245,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
     from iam_catalogs import priorities
     options=dict(clientes=client_options,
-        areas=sla_catalog.area_names(db),prioridades=priorities(db),
+        areas=([department] if department else []) if department is not None else sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=staff_options,
         advanced={k:sorted({explorer.dim(r,field) for r in all_rows},key=str.casefold) for k,field in ADVANCED.items()})
     matrix=explorer.matrix(current,f)
@@ -223,7 +268,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        ranking=ranking(current),productivity=productivity(current,staff,f),report_department=department, tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
         explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
             quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
                 without_classification=sum(r["classification"]=="Sin clasificación" for r in current),

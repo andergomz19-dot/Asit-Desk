@@ -27,8 +27,8 @@ NAVY="142A47";BLUE="2563EB";TEAL="087F8C";LIGHT="EDF3F8";MUTED="52677C";RED="B42
 TERMINAL=("Resuelta","Cerrada")
 MAX_TICKETS=20000
 MAX_AREAS=20
-FILTER_NAMES={"date_from":"Desde","date_to":"Hasta","date_basis":"Fecha base","cliente":"Cliente oficial al cierre",
-    "area":"Área","responsable":"Responsable / resolutor","prioridad":"Prioridad","estado":"Estado","sla":"Semáforo SLA",
+FILTER_NAMES={"period":"Periodo","date_from":"Desde","date_to":"Hasta","date_basis":"Fecha base","cliente":"Cliente oficial al cierre",
+    "area":"Área","responsable":"Responsable actual","prioridad":"Prioridad","estado":"Estado","sla":"Semáforo SLA",
     "cliente_operativo":"Cliente operativo","clasificacion":"Clasificación","solucion":"Solución","canal":"Canal",
     "tipo":"Tipo de solicitud","resolutor":"Resolutor","antiguedad":"Antigüedad","proyecto":"Proyecto","asignado":"Responsable actual",
     "drill_date":"Día seleccionado","drill_type":"Tipo de día"}
