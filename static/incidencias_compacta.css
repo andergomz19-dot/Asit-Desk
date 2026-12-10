@@ -105,3 +105,9 @@
 #triage .incident-delete-body{padding:.75rem;overflow:auto;min-height:0;display:grid;gap:.5rem}
 #incident-delete-list{max-height:8rem;overflow:auto;padding-inline-start:1.5rem;margin:.2rem 0}
 #incident-delete-error{color:var(--danger-fg);margin:0}
+
+
+/* Vista personal, alineada con el encabezado y accesible con teclado. */
+.incident-view-switch{display:inline-flex;align-items:center;max-width:100%;margin:0}
+.incident-view-switch select{width:auto;min-height:40px;max-width:100%;margin:0;padding:.35rem .65rem;border-radius:999px;border:1px solid var(--sd-border-strong,#64748b);background:var(--sd-surface,#fff);color:var(--sd-text,#0f172a);font-size:.85rem;font-weight:650}
+.incident-view-switch select:focus-visible{outline:2px solid var(--blue,#2563eb);outline-offset:2px}

@@ -51,6 +51,7 @@ if (conversation) {
 }
 
 document.querySelector('[data-template]')?.addEventListener('change', event => {
+  if (document.querySelector('#rich-reply-editor')) return;
   const field = event.target.form.elements.body;
   if (event.target.value) field.setRangeText(event.target.value, field.selectionStart, field.selectionEnd, 'end');
   event.target.selectedIndex = 0;

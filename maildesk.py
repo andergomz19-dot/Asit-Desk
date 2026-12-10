@@ -373,9 +373,9 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         message+="\nSe incluyen archivos adjuntos.\n"
     message+="\nSaludos,\nMesa de servicio ASIT DESK"
     outgoing=db.one("INSERT INTO mail_out(issue,body) VALUES(?,?) RETURNING id",iid,message)["id"]
-    signature = support_mail_signature.MARKER if support_reply and (body or file_ids) else ""
+    signature = support_mail_signature.MARKER if support_reply and (body or body_html or file_ids) else ""
     html_body = ""
-    if body_html and body:
+    if body_html:
         import rich_reply
         html_body = rich_reply.render_mail(rich_prefix,body_html,rich_suffix)
     if signature or html_body:
@@ -689,11 +689,12 @@ def receive(db, message, attachments=(), skipped=(), mailbox=MAILBOX, forced_are
                 FROM mail_threads t JOIN issues i ON i.id=t.issue JOIN projects p ON p.id=i.project
                 LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
                 WHERE t.issue=?""",target)
-            origin = db.one("""SELECT i.project,p.name,COALESCE(c.client,pc.client) AS client
-                FROM issues i JOIN projects p ON p.id=i.project
+            origin = db.one("""SELECT i.project,p.name,COALESCE(c.client,pc.client) AS client,t.address
+                FROM issues i JOIN projects p ON p.id=i.project JOIN mail_threads t ON t.issue=i.id
                 LEFT JOIN issue_clients c ON c.issue=i.id LEFT JOIN project_clients pc ON pc.project=i.project
                 WHERE i.id=?""",source)
-            if (destination and destination["address"].strip().casefold()==address
+            if (destination and origin and destination["address"].strip().casefold()==address
+                    and origin["address"].strip().casefold()==address
                     and destination["project"]==origin["project"]
                     and (destination["client"] or project_client(destination["name"])) ==
                         (origin["client"] or project_client(origin["name"]))):
@@ -1085,6 +1086,25 @@ def sync(db,mailbox=MAILBOX,mode="direct",forced_area=None):
                 "contentBytes":base64.b64encode(bytes(f["content"])).decode()} for f in files]
         if branding:
             reply.setdefault("attachments",[]).append(branding)
+        if rich and rich["html"]:
+            seen_cids=set()
+            for m_cid in re.finditer(r"cid:asit-inline-([1-9][0-9]{0,9})@amhi\.mx",rich["html"]):
+                fid=int(m_cid.group(1))
+                if fid in seen_cids:
+                    continue
+                seen_cids.add(fid)
+                inline_row=db.one("SELECT filename,content FROM issue_files WHERE issue=? AND id=?",item["issue"],fid)
+                if inline_row:
+                    raw_img=bytes(inline_row["content"])
+                    imime="image/webp" if len(raw_img)>=12 and raw_img[:4]==b"RIFF" and raw_img[8:12]==b"WEBP" else (image_mime(raw_img) or "image/png")
+                    reply.setdefault("attachments",[]).append({
+                        "@odata.type":"#microsoft.graph.fileAttachment",
+                        "name":inline_row["filename"],
+                        "contentType":imime,
+                        "isInline":True,
+                        "contentId":f"asit-inline-{fid}@amhi.mx",
+                        "contentBytes":base64.b64encode(raw_img).decode(),
+                    })
         # Persist the attempt before the external call. If its outcome is unknown,
         # keep it visible for review instead of mailing the same reply twice.
         db.run("""INSERT INTO outbox_delivery VALUES(?,'por confirmar',0) ON CONFLICT(outgoing)

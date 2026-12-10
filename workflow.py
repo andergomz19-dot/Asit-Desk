@@ -48,7 +48,8 @@ Quedamos a su disposición para futuras solicitudes."""
 def install(db,binary,ident):
     for table in (
         "issue_class(issue INTEGER PRIMARY KEY REFERENCES issues,kind TEXT NOT NULL,area TEXT NOT NULL)",
-        "personal_templates(uid INTEGER REFERENCES users,name TEXT,body TEXT NOT NULL,PRIMARY KEY(uid,name))",
+        "personal_templates(uid INTEGER REFERENCES users,name TEXT,body TEXT NOT NULL,body_html TEXT NOT NULL DEFAULT '',PRIMARY KEY(uid,name))",
+        f"personal_template_images(id {ident},uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,filename TEXT NOT NULL,mime TEXT NOT NULL,content {binary} NOT NULL,stamp BIGINT NOT NULL)",
         "issue_drafts(issue INTEGER REFERENCES issues,uid INTEGER REFERENCES users,data TEXT NOT NULL,PRIMARY KEY(issue,uid))",
         f"draft_files(id {ident},issue INTEGER REFERENCES issues,uid INTEGER REFERENCES users,name TEXT NOT NULL,content {binary} NOT NULL)",
         "internal_events(event INTEGER PRIMARY KEY REFERENCES events)",
@@ -63,6 +64,12 @@ def install(db,binary,ident):
         "chat_files(message INTEGER REFERENCES issue_chat,file INTEGER REFERENCES issue_files,PRIMARY KEY(message,file))"
     ):
         db.run("CREATE TABLE IF NOT EXISTS "+table)
+    if binary=="BYTEA":
+        cols={r["column_name"] for r in db.rows("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='personal_templates'")}
+    else:
+        cols={r["name"] for r in db.rows("PRAGMA table_info(personal_templates)")}
+    if "body_html" not in cols:
+        db.run("ALTER TABLE personal_templates ADD COLUMN body_html TEXT NOT NULL DEFAULT ''")
 
 def link_event_files(db,event,files):
     for fid in files:
@@ -79,10 +86,52 @@ def history_files(db,iid,manage):
         result.setdefault(row["event"],[]).append(dict(row))
     return result
 
+def template_image_mime(data):
+    if not data:
+        return None, None
+    for sig, mime, ext in (
+        (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
+        (b"\xff\xd8\xff", "image/jpeg", "jpg"),
+        (b"GIF87a", "image/gif", "gif"),
+        (b"GIF89a", "image/gif", "gif"),
+    ):
+        if data.startswith(sig):
+            return mime, ext
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", "webp"
+    return None, None
+
+def template_items(db,uid):
+    rows={r["name"]:{"body":r["body"],"body_html":r["body_html"] or ""} for r in db.rows(
+        "SELECT name,body,COALESCE(body_html,'') AS body_html FROM personal_templates WHERE uid=? ORDER BY name",uid)}
+    items=[]
+    seen=set()
+    for name,default_body in TEMPLATES.items():
+        custom=rows.get(name)
+        items.append({
+            "name":name,
+            "body":custom["body"] if custom else default_body,
+            "body_html":custom["body_html"] if custom else "",
+            "is_custom":bool(custom),
+            "is_builtin":True,
+        })
+        seen.add(name)
+    for name,row in rows.items():
+        if name not in seen:
+            items.append({
+                "name":name,
+                "body":row["body"],
+                "body_html":row["body_html"],
+                "is_custom":True,
+                "is_builtin":False,
+            })
+    return items
+
 def templates(db,uid):
-    result=TEMPLATES.copy()
-    result.update({r["name"]:r["body"] for r in db.rows("SELECT name,body FROM personal_templates WHERE uid=? ORDER BY name",uid)})
-    return result
+    return {item["name"]:item["body"] for item in template_items(db,uid)}
+
+def template_map(db,uid):
+    return {item["name"]:{"body":item["body"],"html":item["body_html"]} for item in template_items(db,uid)}
 
 def clear_draft(db,iid,uid):
     for table in ("draft_files","issue_drafts"):

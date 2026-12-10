@@ -54,16 +54,20 @@ def merge(db, uid, form, now, pg, notice):
     if pg and not db.one("SELECT pg_try_advisory_xact_lock(71833421) AS acquired")["acquired"]:
         raise notice("El correo está sincronizando. Intenta unirlas de nuevo.", 409)
 
-    from clients import project_client
+    from clients import CLIENTS, project_client
+    from mail_correlation import subject_key
     records = {}
     for iid in sorted(versions):
         lock(db, iid)
-        item = db.one("""SELECT i.id,i.project,i.updated,p.name,i.state,
-            COALESCE(ic.client,pc.client) AS client,f.folio
+        item = db.one("""SELECT i.id,i.project,i.updated,p.name,i.state,i.title,
+            COALESCE(ic.client,pc.client) AS client,cl.client AS close_client,f.folio,
+            COALESCE(c.area,'') AS area
             FROM issues i JOIN projects p ON p.id=i.project
             LEFT JOIN issue_clients ic ON ic.issue=i.id
             LEFT JOIN project_clients pc ON pc.project=i.project
-            LEFT JOIN issue_folios f ON f.issue=i.id WHERE i.id=?""", iid)
+            LEFT JOIN issue_folios f ON f.issue=i.id
+            LEFT JOIN issue_closure cl ON cl.issue=i.id
+            LEFT JOIN issue_class c ON c.issue=i.id WHERE i.id=?""", iid)
         if not item or item["updated"] != versions[iid] or principal(db, iid) is not None:
             raise notice("Una incidencia cambió o ya fue unida. Actualiza el listado; no se unió ninguna.", 409)
         records[iid] = item
@@ -74,11 +78,28 @@ def merge(db, uid, form, now, pg, notice):
         raise notice("Selecciona un folio principal activo para conservar la atención.")
     dest = db.one("SELECT address FROM mail_threads WHERE issue=?", keep)
     sources = [iid for iid in records if iid != keep]
-    def scope(r):
-        return r["project"], r["client"] or project_client(r["name"])
+    def client(r):
+        return r["client"] or project_client(r["name"]) or (r["close_client"] if r["state"] in terminal else None)
+    def verified(r):
+        key=client(r)
+        # Never derive the client from the email subject; conflicting closure and
+        # operational classifications require correction before cross-scope merging.
+        return key if key in CLIENTS and (not r["close_client"] or r["close_client"]==key) else None
+    def terminal_equivalent(r):
+        from sla_catalog import normalized_area
+        subject=subject_key(main["title"])
+        return (main["state"] in terminal and r["state"] in terminal
+                and verified(main) is not None and verified(main)==verified(r)
+                and len(subject)>=12 and subject==subject_key(r["title"])
+                and bool(main["area"]) and normalized_area(main["area"])==normalized_area(r["area"]))
     for iid in sources:
-        if scope(records[iid]) != scope(main):
-            raise notice("Solo se pueden unir incidencias del mismo proyecto y cliente.")
+        record=records[iid]
+        if client(record)!=client(main):
+            raise notice("Los folios pertenecen a clientes distintos o falta identificar el cliente. Revisa la clasificación antes de unir.")
+        equivalent=terminal_equivalent(record)
+        if record["project"]!=main["project"] and not equivalent:
+            raise notice("Proyectos distintos: solo se permiten duplicados finalizados con el mismo cliente identificado, área y asunto equivalente.")
+
         if db.one("SELECT 1 FROM issue_merges WHERE principal=?", iid):
             raise notice("Un folio que ya reúne duplicados debe mantenerse como principal.", 409)
         if db.one("SELECT 1 FROM mail_out WHERE issue=?", iid):
@@ -86,8 +107,8 @@ def merge(db, uid, form, now, pg, notice):
         if db.one("SELECT 1 FROM mail_followers WHERE issue=?", iid):
             raise notice("Un folio con personas en copia debe mantenerse como principal.")
         sender = db.one("SELECT address FROM mail_threads WHERE issue=?", iid)
-        if sender and not has_private_followup(db,iid) and (not dest or sender["address"].strip().casefold() != dest["address"].strip().casefold()):
-            raise notice("Para unir folios de correo, ambos deben tener el mismo remitente original.")
+        if sender and not has_private_followup(db,iid) and (not dest or sender["address"].strip().casefold() != dest["address"].strip().casefold()) and not equivalent:
+            raise notice("Remitentes distintos: verifica el cliente, área y asunto; ambos folios deben estar finalizados o contar con seguimiento privado.")
     for iid in sources:
         db.run("INSERT INTO issue_merges(duplicate,principal,actor,stamp) VALUES(?,?,?,?)", iid, keep, uid, now)
     return {"principal": keep, "folio": main["folio"] or f"{keep:05d}", "merged": len(sources)}

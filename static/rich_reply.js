@@ -6,10 +6,12 @@
   if(!body||body.disabled||!editor||!field)return;
   if(tools)tools.hidden=true;
   let active=false;
-  const tags=new Set('p div br b strong i em u s strike span ul ol li table thead tbody tfoot tr td th blockquote h1 h2 h3 h4 sub sup'.split(' '));
+  const tags=new Set('p div br b strong i em u s strike span ul ol li table thead tbody tfoot tr td th blockquote h1 h2 h3 h4 sub sup img'.split(' '));
   const drop=new Set('script style iframe object embed svg math template head title noscript textarea select button audio video'.split(' '));
   const palette={"white":"#ffffff","black":"#111827","gray":"#d1d5db","dark":"#4b5563","blue":"#dbeafe","navy":"#1e3a8a","green":"#dcfce7","yellow":"#fef3c7","red":"#fee2e2","pink":"#fce7f3","purple":"#ede9fe","orange":"#ffedd5"};
   const rules=new Set([...Object.keys(palette).flatMap(k=>['rr-bg-'+k,'rr-fg-'+k]),...['left','center','right','justify'].map(k=>'rr-align-'+k),'rr-bold','rr-italic','rr-under']);
+  const tplImgRe=/^\/plantillas\/imagen\/([1-9]\d{0,9})$/;
+  const issueImgRe=/^\/incidencias\/([1-9]\d{0,8})\/archivos\/([1-9]\d{0,9})\?ver=1$/;
   function color(raw){
     raw=String(raw||'').trim().toLowerCase();
     const names={white:'#ffffff',black:'#000000',gray:'#808080',grey:'#808080',red:'#ff0000',blue:'#0000ff',green:'#008000',yellow:'#ffff00'};
@@ -31,6 +33,21 @@
       if(src.nodeType!==1)return;
       const tag=src.localName.toLowerCase();
       if(drop.has(tag))return;
+      if(tag==='img'){
+        const rawSrc=(src.getAttribute('src')||'').trim();
+        let rel=rawSrc;
+        try{const u=new URL(rawSrc,location.origin);if(u.origin===location.origin)rel=u.pathname+u.search;}catch{}
+        const mTpl=rel.match(tplImgRe),mIss=rel.match(issueImgRe);
+        if(!mTpl&&!mIss)return;
+        const img=document.createElement('img');
+        img.src=rel;
+        if(mTpl)img.dataset.tplImg=mTpl[1];
+        if(mIss)img.dataset.inlineFid=mIss[2];
+        img.alt=(src.getAttribute('alt')||'Firma').slice(0,120);
+        img.className='rr-inline-img';
+        dest.append(img);
+        return;
+      }
       let target=dest;
       if(tags.has(tag)){
         target=document.createElement(tag);dest.append(target);
@@ -67,12 +84,12 @@
   function sync(){
     if(!active)return true;
     const temp=document.createElement('div');temp.append(safeFragment(editor.innerHTML));
-    const html=temp.innerHTML,text=plainText(temp);
+    const html=temp.innerHTML,text=plainText(temp),hasImg=!!temp.querySelector('img[src]');
     if(text.length>4000||new TextEncoder().encode(html).length>24000){
       error.textContent='La respuesta admite hasta 4,000 caracteres y 24 KB de formato.';
       body.setCustomValidity(error.textContent);return false;
     }
-    error.textContent='';body.setCustomValidity('');body.value=text;field.value=text?html:'';
+    error.textContent='';body.setCustomValidity('');body.value=text;field.value=(text||hasImg)?html:'';
     body.dispatchEvent(new Event('input',{bubbles:true}));return true;
   }
   function open(shouldFocus=true){
@@ -119,14 +136,22 @@
   });
   form.addEventListener('submit',e=>{if(active&&!sync()){e.preventDefault();e.stopImmediatePropagation();editor.focus();}},true);
   body.addEventListener('invalid',e=>{if(active){e.preventDefault();editor.focus();if(!error.textContent)error.textContent='Escribe una respuesta válida.';}});
+  const tplDataEl=document.querySelector('#reply-templates-data');
+  const tplMap=tplDataEl?JSON.parse(tplDataEl.textContent):{};
   form.addEventListener('change',e=>{
     const select=e.target;
     if(!active||!select?.matches?.('[data-template]')||!select.value)return;
-    const text=select.value;
     e.stopImmediatePropagation();
-    const current=editor.textContent.trim();
-    if(current){editor.append(document.createTextNode('\n'+text));}
-    else{editor.replaceChildren(document.createTextNode(text));}
+    const opt=select.selectedOptions?.[0];
+    const tplName=opt?.dataset?.tplName||'';
+    const entry=tplMap[tplName];
+    const frag=entry?.html?safeFragment(entry.html):document.createTextNode(select.value);
+    const curText=plainText(editor),hasImg=!!editor.querySelector('img[src]');
+    if(!curText&&!hasImg){
+      editor.replaceChildren(frag);
+    }else{
+      editor.append(document.createElement('br'),frag);
+    }
     select.selectedIndex=0;
     const menu=select.closest('details.issue-template-menu');
     if(menu)menu.open=false;
