@@ -100,6 +100,8 @@ def main():
         assert kpis["total"]==2 and kpis["open"]==1 and kpis["resolution"]==50 and kpis["sla"]==100
         assert kpis["mttr"]==round(3000/3600,2) and kpis["risk"]==1
         assert data["ranking"][0]["resolved"]==1
+        assigned=next(x for x in data["agent_productivity"] if x["id"]==learner)
+        assert assigned["assigned"]==1 and assigned["assigned_final"]==1 and assigned["pending"]==0
         assert len(api(data_path+"?"+params,cookie="admin")["tickets"])==3
         assert api(data_path+"?"+params,cookie="denied")["tickets"]==[]
         query=params+"&estado=Resuelta"
@@ -350,6 +352,21 @@ def main():
         assert stale["filters"]["responsable"]==[]
         assert all(k.startswith("c:") for k,v in after["options"]["clientes"])
         assert not failures,"Requisitos nuevos pendientes: "+", ".join(failures)
+        # The Supervisor role retains global incident operations, but BI is departmental.
+        supervisor=user("TEST000199ABC","Supervisor prueba")
+        db.run("UPDATE users SET role='Supervisor',department='Sistemas',department_id=NULL WHERE id=?",supervisor)
+        db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("supervisor-bi"),supervisor,"csrf",now+7200)
+        desk.security.record_session(db,desk.digest("supervisor-bi"),int(time.time()),True)
+        db.conn.commit()
+        restricted=desk.bi.records(db,supervisor,False,now)
+        assert restricted and all(desk.bi.sla_catalog.normalized_area(row["area"])==desk.bi.sla_catalog.normalized_area("Sistemas") for row in restricted)
+        assert third not in {row["id"] for row in restricted}
+        report=desk.bi.dataset(db,supervisor,False,dict(QUERY_STRING=params),now,desk.Notice)
+        assert report["options"]["areas"]==["Sistemas"]
+        assert all(x["area"]=="Sistemas" for x in report["agent_productivity"])
+        assert all(row["area"]=="Sistemas" for row in report["tickets"])
+        db.run("UPDATE users SET department='',department_id=NULL WHERE id=?",supervisor)
+        assert desk.bi.records(db,supervisor,False,now)==[]
         db.run("INSERT INTO user_permissions(uid,permission,enabled) VALUES(?,'reports',0)",learner)
         db.conn.commit()
         api(data_path+"?"+params,expected=403)

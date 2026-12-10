@@ -137,7 +137,8 @@ def main():
         call(foreign_url+"/archivos/"+str(attachment),status=404)
         quick(foreign_url,"prioridad","Alta",status=404)
         assert all(x["id"]!=foreign for x in desk.bi.records(db,agent,False,now))
-        assert any(x["id"]==foreign for x in desk.bi.records(db,supervisor,False,now))
+        assert all(x["id"]!=foreign for x in desk.bi.records(db,supervisor,False,now))  # BI departamental; acceso operativo global se conserva.
+        assert any(x["id"]==foreign for x in desk.bi.records(db,1,True,now))
         assert b"secreto"==call(foreign_url+"/archivos/"+str(attachment),cookie="supervisor")
         transfer_url="/incidencias/"+str(transfer)
         quick(transfer_url,"area","Redes Farmacia",status=400)
