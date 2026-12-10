@@ -93,7 +93,7 @@ def serve(route):
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
-            ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
+            ranking=[dict(id=1,name="Ana",area="Sistemas",assigned=12,resolved=8,mttr=2,sla=90)],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
@@ -883,6 +883,11 @@ with sync_playwright() as playwright:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto("https://desk.test/reportes")
         expect(page.locator("#bi-title svg")).to_be_visible()
+        expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
+        expect(page.locator("#bi")).to_have_css("background-color","rgb(237, 244, 251)")
+        expect(page.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
+        expect(page.locator(".bi-agent-legend")).to_have_text("Resueltas / asignadas")
+        expect(page.locator(".bi-agent-column").first).to_have_attribute("aria-label",re.compile("8 resueltas / 12 asignadas"))
         expect(page.locator(".bi-logo-tile")).to_have_count(1)
         expect(page.locator(".bi-logo-tile")).to_have_attribute("aria-label",re.compile("PEMEX"))
         expect(page.locator(".bi-logo-tile small")).to_have_text(re.compile(r"100(?:[.,]0+)?%"))
@@ -891,13 +896,14 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-custom-dialog")).to_be_visible()
         page.locator("#bi-theme").select_option("dark")
         page.locator("#bi-palette").select_option("aurora")
-        page.get_by_label("Tipo de gráfica: Tendencia operativa",exact=True).select_option("bar")
-        page.get_by_label("Tamaño: Tendencia operativa",exact=True).select_option("full")
-        page.get_by_role("button",name="Bajar Tendencia operativa",exact=True).tap()
+        page.get_by_label("Tipo de gráfica: Incidencias creadas y resueltas",exact=True).select_option("bar")
+        page.get_by_label("Tamaño: Incidencias creadas y resueltas",exact=True).select_option("full")
+        page.get_by_role("button",name="Bajar Incidencias creadas y resueltas",exact=True).tap()
         # Keep the test's existing KPI fixture valid.
         page.locator("#bi-custom-save").tap()
         expect(page.locator("#bi-custom-dialog")).not_to_be_visible()
         expect(page.locator("#bi")).to_have_attribute("data-bi-theme","dark")
+        expect(page.locator("#bi")).to_have_css("background-color","rgb(8, 24, 44)")
         expect(page.locator("#bi")).to_have_attribute("data-bi-palette","aurora")
         expect(page.locator('[data-bi-widget="trend"]')).to_have_attribute("data-bi-width","full")
         assert page.evaluate("Chart.getChart(document.querySelector('#bi-chart-trend')).config.type")=="bar"

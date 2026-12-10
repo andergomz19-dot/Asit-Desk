@@ -18,7 +18,7 @@ TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
 ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
-METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
+METRICS={"total":"Solicitudes totales","open":"Incidencias pendientes","resolution":"Porcentaje resuelto","sla":"Incidencias a tiempo (%)","mttr":"Tiempo promedio de resolución","risk":"Críticas o sin asignar"}
 
 def day(ts):
     return datetime.fromtimestamp(ts,TZ).date() if ts is not None else None
