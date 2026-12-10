@@ -14,12 +14,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm pack chart.js@4.4.3 --ignore-scripts && tar -xzf chart.js-4.4.3.tgz && cp package/dist/chart.umd.js static/chart.umd.js
-      - run: pip install Jinja2==3.1.6 playwright==1.55.0
+      - run: pip install -r requirements.txt playwright==1.55.0
       - name: CC múltiple en Chromium y WebKit
         run: python tests/mobile_ui.py --cc-only
       - run: python tests/tasks_browser.py
       - run: python tests/health_center_browser.py
       - run: python tests/operations_live_browser.py
+      - run: python tests/ticket_views.py --browser
       - run: python tests/mobile_ui.py
         if: always()
       - uses: actions/upload-artifact@v4
@@ -41,6 +42,7 @@ jobs:
       - run: python tests/personal_tasks.py
       - run: python tests/cc_registered_users.py
       - run: python tests/personal_performance.py
+      - run: python tests/ticket_views.py
       - run: python tests/health_center.py
       - run: python tests/operations_live.py
       - run: python tests/classifications.py
@@ -120,10 +122,8 @@ jobs:
       - run: python tests/permissions_matrix.py
         env:
           ASIT_AUDIT_POSTGRES: '1'
-
       - run: python tests/iam_batch.py
         env:
           ASIT_AUDIT_POSTGRES: '1'
       - name: Carga controlada PostgreSQL 18 (datos sintéticos)
-        run: |
-          python tests/stabilization_compare.py
+        run: python tests/stabilization_compare.py

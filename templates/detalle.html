@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261208-3"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=9"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=4"></script><script defer src="/static/closure_form.js?v=20261209-cc1"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
+{% block view_assets %}<link rel="stylesheet" href="/static/closure_form.css?v=20261210-2"><link rel="stylesheet" href="/static/sla.css"><link rel="stylesheet" href="/static/issue_reply_layout.css?v=9"><script defer src="/static/sla.js"></script><script defer src="/static/issue_reply_files.js?v=3"></script><script defer src="/static/rich_reply.js?v=20261210-2"></script><script defer src="/static/closure_form.js?v=20261209-cc1"></script><script defer src="/static/detalle_tabs.js?v=20261208-3"></script>{% endblock %}
 {% block content %}
 {% from "clientes.html" import badge %}{% from "sla_indicator.html" import indicator %}{% from "ui-icon.html" import art, svg %}
 {% set folio_num = item.folio or item.id %}
@@ -256,11 +256,12 @@
                   <label class="sdp-bar-btn sdp-attach-inline" title="Adjuntar archivos">{{art('paperclip')}}<span>Adjuntar</span><input type="file" name="files" multiple></label>
                   {% endif %}
                   {% if permissions.get("templates",true) %}
+                  <script type="application/json" id="reply-templates-data">{{templates_map|default({})|tojson}}</script>
                   <details class="issue-template-menu sdp-bar-templates">
                     <summary class="sdp-bar-btn">{{svg('file-text', 14)}}<span>Plantillas</span></summary>
                     <div class="sdp-template-pop">
-                      <label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body}}">{{name}}</option>{% endfor %}</select></label>
-                      <a href="/plantillas">Personalizar mis plantillas</a>
+                      <label>Plantilla<select data-template><option value="">Seleccionar plantilla</option>{% for name,body in templates.items() %}<option value="{{body or name}}" data-tpl-name="{{name}}">{{name}}</option>{% endfor %}</select></label>
+                      <a href="/plantillas">Personalizar mis plantillas y firmas</a>
                     </div>
                   </details>
                   {% endif %}

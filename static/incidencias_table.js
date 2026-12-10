@@ -11,7 +11,9 @@
   const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
   const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   let sortKey = '', direction = 1, editor = null;
+  const stateLabel = value => data.state_labels?.[value] || value;
   function label(row,key) {
+    if (key==='estatus') return stateLabel(row.dataset.estatus || '');
     if(key==='kind')return data.kind_names?.[row.dataset.kind]||row.dataset.kind||'Clasificar';
     if (key==='responsable') return data.names[row.dataset.responsable] || 'Sin asignar';
     return row.dataset[key] || (key==='area' ? 'Sin área' : '');
@@ -64,7 +66,9 @@
   function apply() {
     const q = normalize(committed.search), group = committed.group;
     const active = new Map();
-    let includeClosed = false;
+    const viewName = root.dataset.ticketView || 'todas';
+    let includeClosed = viewName === 'resueltas' || viewName === 'reasignadas';
+    const terminalStates = ['Resuelta','Cerrada'];
     let activeCount = 0;
     filters.forEach((f,i)=>{
       const val = committed.selected[i];
@@ -75,6 +79,7 @@
         if(key==='estatus'){
           includeClosed = true;
           if(val==='__all_states__') return;
+          if(val==='__active__'){ includeClosed = false; return; }
           if(val==='__closed__'){ active.set('estatus', new Set(['Resuelta','Cerrada'])); return; }
         }
         if(!active.has(key)) active.set(key,new Set());
@@ -95,8 +100,10 @@
       return direction*compare(label(a,sortKey),label(b,sortKey));
     });
     const visible = ordered.filter(row => {
-      const match = (includeClosed || !['Resuelta','Cerrada'].includes(row.dataset.estatus)) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
-      const hit = match && (['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
+      const terminal = terminalStates.includes(row.dataset.estatus);
+      const match = (includeClosed || !terminal) && (viewName !== 'resueltas' || terminal) && [...active].every(([key,values])=>values.has(row.dataset[key]??''));
+      // Search on the server also matches historic folios and internal numeric IDs.
+      const hit = match && (root.dataset.serverPaginated === '1' || ['ticket','asunto',...Object.keys(labels)].some(k=>normalize(label(row,k)).includes(q))||normalize(row.dataset.historicFolio||'').includes(q));
       row.hidden = !hit;
       return hit;
     });
@@ -139,8 +146,14 @@
   filterModal.addEventListener('cancel',e=>{e.preventDefault();dismissFilters();});
   filterModal.addEventListener('close',()=>{filterButton.setAttribute('aria-expanded','false');filterButton.focus({preventScroll:true});});
   const serverPaginated = root.dataset.serverPaginated === '1';
-  function navigateWithFilters() {
+  const view = root.dataset.ticketView || 'todas';
+  function currentViewParams() {
     const params = new URLSearchParams();
+    if (view !== 'todas') params.set('vista', view);
+    return params;
+  }
+  function navigateWithFilters() {
+    const params = currentViewParams();
     const qVal = (quickSearch ? quickSearch.value : ($('#search')?.value || '')).trim();
     if (qVal) params.set('q', qVal);
     filters.forEach(f => {
@@ -155,6 +168,21 @@
   }
   const quickSearch = $('#quick-search');
   let searchTimer = null;
+  const viewForm = document.querySelector('#incident-view-form');
+  if (viewForm) viewForm.querySelector('select').addEventListener('change', () => {
+    clearTimeout(searchTimer);
+    if (quickSearch) {
+      let query = viewForm.querySelector('[name=q]');
+      if (!query) {
+        query = document.createElement('input');
+        query.type = 'hidden';
+        query.name = 'q';
+        viewForm.append(query);
+      }
+      query.value = quickSearch.value.trim();
+    }
+    viewForm.requestSubmit();
+  });
   if (quickSearch) {
     quickSearch.addEventListener('input', () => {
       if ($('#search')) $('#search').value = quickSearch.value;
@@ -189,7 +217,11 @@
   if (eraseBtn) eraseBtn.onclick=()=>{if($('#search'))$('#search').value='';if(quickSearch)quickSearch.value='';};
   $('#modal-reset').onclick=clearFields;
   $('#reset').onclick=()=>{
-    if (serverPaginated) { window.location.href = '/incidencias'; return; }
+    if (serverPaginated) {
+      const qs = currentViewParams().toString();
+      window.location.href = '/incidencias' + (qs ? '?' + qs : '');
+      return;
+    }
     clearFields();if(quickSearch)quickSearch.value='';committed=readFields();apply();
   };
   root.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{
@@ -211,21 +243,21 @@
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
   const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
   const areaKey=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-  function cellArt(cell,k,name) {
+  function cellArt(cell,k,name,statusCode) {
     if(k==='area'){
       const color=data.area_colors?.[areaKey(name)];
       if(typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color))cell.style.setProperty('--department-color',color);
       else cell.style.removeProperty('--department-color');
     }
-    const icon=k==='estatus'?statusIcons[name]:k==='prioridad'?priorityIcons[name]:({kind:'tags',responsable:'asignar'})[k];
+    const icon=k==='estatus'?statusIcons[statusCode]:k==='prioridad'?priorityIcons[name]:({kind:'tags',responsable:'asignar'})[k];
     if(icon){cell.classList.add('asit-action-art');if(cell.dataset.asitAction!==icon)cell.dataset.asitAction=icon;}
     else{cell.classList.remove('asit-action-art');delete cell.dataset.asitAction;}
   }
-  for(const row of rows)for(const cell of row.querySelectorAll('[data-cell]'))cellArt(cell,cell.dataset.cell,label(row,cell.dataset.cell));
+  for(const row of rows)for(const cell of row.querySelectorAll('[data-cell]'))cellArt(cell,cell.dataset.cell,label(row,cell.dataset.cell),row.dataset.estatus);
   function paint(row) {
     for (const cell of row.querySelectorAll('[data-cell]')) {
       const k=cell.dataset.cell, name=label(row,k);
-      cellArt(cell,k,name);
+      cellArt(cell,k,name,row.dataset.estatus);
       if(k==='responsable' && row.dataset.responsable!=='ninguno') {
         const id=row.dataset.responsable;
         cell.replaceChildren(...userParts(id,name,presence.get(id)||'offline'));
@@ -251,7 +283,7 @@
       return [...(data.directory.initial_classifier===false?[]:[{id:'',name:'Sin clasificación'}]),...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
     }
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:(data.active_priorities||data.priorities);
-    return values.map(name=>({id:name,name}));
+    return values.map(id=>({id,name:key==='estatus'?stateLabel(id):id}));
   }
   const terminal = s => ['Resuelta','Cerrada'].includes(s);
   function closureFields(ctx) {
@@ -308,7 +340,7 @@
     }
     for(const opt of choices) {
       const b=node('button',opt.name);
-      if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name);
+      if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name,opt.id);
       if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
       b.setAttribute('aria-pressed',String(ctx.staged===opt.id));
       b.onclick=()=>{
@@ -396,6 +428,7 @@
       if(result.closure) data.closure_records[row.dataset.id]=result.closure;
       paint(row); close(); apply(); row.classList.remove('saved'); void row.offsetWidth; row.classList.add('saved');
       feedback.textContent=row.dataset.ticket+' · Cambio guardado.';
+      if (serverPaginated && view !== 'todas' && ['responsable','estatus','area'].includes(key)) window.location.reload();
     } catch(err) {
       close(); feedback.textContent=err.message||'No se pudo confirmar el guardado. Actualiza la bandeja.';
     } finally {row.removeAttribute('aria-busy'); $('#choices').inert=false;}
@@ -510,7 +543,7 @@
         deletionSnapshot=checkedRows().map(r=>({id:Number(r.dataset.id),version:Number(r.dataset.version),folio:r.dataset.ticket,state:r.dataset.estatus}));
         if(!deletionSnapshot.length||deletionSnapshot.length>2000)return;
         $('#incident-delete-summary').textContent='Incidencias seleccionadas: '+deletionSnapshot.length;
-        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,'')+' · '+e.state)));
+        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,'')+' · '+stateLabel(e.state))));
         error.textContent='';validateDeletion();deleteDialog.showModal();
       };
       const cancel=()=>{if(!deleting)deleteDialog.close();};
