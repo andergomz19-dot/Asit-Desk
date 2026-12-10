@@ -121,4 +121,5 @@ jobs:
           ASIT_AUDIT_POSTGRES: '1'
 
       - name: Carga controlada PostgreSQL 18 (datos sintéticos)
-        run: python tests/stabilization_load.py
+        run: |
+          python tests/stabilization_compare.py
