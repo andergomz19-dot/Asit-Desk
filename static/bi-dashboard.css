@@ -166,3 +166,24 @@
 
 /* Advanced tools remain available without crowding the main dashboard. */
 #bi .bi-advanced-tools{display:flex;justify-content:flex-end;margin:4px 0}#bi .bi-advanced-tools #bi-filter-open{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:36px;min-height:36px;padding:6px;border-radius:7px}#bi .bi-advanced-tools #bi-filter-count[hidden]{display:none!important}
+
+/* QA BI: clear, accessible operational dashboard. */
+#bi.bi-dashboard[data-bi-theme=light]{--ab-bg-card:#fff;--ab-bg-elevated:#eff5fb;--ab-bg-input:#fff;--ab-border:#c5d5e7;--ab-text:#18324f;--ab-muted:#526780;--ab-blue:#145cba;--ab-green:#166534;--ab-yellow:#854d0e;--ab-red:#b42318;--bi-stage:#edf4fb;--bi-shadow:0 4px 16px #17406a0d;background:#edf4fb;color:var(--ab-text);border-color:#c5d5e7}
+#bi[data-bi-theme=light] :is(.bi-hero,.bi-filter-rail,.bi-kpi,.bi-kpi:first-child,.bi-insight,.bi-mini,#bi-state-ribbon,.bi-productivity){background:#fff;border-color:#c5d5e7;color:#18324f}
+#bi[data-bi-theme=light] :is(.bi-kpi span,.bi-kpi strong,.bi-kpi small,.bi-insight small,.bi-insight strong,.bi-insight span,.bi-mini h3,.bi-bubble-heading span,.bi-state-chip small,.bi-extra>summary,.bi-logo-tile small,.bi-logo-float span,.bi-command-label,#bi-last-sync){color:#38536f}
+#bi[data-bi-theme=light] :is(.bi-hero h1,.bi-hero #bi-clock,.bi-filter-rail label,.bi-filter-symbol){color:#145cba!important}
+#bi[data-bi-theme=light] :is(.bi-filter-rail button,.bi-filter-rail select,.bi-filter-rail input,.bi-range summary){background:#f2f7fc;color:#18324f;border-color:#c5d5e7;color-scheme:light}
+#bi[data-bi-theme=light] .bi-filter-rail select option{background:#fff;color:#18324f}
+#bi[data-bi-theme=light] :is(.bi-state-chip,.bi-mini-bar,.bi-agent-column,.bi-logo-tile){color:#18324f!important;background:transparent!important}
+#bi[data-bi-theme=light] :is(.bi-agent-track,.bi-mini-track){background:#dce8f4}
+#bi[data-bi-theme=light] .bi-dept-orb{background:#f0f6fc;color:#18324f}
+#bi[data-bi-theme=light] .bi-kpi small.good{color:#166534}#bi[data-bi-theme=light] .bi-kpi small.bad{color:#b42318}
+#bi .bi-productivity{padding:12px 16px;margin:4px 0 10px;border-radius:10px;box-shadow:var(--bi-shadow)}
+#bi .bi-productivity h2{font-size:1.15rem;margin:0 0 4px;color:var(--ab-text)}
+#bi .bi-productivity .ab-table-wrap{max-height:340px;overflow:auto}
+#bi .bi-productivity th{position:sticky;top:0;background:#e8f1fa;color:#18324f;white-space:nowrap}
+#bi .bi-productivity td{color:#18324f}
+#bi .bi-productivity td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+#bi .bi-productivity td small{display:block;color:var(--ab-muted)}
+#bi #bi-custom-dates{display:grid;gap:6px}
+#bi .bi-quick-period{display:grid;grid-template-columns:1fr 1fr;gap:4px}
