@@ -18,7 +18,7 @@ TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
 ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
-METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
+METRICS={"total":"Incidencias totales","open":"Incidencias pendientes","resolution":"Incidencias finalizadas (%)","sla":"Incidencias dentro del plazo (%)","mttr":"Tiempo promedio de resolución","risk":"Críticas o sin responsable"}
 
 def day(ts):
     return datetime.fromtimestamp(ts,TZ).date() if ts is not None else None
@@ -48,9 +48,69 @@ def filters(env,now,notice):
         raise notice("Filtro de exploración inválido.")
     return result,start,end
 
-def records(db,uid,admin,now):
+def report_department(db,uid,admin):
+    import routing_policy
+    role=routing_policy.actor_role(db,uid)
+    if not admin and role in ("Supervisor","Agente"):
+        return routing_policy.actor_department(db,uid) or ""
+    return None
+
+def report_scope(db,uid,admin):
     import routing_policy
     predicate,args=routing_policy.issue_scope(db,uid,admin)
+    department=report_department(db,uid,admin)
+    if department is None:return predicate,args
+    if not department:return "1=0",()
+    aliases=("cat","atención a clientes (cat)") if sla_catalog.normalized_area(department)=="cat" else (department.casefold().strip(),)
+    marks=",".join("?" for _ in aliases)
+    return predicate+" AND EXISTS(SELECT 1 FROM issue_class bs WHERE bs.issue=i.id AND LOWER(TRIM(bs.area)) IN ("+marks+"))",(*args,*aliases)
+
+def report_staff(db,uid,admin):
+    import routing_policy
+    role=routing_policy.actor_role(db,uid)
+    department=report_department(db,uid,admin)
+    if department=="":return []
+    global_scope=routing_policy.global_operations(db,uid,admin)
+    membership="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
+        WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
+    rows=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS configured_department,
+        d.active AS department_active,d.deleted AS department_deleted FROM users u
+        LEFT JOIN iam_departments d ON d.id=u.department_id
+        WHERE u.active=1 AND u.password<>'disabled' AND u.role NOT IN ('Administrador','Superusuario')"""+membership+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
+    active=routing_policy.active_departments(db)
+    out=[]
+    for row in rows:
+        area=routing_policy.department_name(row,active)
+        if department is not None and (not area or sla_catalog.normalized_area(area)!=sla_catalog.normalized_area(department)):continue
+        out.append(dict(id=row["id"],name=row["name"],role=row["role"],area=area or "Sin departamento"))
+    return out
+
+def productivity(rows,staff):
+    # Current assignment cohort. Finalized and pending partition exactly the
+    # same assigned population, unlike the independent resolution attribution.
+    people={u["id"]:dict(id=u["id"],name=u["name"],area=u["area"],assigned=0,finalized=0,pending=0,overdue=0,resolved=0,times=[],evaluated=0,on_time=0) for u in staff if u["role"]=="Agente"}
+    for r in rows:
+        p=people.get(r["assignee"])
+        if p:
+            p["assigned"]+=1
+            if r["state"] in TERMINAL:
+                p["finalized"]+=1
+                if r["tone"] in ("green","red"):
+                    p["evaluated"]+=1;p["on_time"]+=int(r["tone"]=="green")
+                if r["mttr"] is not None:p["times"].append(r["mttr"])
+            else:
+                p["pending"]+=1;p["overdue"]+=int(r["tone"]=="red")
+        if r["state"] in TERMINAL and r["resolver"] in people:
+            people[r["resolver"]]["resolved"]+=1
+    out=[]
+    for p in people.values():
+        times=p.pop("times")
+        out.append(dict(p,completion=pct(p["finalized"],p["assigned"]),time=avg(times),compliance=pct(p["on_time"],p["evaluated"])))
+    return sorted(out,key=lambda p:(-p["assigned"],-p["finalized"],p["name"].casefold(),p["id"]))
+
+def records(db,uid,admin,now):
+    department=report_department(db,uid,admin)
+    predicate,args=report_scope(db,uid,admin)
     scope=" WHERE "+predicate
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,i.updated,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
@@ -96,7 +156,7 @@ def records(db,uid,admin,now):
         t["reopened"]=reopened[t["id"]]
         if terminal and t["close_resolver"]:
             t["resolver"]=t["close_resolver"];t["resolved_by"]=t["close_resolver_name"];t["resolver_area"]=t["close_area"]
-        t["area"]=(t["close_area"] if terminal else None) or t["area"] or "Sin área"
+        t["area"]=(t["close_area"] if terminal and department is None else None) or t["area"] or "Sin área"
         t["assigned"]=t["assigned"] or "Sin asignar"
         t["resolved"]=(t["resolved_at"] or history.get(t["id"]) or t["close_stamp"]) if terminal else None
         clock=dict(t)
@@ -161,12 +221,8 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     all_rows=records(db,uid,admin,now) if record_cache is None else record_cache
     # Report filter choices are active configured staff, never administrators.
     # Preserve historic attribution in unfiltered data; do not rewrite old closures.
-    import routing_policy
-    global_scope=routing_policy.global_operations(db,uid,admin)
-    staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
-        WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
-    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
-        AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
+    department=report_department(db,uid,admin)
+    staff=report_staff(db,uid,admin)
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
@@ -200,7 +256,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
     from iam_catalogs import priorities
     options=dict(clientes=client_options,
-        areas=sla_catalog.area_names(db),prioridades=priorities(db),
+        areas=([department] if department else []) if department is not None else sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=staff_options,
         advanced={k:sorted({explorer.dim(r,field) for r in all_rows},key=str.casefold) for k,field in ADVANCED.items()})
     matrix=explorer.matrix(current,f)
@@ -215,7 +271,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         val=explorer.measure(current,key);prior=explorer.measure(previous,key)
         delta=None if val is None or prior is None or f["drill_date"] else round(val-prior,2)
         visual_kpis.append(dict(key=key,label=explorer.MEASURES[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
-    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
+    return dict(scope_label=("Departamento: "+department if department else "Sin departamento autorizado") if department is not None else "Incidencias autorizadas por tu rol",productivity=productivity(current,[u for u in staff if (not f["responsable"] or str(u["id"]) in f["responsable"]) and (not f["area"] or u["area"] in f["area"])]),filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
         dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
         visual_charts=dashboard.aggregates(current),
         executive=dict(areas=[dict(area=a,total=sum(r['area']==a for r in current),final=sum(r['area']==a and r['state'] in TERMINAL for r in current),backlog=sum(r['area']==a and r['state'] not in TERMINAL for r in current),late=sum(r['area']==a and r['state'] not in TERMINAL and r['tone']=='red' for r in current),sla=pct(sum(r['area']==a and r['state'] in TERMINAL and r['tone']=='green' for r in current),sum(r['area']==a and r['state'] in TERMINAL and r['tone']!='neutral' for r in current)),mttr=avg([r['mttr'] for r in current if r['area']==a and r['mttr'] is not None])) for a in areas]),unknown_creation=sum(r["created"] is None for r in scoped),
@@ -223,7 +279,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        ranking=[r for r in ranking(current) if department is None or r["id"] in {u["id"] for u in staff}],tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
         explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
             quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
                 without_classification=sum(r["classification"]=="Sin clasificación" for r in current),
@@ -245,16 +301,16 @@ def workbook(data,as_object=False):
             c.font=Font(color="FFFFFF",bold=True);c.fill=PatternFill("solid",fgColor="1E3A8A")
         sheet.freeze_panes="A2";sheet.auto_filter.ref=sheet.dimensions
         for i,h in enumerate(headers,1):sheet.column_dimensions[get_column_letter(i)].width=min(60,max(18,len(h)+5))
-    fill(ws,("Indicador","Valor","Delta absoluto","Delta %"),[(k["label"],k["value"],k["delta"],k["relative"]) for k in data["kpis"]])
+    fill(ws,("Indicador","Valor","Diferencia","Cambio porcentual"),[(k["label"],k["value"],k["delta"],k["relative"]) for k in data["kpis"]])
     ws.append(["Filtros aplicados"]); 
     for k,v in data["filters"].items():
         ws.append([k,", ".join(v) if isinstance(v,list) else v]);ws.cell(ws.max_row,2).data_type="s"
     ws.append(["Detalle_Tickets","Seleccionado por celda; los indicadores y el cruce reflejan toda la consulta filtrada." if data["filters"]["pivot_selected"] or data["filters"]["pivot_a"] or data["filters"]["pivot_b"] else "Toda la consulta filtrada"])
     ws.append(["Tickets con SLA evaluable en detalle",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
-    fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","MTTR (h)","SLA (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
+    fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","Tiempo promedio de resolución (horas)","Dentro del plazo (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
     keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr",
         "operational_client","classification","solution","request_type","channel","resolved_by","updated","age_hours","assignment_hours","reopened")
-    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente al cierre","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","MTTR (h)",
+    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente al cierre","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","Tiempo promedio de resolución (horas)",
         "Cliente operativo","Clasificación","Tipo de solución","Tipo de solicitud","Canal","Resolutor","Última actualización","Antigüedad activa (h)","Asignación de área (h)","Reaperturas registradas"),[tuple(r[k] for k in keys) for r in data["tickets"]])
     exp=data["explorer"];matrix=exp["matrix"]
     pivot=wb.create_sheet("Cruce_BI")
@@ -268,6 +324,6 @@ def workbook(data,as_object=False):
     trend=data["charts"]["trend"]
     fill(wb.create_sheet("Tendencia_Diaria"),("Fecha","Creadas","Resueltas"),list(zip(trend["labels"],trend["created"],trend["resolved"])))
     fill(wb.create_sheet("Calidad_Datos"),("Control","Cantidad"),list(exp["quality"].items())+
-        [("Sin creación registrada (alcance filtrado)",data["unknown_creation"]),("Sin MTTR",data["unknown_mttr"])])
+        [("Sin creación registrada (alcance filtrado)",data["unknown_creation"]),("Sin tiempo de resolución registrado",data["unknown_mttr"])])
     if as_object:return wb
     out=io.BytesIO();wb.save(out);return out.getvalue()
