@@ -86,7 +86,7 @@
 
 /* ASIT DESK BI | cohesive command center */
 #bi.bi-dashboard{--ab-bg-card:#0d2038;--ab-bg-elevated:#102b49;--ab-bg-input:#0b1e35;--ab-border:#2c4b68;--ab-text:#eef6ff;--ab-muted:#a8c1d8;--ab-blue:#7dd3fc;--ab-green:#6ee7b7;--ab-yellow:#fcd34d;--ab-red:#fda4af;--bi-stage:#08182c;--bi-shadow:0 5px 16px #02061724;color:var(--ab-text);background:#08182c;border:1px solid #294765;border-radius:12px;padding:6px}
-#bi.bi-dashboard[data-bi-theme=light]{--ab-bg-card:#10243d;--ab-bg-elevated:#17334f;--ab-bg-input:#10243d;--ab-border:#31536f;--ab-text:#f1f7ff;--ab-muted:#b6cce0;--ab-blue:#7dd3fc;--ab-green:#6ee7b7;--ab-yellow:#fcd34d;--ab-red:#fda4af;--bi-stage:#0b1c32}
+#bi.bi-dashboard[data-bi-theme=light]{--ab-bg-card:#fff;--ab-bg-elevated:#eef4fa;--ab-bg-input:#fff;--ab-border:#c5d5e7;--ab-text:#152d49;--ab-muted:#526780;--ab-blue:#145cba;--ab-green:#166534;--ab-yellow:#854d0e;--ab-red:#b42318;--bi-stage:#edf4fb;--bi-shadow:0 6px 22px #17406a0e;background:#edf4fb;border-color:#c5d5e7}
 #bi .bi-hero{background:linear-gradient(105deg,#0b203a,#102e4c 65%,#114763);border:1px solid #335879;border-radius:8px;padding:6px 12px;min-height:44px}
 #bi .bi-command-label{display:inline-block;font-size:9px;letter-spacing:.12em;color:#a8cbe5;font-weight:500;margin-left:12px}
 #bi .bi-sync{display:flex;align-items:center;gap:8px}#bi-last-sync{font-size:10px;color:#b4cee3}#bi .bi-hero #bi-clock{font-size:17px}
@@ -166,3 +166,22 @@
 
 /* Advanced tools remain available without crowding the main dashboard. */
 #bi .bi-advanced-tools{display:flex;justify-content:flex-end;margin:4px 0}#bi .bi-advanced-tools #bi-filter-open{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:36px;min-height:36px;padding:6px;border-radius:7px}#bi .bi-advanced-tools #bi-filter-count[hidden]{display:none!important}
+
+/* The light preference must affect the entire BI dashboard; dark remains selectable. */
+#bi[data-bi-theme=light] :is(.bi-hero,.bi-filter-rail,.bi-kpi,.bi-kpi:first-child,.bi-insight,.bi-mini,#bi-state-ribbon){background:#fff;border-color:#c5d5e7;color:#152d49}
+#bi[data-bi-theme=light] .bi-kpi:first-child{background:#e7f2ff;border-top-color:#1677ff}
+#bi[data-bi-theme=light] :is(.bi-kpi span,.bi-kpi strong,.bi-kpi small,.bi-insight small,.bi-insight strong,.bi-insight span,.bi-mini h3,.bi-bubble-heading span,.bi-state-chip small,.bi-extra>summary,.bi-logo-tile small,.bi-logo-float span,.bi-command-label,#bi-last-sync){color:#38536f}
+#bi[data-bi-theme=light] :is(.bi-hero h1,.bi-hero p,.bi-hero .ab-eyebrow,.bi-hero #bi-clock,.bi-filter-rail label,.bi-filter-symbol){color:#145cba!important}
+#bi[data-bi-theme=light] :is(.bi-hero button,.bi-hero a.ab-primary){background:#e9f2fb!important;color:#145cba!important;border-color:#c5d5e7!important}
+#bi[data-bi-theme=light] :is(.bi-filter-rail button,.bi-filter-rail select,.bi-filter-rail input,.bi-range summary,.bi-range[open]){background:#f2f7fc;color:#18324f;border-color:#c5d5e7;color-scheme:light}
+#bi[data-bi-theme=light] .bi-filter-rail select option{background:#fff;color:#18324f}
+#bi[data-bi-theme=light] :is(.bi-state-chip,.bi-mini-bar,.bi-agent-column,.bi-logo-tile){color:#18324f!important;background:transparent!important}
+#bi[data-bi-theme=light] :is(.bi-agent-track,.bi-mini-track){background:#dce8f4}
+#bi[data-bi-theme=light] .bi-bubble-scene{background:radial-gradient(ellipse at 12% 80%,#d5eaff,transparent 60%),linear-gradient(120deg,#f4f8fc,#e8f1fa);color:#18324f}
+#bi[data-bi-theme=light] .bi-bubble-scene::before{opacity:.18}
+#bi[data-bi-theme=light] .bi-dept-orb{background:radial-gradient(circle at 50% 40%,#fff 30%,color-mix(in srgb,var(--orb-color) 15%,#fff) 100%)!important;color:#18324f!important;box-shadow:0 0 10px color-mix(in srgb,var(--orb-color) 20%,transparent)}
+#bi[data-bi-theme=light] .bi-orb-metric{background:#fff;border-color:#d2e0ee}
+#bi[data-bi-theme=light] :is(.bi-orb-name,.bi-orb-empty,.bi-orb-metric small,.bi-orb-risk,.bi-orb-metric strong,.bi-orb-metric:last-child strong){color:#18324f!important}
+#bi[data-bi-theme=light] .bi-kpi small.good{color:#166534}#bi[data-bi-theme=light] .bi-kpi small.bad{color:#b42318}
+#bi .bi-agent-legend{color:var(--ab-muted);font-size:10px;margin:0 0 4px}
+#bi .bi-agent-column .bi-agent-ratio{font-size:clamp(10px,1vw,15px);white-space:nowrap;font-variant-numeric:tabular-nums}
