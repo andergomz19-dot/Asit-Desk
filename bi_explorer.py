@@ -5,10 +5,10 @@ from statistics import median
 DIMENSIONS={"operational_client":"Cliente operativo","client":"Cliente al cierre","area":"Área","state":"Estado",
     "priority":"Prioridad","classification":"Clasificación","solution":"Tipo de solución","request_type":"Tipo de solicitud",
     "channel":"Canal","assigned":"Responsable actual","resolved_by":"Resolutor registrado","project_name":"Proyecto",
-    "sla_group":"Semáforo SLA","age_group":"Antigüedad activa","month":"Mes de creación"}
+    "sla_group":"Cumplimiento del plazo","age_group":"Antigüedad activa","month":"Mes de creación"}
 MEASURES={"count":"Incidencias","open":"Activas","closed":"Resueltas / cerradas","overdue":"Activas vencidas",
-    "unassigned":"Activas sin asignar","compliance":"SLA de cierre (%)","mttr":"Resolución promedio (h)",
-    "median":"Resolución mediana (h)","age":"Antigüedad activa promedio (h)","assignment":"Tiempo hasta asignación de área (h)",
+    "unassigned":"Activas sin asignar","compliance":"Resueltas dentro del plazo (%)","mttr":"Tiempo promedio de resolución (horas)",
+    "median":"Tiempo central de resolución (horas)","age":"Antigüedad activa promedio (h)","assignment":"Tiempo hasta asignación de área (h)",
     "reopened":"Incidencias con reapertura registrada"}
 DEFAULTS={"date_basis":"created","pivot_row":"operational_client","pivot_col":"area","pivot_metric":"count",
           "pivot_a":"","pivot_b":"","pivot_selected":""}

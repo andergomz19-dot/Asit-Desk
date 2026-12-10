@@ -8,7 +8,7 @@ WIDGETS={
     "states":("Incidencias por estado",("doughnut","pie","bar"),"doughnut","small",True),
     "priorities":("Distribución por prioridad",("bar","doughnut","pie"),"bar","normal",True),
     "operational":("Clientes operativos",("bar","doughnut"),"bar","normal",True),
-    "sla":("Semáforo SLA por área",("bar",),"bar","wide",True),
+    "sla":("Cumplimiento del plazo por área",("bar",),"bar","wide",True),
     "workload":("Carga activa por responsable",("bar",),"bar","small",True),
     "classifications":("Principales clasificaciones",("bar","doughnut"),"bar","normal",True),
     "channels":("Canales de recepción",("doughnut","pie","bar"),"doughnut","normal",True),

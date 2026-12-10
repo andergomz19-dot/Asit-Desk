@@ -1439,8 +1439,13 @@ def portal(db, env, append_header):
             env["desk.action"]="Personalización de Reportes BI"
             return iam.reply({"settings":bi_dashboard.save(db,uid,form,Notice)})
         raise Notice("Método no disponible.",405)
+    if path=="/reportes/excel" and method=="GET" and bi.report_department(db,uid) is not None:
+        access_policy.require(permissions,"export",Notice)
+        data=bi.dataset(db,uid,admin,env,now,Notice)
+        return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),("Content-Disposition",'attachment; filename="ASIT_DESK_BI.xlsx"')],bi.workbook(data)
     if path in ("/api/reportes/bi-data","/reportes/exportar-excel-bi") and method=="GET":
         if path=="/reportes/exportar-excel-bi":
+            access_policy.require(permissions,"export",Notice)
             fmt=parse_qs(env.get("QUERY_STRING","")).get("entrega",[""])[-1]
             if fmt:
                 access_policy.require(permissions,"export",Notice)
@@ -2301,7 +2306,11 @@ def portal(db, env, append_header):
                 # Activity routes may refer to tickets outside the current department.
                 visible_ids={i["id"] for i in issues}
                 activity=[a for a in activity if not (m:=re.match(r"/incidencias/([0-9]+)(?:/|$)",a["route"])) or int(m[1]) in visible_ids]
-            return page("reportes.html",**ctx,bi=bi.dataset(db,uid,admin,env,now,Notice),series=series,activity=activity[:100],users=users,
+            report=bi.dataset(db,uid,admin,env,now,Notice)
+            if report["report_department"] is not None:
+                # The separate audit log is not department-scoped; never expose it in restricted BI.
+                activity=[];users=[]
+            return page("reportes.html",**ctx,bi=report,series=series,activity=activity[:100],users=users,
                         selected=selected if permissions["audit"] else "",offset=offset,more=len(activity)>100)
         dashboard_people=[]
         reopened_count=0
