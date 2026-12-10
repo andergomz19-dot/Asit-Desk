@@ -206,8 +206,8 @@ if(bi){
  function cell(tr,text,cls){const td=tr.insertCell();td.textContent=text;if(cls)td.className=cls;return td;}
  function ranking(){
   const primary=$('#bi-primary-ranking');primary.replaceChildren();
-  for(const r of data.ranking){const tr=primary.insertRow(),t=cell(tr,r.name);if(r.area)t.append(node('small',r.area));cell(tr,fmt(r.assigned));cell(tr,fmt(r.assigned_final));cell(tr,fmt(r.pending));cell(tr,fmt(r.resolved));}
-  if(!data.ranking.length){const td=primary.insertRow().insertCell();td.colSpan=5;td.textContent='Sin incidencias en el periodo seleccionado.';}
+  for(const r of (data.agent_productivity||data.ranking)){const tr=primary.insertRow(),t=cell(tr,r.name);if(r.area)t.append(node('small',r.area));cell(tr,fmt(r.assigned));cell(tr,fmt(r.assigned_final));cell(tr,fmt(r.pending));cell(tr,fmt(r.resolved));}
+  if(!(data.agent_productivity||data.ranking).length){const td=primary.insertRow().insertCell();td.colSpan=5;td.textContent='Sin incidencias en el periodo seleccionado.';}
   const tbody=$('#bi-ranking');tbody.replaceChildren();
   for(const r of data.ranking){const tr=tbody.insertRow(),t=cell(tr,r.name);if(r.area)t.append(node('small',r.area));cell(tr,fmt(r.assigned));cell(tr,fmt(r.resolved));cell(tr,fmt(r.mttr));cell(tr,r.sla==null?'—':fmt(r.sla)+'%',r.sla==null?'':r.sla>=90?'good':r.sla>=70?'warn':'bad');}
   if(!data.ranking.length){const td=tbody.insertRow().insertCell();td.colSpan=5;td.textContent='Sin actividad atribuida en el periodo.';}
