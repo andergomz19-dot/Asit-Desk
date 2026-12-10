@@ -34,6 +34,7 @@ def main():
             desk.security.record_session(db,desk.digest(key),now,True)
         def ticket(title,area,assignee,state="Nueva"):
             iid=desk.issue_lifecycle.create(db,pid,title,"Sintético","Media",state,1,assignee,now)
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,1,"Creación sintética",now)
             desk.assign_folio(db,iid,"pemex")
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,'',?) ON CONFLICT(issue) DO UPDATE SET area=excluded.area",iid,area)
             return iid
@@ -68,4 +69,62 @@ def main():
             assert start==end if kind=="day" else start.weekday()==0 if kind=="week" else start.day==1
         call("/api/reportes/bi-data?period=bad",expected=400)
         db.conn.close();print("BI_SUPERVISION_OK: scoped API, HTML, XLSX, zero-load agents, date presets")
+        if "--browser" in sys.argv:verify_browser(desk,bi.day(now).isoformat())
+
+def verify_browser(desk,today):
+    from threading import Thread
+    from wsgiref.simple_server import WSGIRequestHandler,make_server
+    from playwright.sync_api import expect,sync_playwright
+    class Quiet(WSGIRequestHandler):
+        def log_message(self,*args):pass
+    with make_server("127.0.0.1",0,desk.application,handler_class=Quiet) as server:
+        worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+        base=f"http://127.0.0.1:{server.server_port}"
+        try:
+            with sync_playwright() as p:
+                for engine in ("chromium","webkit"):
+                    browser=getattr(p,engine).launch()
+                    for width in (1366,390):
+                        ctx=browser.new_context(viewport={"width":width,"height":850},service_workers="block")
+                        ctx.add_cookies([{"name":"desk","value":"supervisor","url":base}])
+                        page=ctx.new_page()
+                        errors=[];requests=[]
+                        page.on("pageerror",lambda e:errors.append(str(e)))
+                        page.on("request",lambda r:requests.append(r.url) if "/api/reportes/bi-data?" in r.url else None)
+                        page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                        page.clock.install()
+                        page.goto(base+"/reportes?period=day",wait_until="domcontentloaded")
+                        expect(page.locator("#bi-productivity-rows .bi-agent-link")).to_have_count(2)
+                        expect(page.locator("#bi-range-label")).to_contain_text("Por día")
+                        assert page.locator("#bi").evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(244, 247, 251)"
+                        assert not page.locator("[data-bi-quick='cliente_operativo'],[data-bi-group='cliente'],[data-bi-group='cliente_operativo']").count()
+                        assert not page.locator(".bi-range").evaluate("el=>el.open")
+                        for period,label in (("week","Por semana"),("month","Por mes"),("day","Por día")):
+                            page.locator("#bi-range-label").click()
+                            with page.expect_response(lambda r:"/api/reportes/bi-data?" in r.url and "period="+period in r.url):
+                                page.locator("[data-bi-quick-period='"+period+"']").click()
+                            expect(page.locator("#bi-range-label")).to_contain_text(label)
+                            assert not page.locator(".bi-range").evaluate("el=>el.open")
+                        page.locator("#bi-range-label").click()
+                        page.locator("#bi-custom-period").click()
+                        expect(page.locator("#bi-custom-dates")).to_be_visible()
+                        page.locator("[data-bi-quick='date_from']").fill(today)
+                        page.locator("[data-bi-quick='date_to']").fill(today)
+                        with page.expect_response(lambda r:"/api/reportes/bi-data?" in r.url and "period=custom" in r.url):
+                            page.locator("#bi-custom-apply").click()
+                        expect(page.locator("#bi-range-label")).to_contain_text("Personalizado")
+                        assert not page.locator(".bi-range").evaluate("el=>el.open")
+                        initial=len(requests)
+                        page.clock.fast_forward(290000)
+                        assert len(requests)==initial,(requests,initial)
+                        with page.expect_response(lambda r:"/api/reportes/bi-data?" in r.url):
+                            page.clock.fast_forward(12000)
+                        assert len(requests)==initial+1
+                        assert not errors,errors
+                        assert page.locator("#bi").evaluate("el=>el.getBoundingClientRect().right <= innerWidth+1")
+                        ctx.close()
+                    browser.close()
+        finally:
+            server.shutdown();worker.join()
+    print("BI_BROWSER_OK: desktop/mobile, light theme, period close, calendar, five-minute refresh")
 if __name__=="__main__":main()

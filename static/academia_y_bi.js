@@ -182,7 +182,7 @@ if(bi){
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of [...multi,'drill_date'])for(const v of values(filters[k])){
-   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
+   const label=k==='estado'&&v==='Escalada'?'Reasignada':k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
    drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}));
   }
  }
@@ -288,7 +288,7 @@ if(bi){
     const table=node('table',null,'ab-table'),head=table.createTHead().insertRow();head.append(node('th','Grupo'));
     for(const d of config.data.datasets)head.append(node('th',d.label));
     const body=table.createTBody();
-    config.data.labels.forEach((label,i)=>{const tr=body.insertRow();cell(tr,label);config.data.datasets.forEach((d,j)=>{const td=tr.insertCell();td.append(button(String(d.data[i]),()=>selectChart(key,i,j)));});});
+    config.data.labels.forEach((label,i)=>{const tr=body.insertRow();cell(tr,label);config.data.datasets.forEach((d,j)=>{const td=tr.insertCell();if(key==='clients'||key==='operational')td.textContent=String(d.data[i]);else td.append(button(String(d.data[i]),()=>selectChart(key,i,j)));});});
     alt.append(table);
     if(!window.Chart){box.hidden=true;alt.parentElement.open=true;continue;}
     box.hidden=false;
@@ -420,7 +420,7 @@ if(bi){
  
  // Quick filters retain all other advanced selections until explicitly cleared.
  function syncQuick(){
-   const choices={cliente_operativo:(data.options.advanced?.cliente_operativo||[]).map(x=>[x,x]),area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x]),responsable:data.options.responsables};
+   const choices={cliente_operativo:(data.options.advanced?.cliente_operativo||[]).map(x=>[x,x]),area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x==='Escalada'?'Reasignada':x]),responsable:data.options.responsables};
    for(const el of all('[data-bi-quick]')){
      const key=el.dataset.biQuick;
      if(!multi.has(key)){el.value=filters[key]||'';continue;}

@@ -21,6 +21,7 @@ jobs:
       - run: python tests/health_center_browser.py
       - run: python tests/operations_live_browser.py
       - run: python tests/ticket_views.py --browser
+      - run: python tests/bi_supervision.py --browser
       - run: python tests/mobile_ui.py
         if: always()
       - uses: actions/upload-artifact@v4

@@ -145,7 +145,7 @@ def selected(rows,f):
         return not f[key] or any(v in f[key] for v in values)
     return [r for r in rows if
         matches("cliente",r["client_group"]) and matches("area",r["area"]) and
-        matches("responsable",str(r["assignee"] or 0),str(r["resolver"] or 0)) and
+        matches("responsable",str(r["assignee"] or 0)) and
         matches("prioridad",r["priority"]) and matches("estado",r["state"]) and matches("sla",r["tone"]) and
         all(matches(k,explorer.dim(r,field)) for k,field in ADVANCED.items())]
 
