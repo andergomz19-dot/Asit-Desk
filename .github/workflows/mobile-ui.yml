@@ -118,3 +118,6 @@ jobs:
       - run: python tests/permissions_matrix.py
         env:
           ASIT_AUDIT_POSTGRES: '1'
+
+      - name: Carga controlada PostgreSQL 18 (datos sintéticos)
+        run: python tests/stabilization_load.py
