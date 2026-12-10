@@ -2012,9 +2012,38 @@ def portal(db, env, append_header):
         clauses=[visibility]
         where_args=list(visibility_args)
         active_filters=0
+        ticket_views={"todas":"Todas las incidencias","asignadas":"Mis asignadas",
+                      "reasignadas":"Mis reasignadas","resueltas":"Mis resueltas"}
+        view=query.get("vista","todas")
+        if view not in ticket_views:
+            view="todas"
+        if view=="todas":
+            query.pop("vista",None)
+        if view=="asignadas":
+            clauses.append("i.assignee=?")
+            where_args.append(uid)
+        elif view=="reasignadas":
+            # Match the explicit Reasignar event, not the current status or assignee.
+            # The matching SLA change distinguishes a workflow event from a reply.
+            clauses.append("""EXISTS (SELECT 1 FROM events e WHERE e.issue=i.id AND e.author=?
+                AND (e.body LIKE ? OR e.body LIKE ?)
+                AND EXISTS (SELECT 1 FROM sla_history sh WHERE sh.issue=e.issue AND sh.actor=e.author AND sh.stamp=e.stamp))""")
+            where_args.extend((uid,"Reasignación: % → %\nClasificación: %","%\nReasignación: % → %\nClasificación: %"))
+        elif view=="resueltas":
+            clauses.extend(("i.state IN ('Resuelta','Cerrada')",
+                "COALESCE((SELECT cl.resolver FROM issue_closure cl WHERE cl.issue=i.id),"
+                "(SELECT r.uid FROM resolutions r WHERE r.issue=i.id))=?"))
+            where_args.append(uid)
+        # Filters and pagination always narrow the same permission-scoped query.
+        view_fields={k:query[k] for k in ("q","area","proyecto","clasificacion","prioridad","group")
+                     if k in query and query[k]!="__all__"}
         sel_state=query.get("estado","__all__")
         if sel_state in ("","__all__"):
+            if view in ("todas","asignadas"):
+                clauses.append("i.state NOT IN ('Resuelta','Cerrada')")
+        elif sel_state=="__active__":
             clauses.append("i.state NOT IN ('Resuelta','Cerrada')")
+            active_filters+=1
         elif sel_state=="__all_states__":
             active_filters+=1
         elif sel_state=="__closed__":
@@ -2099,7 +2128,7 @@ def portal(db, env, append_header):
         else:
             ctx.update(closure_data={},closure_records={})
         created_map=triage.creation_times(db," WHERE i.id IN ("+",".join("?" for _ in page_ids)+")",page_ids) if page_ids else {}
-        base_params={k:v for k,v in query.items() if k not in ("page","resultado","folio") and v!="__all__"}
+        base_params={k:v for k,v in query.items() if k in (*view_fields,"vista","estado","usuario") and v!="__all__"}
         def _page_url(p):
             params=dict(base_params,page=str(p))
             return "/incidencias?"+urlencode(params)
@@ -2109,6 +2138,7 @@ def portal(db, env, append_header):
                         next_url=_page_url(page_num+1) if page_num<total_pages else "",
                         active_filters=active_filters+int(bool(query.get("group"))))
         return page("incidencias.html",**ctx,issues=issues,visible_ids=set(page_ids),query=query,manage=permissions["manage"],
+                    ticket_view=view,ticket_views=ticket_views,view_fields=view_fields,
                     directory=directory,staff_names=staff_names,schedule_kinds=schedule_kinds,query_values=query_values,requester_names=requester_names,
                     created=created_map,presence=triage.presence(db,now),sla_records=sla_catalog.clocks(db,issues,now) if issues else {},pagination=pagination)
     if path in ("/","/reportes","/reportes/excel") and method=="GET":
