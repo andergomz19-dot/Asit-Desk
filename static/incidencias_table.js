@@ -11,7 +11,9 @@
   const compare = new Intl.Collator('es',{numeric:true,sensitivity:'base'}).compare;
   const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   let sortKey = '', direction = 1, editor = null;
+  const stateLabel = value => data.state_labels?.[value] || value;
   function label(row,key) {
+    if (key==='estatus') return stateLabel(row.dataset.estatus || '');
     if(key==='kind')return data.kind_names?.[row.dataset.kind]||row.dataset.kind||'Clasificar';
     if (key==='responsable') return data.names[row.dataset.responsable] || 'Sin asignar';
     return row.dataset[key] || (key==='area' ? 'Sin área' : '');
@@ -241,21 +243,21 @@
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
   const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
   const areaKey=s=>String(s||'').trim().toLowerCase().replace(/^atención a clientes \(cat\)$/,'cat');
-  function cellArt(cell,k,name) {
+  function cellArt(cell,k,name,statusCode) {
     if(k==='area'){
       const color=data.area_colors?.[areaKey(name)];
       if(typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color))cell.style.setProperty('--department-color',color);
       else cell.style.removeProperty('--department-color');
     }
-    const icon=k==='estatus'?statusIcons[name]:k==='prioridad'?priorityIcons[name]:({kind:'tags',responsable:'asignar'})[k];
+    const icon=k==='estatus'?statusIcons[statusCode]:k==='prioridad'?priorityIcons[name]:({kind:'tags',responsable:'asignar'})[k];
     if(icon){cell.classList.add('asit-action-art');if(cell.dataset.asitAction!==icon)cell.dataset.asitAction=icon;}
     else{cell.classList.remove('asit-action-art');delete cell.dataset.asitAction;}
   }
-  for(const row of rows)for(const cell of row.querySelectorAll('[data-cell]'))cellArt(cell,cell.dataset.cell,label(row,cell.dataset.cell));
+  for(const row of rows)for(const cell of row.querySelectorAll('[data-cell]'))cellArt(cell,cell.dataset.cell,label(row,cell.dataset.cell),row.dataset.estatus);
   function paint(row) {
     for (const cell of row.querySelectorAll('[data-cell]')) {
       const k=cell.dataset.cell, name=label(row,k);
-      cellArt(cell,k,name);
+      cellArt(cell,k,name,row.dataset.estatus);
       if(k==='responsable' && row.dataset.responsable!=='ninguno') {
         const id=row.dataset.responsable;
         cell.replaceChildren(...userParts(id,name,presence.get(id)||'offline'));
@@ -281,7 +283,7 @@
       return [...(data.directory.initial_classifier===false?[]:[{id:'',name:'Sin clasificación'}]),...(data.closure?.classifications||[]).filter(c=>(c.project===null||String(c.project)===row.dataset.project)&&c.areas.some(a=>norm(a)===norm(row.dataset.area))).map(c=>({id:c.code,name:(c.subarea?c.subarea+' · ':'')+c.name}))];
     }
     const values=key==='area'?data.directory.areas:key==='estatus'?data.states:(data.active_priorities||data.priorities);
-    return values.map(name=>({id:name,name}));
+    return values.map(id=>({id,name:key==='estatus'?stateLabel(id):id}));
   }
   const terminal = s => ['Resuelta','Cerrada'].includes(s);
   function closureFields(ctx) {
@@ -338,7 +340,7 @@
     }
     for(const opt of choices) {
       const b=node('button',opt.name);
-      if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name);
+      if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name,opt.id);
       if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
       b.setAttribute('aria-pressed',String(ctx.staged===opt.id));
       b.onclick=()=>{
@@ -541,7 +543,7 @@
         deletionSnapshot=checkedRows().map(r=>({id:Number(r.dataset.id),version:Number(r.dataset.version),folio:r.dataset.ticket,state:r.dataset.estatus}));
         if(!deletionSnapshot.length||deletionSnapshot.length>2000)return;
         $('#incident-delete-summary').textContent='Incidencias seleccionadas: '+deletionSnapshot.length;
-        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,'')+' · '+e.state)));
+        $('#incident-delete-list').replaceChildren(...deletionSnapshot.map(e=>node('li','#'+e.folio.replace(/^#+/,'')+' · '+stateLabel(e.state))));
         error.textContent='';validateDeletion();deleteDialog.showModal();
       };
       const cancel=()=>{if(!deleting)deleteDialog.close();};
