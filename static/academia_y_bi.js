@@ -195,7 +195,7 @@ if(bi){
    const value=k.value==null?'Sin datos':fmt(k.value)+(['mttr','median'].includes(k.key)?' h':['resolution','sla','compliance'].includes(k.key)?'%':'');
    let label='Sin comparación',tone='';
    if(k.delta!=null){
-    const sign=k.delta>0?'+':'',unit=['resolution','sla','compliance'].includes(k.key)?' pp':['mttr','median'].includes(k.key)?' h':'';
+    const sign=k.delta>0?'+':'',unit=['resolution','sla','compliance'].includes(k.key)?' puntos porcentuales':['mttr','median'].includes(k.key)?' h':'';
     label=sign+fmt(k.delta)+unit+(k.relative!=null?' · '+(k.relative>0?'+':'')+fmt(k.relative)+'%':'')+' vs. anterior';
     if(['resolution','sla','compliance','open','mttr','median','risk','overdue','unassigned'].includes(k.key)&&k.delta!==0){const good=['resolution','sla','compliance'].includes(k.key)?k.delta>0:k.delta<0;tone=good?'good':'bad';}
    }
