@@ -161,7 +161,7 @@ def verify_browser(desk, resolved_id, escalated_id):
                         expect(selector).to_have_value("resueltas")
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
                         c.add_cookies([{"name":"desk","value":"root","url":base}])
-                        page.goto(base+"/incidencias?estado=Escalada&group=estatus",wait_until="domcontentloaded")
+                        page.goto(base+"/incidencias?"+urlencode({"estado":"Escalada","group":"estatus","q":"Comentario, no reasignación"}),wait_until="domcontentloaded")
                         badge=page.locator(f"tr[data-id='{escalated_id}'] [data-cell='estatus']")
                         expect(badge).to_have_text("Reasignada")
                         expect(badge).to_have_attribute("data-asit-action","status-escalada")
