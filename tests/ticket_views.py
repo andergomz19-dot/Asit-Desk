@@ -94,6 +94,14 @@ def run():
         assert ids(call("/incidencias?vista=resueltas",token="another"))==set()
         assert ids(call("/incidencias?vista=no-existe"))==ids(call())
 
+        escalated_path="/incidencias?estado=Escalada&group=estatus"
+        escalated=call(escalated_path,token="root")
+        assert ids(escalated)=={fake}
+        assert 'value="Escalada" selected>Reasignada</option>' in escalated
+        assert 'data-estatus="Escalada"' in escalated
+        assert '<span class="cell-name">Reasignada</span>' in escalated
+        assert db.one("SELECT state FROM issues WHERE id=?",fake)["state"]=="Escalada"
+
         move=dict(action="send",version=now-4,state="reasignar",reassignment_area=dest,body="")
         call("/incidencias/"+str(transfer),token="root",form=move,status=303)
         call("/incidencias/"+str(agent_transfer),form=move,status=303)
@@ -106,10 +114,10 @@ def run():
         assert not ids(call("/incidencias?vista=reasignadas&estado=__active__",token="root"))
         db.conn.close()
         if "--browser" in sys.argv:
-            verify_browser(desk, resolve)
+            verify_browser(desk, resolve, fake)
 
 
-def verify_browser(desk, resolved_id):
+def verify_browser(desk, resolved_id, escalated_id):
     from threading import Thread
     from wsgiref.simple_server import WSGIRequestHandler, make_server
     from playwright.sync_api import expect, sync_playwright
@@ -152,6 +160,14 @@ def verify_browser(desk, resolved_id):
                             page.locator("#reset").click()
                         expect(selector).to_have_value("resueltas")
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
+                        c.add_cookies([{"name":"desk","value":"root","url":base}])
+                        page.goto(base+"/incidencias?estado=Escalada&group=estatus",wait_until="domcontentloaded")
+                        badge=page.locator(f"tr[data-id='{escalated_id}'] [data-cell='estatus']")
+                        expect(badge).to_have_text("Reasignada")
+                        expect(badge).to_have_attribute("data-asit-action","status-escalada")
+                        expect(page.locator(".group-title")).to_contain_text("Reasignada (1)")
+                        badge.evaluate("el => el.click()")
+                        expect(page.locator("#choices").get_by_role("button",name="Reasignada",exact=True)).to_have_attribute("aria-pressed","true")
                         c.close()
                     browser.close()
         finally:
