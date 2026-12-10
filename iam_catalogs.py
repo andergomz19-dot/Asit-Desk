@@ -49,6 +49,57 @@ def effective(db,uid,role):
     if role==superuser.ROLE:return {k:False for k in access_policy.PERMISSIONS}
     return combine_flags(role_flags(db,role),operations.overrides(db,uid),{} if role=="Administrador" else user_department_flags(db,uid))
 
+def effective_many(db, users):
+    """Resolve a directory's permissions in batches, with no persistent cache.
+    The caller supplies (uid, role) pairs, as for effective(). Preserve legacy
+    department resolution, protected owners, overrides and departmental ceilings.
+    """
+    requested=dict(users)
+    if not requested:
+        return {}
+    ids=list(requested)
+    owner=superuser.owner_id(db)
+    protected={owner,superuser.secondary_id(db)} if owner is not None else set()
+    root_role=superuser.ROLE if owner is not None else "Administrador"
+    accounts={}
+    overrides={}
+    for start in range(0,len(ids),400):
+        batch=ids[start:start+400]
+        marks=",".join("?" for _ in batch)
+        for row in db.rows("SELECT id,role,active,CASE WHEN password='disabled' THEN 1 ELSE 0 END AS disabled,department_id,department FROM users WHERE id IN ("+marks+")",*batch):
+            accounts[row["id"]]=dict(row)
+        for row in db.rows("SELECT uid,permission,enabled FROM user_permissions WHERE uid IN ("+marks+")",*batch):
+            overrides.setdefault(row["uid"],{})[row["permission"]]=row["enabled"]
+    roles={role:defaults(role) for role in set(requested.values())}
+    if root_role in roles:
+        roles[root_role]={k:True for k in operations.PERMISSIONS}
+    for row in db.rows("SELECT role,action,allowed FROM iam_role_permissions WHERE module='operacion'"):
+        role=row["role"]
+        if role!=root_role and role in roles and row["action"] in roles[role]:
+            roles[role][row["action"]]=bool(row["allowed"])
+    departments=db.rows("SELECT id,normalized FROM iam_departments")
+    by_id={r["id"] for r in departments}
+    by_name={r["normalized"]:r["id"] for r in departments}
+    ceilings={}
+    for row in db.rows("SELECT department,permission,allowed FROM iam_department_permissions"):
+        if row["permission"] in access_policy.PERMISSIONS:
+            ceilings.setdefault(row["department"],{})[row["permission"]]=bool(row["allowed"])
+    result={}
+    for uid,role in requested.items():
+        account=accounts.get(uid)
+        if account and account["active"] and not account["disabled"] and account["role"]==root_role and (owner is None or uid in protected):
+            result[uid]={k:True for k in access_policy.PERMISSIONS}
+            continue
+        if role==superuser.ROLE:
+            result[uid]={k:False for k in access_policy.PERMISSIONS}
+            continue
+        department=None
+        if account and role!="Administrador":
+            did=account["department_id"]
+            department=(did if did in by_id else None) if did is not None else by_name.get(str(account["department"] or "").strip().casefold())
+        result[uid]=combine_flags(roles[role],overrides.get(uid,{}),ceilings.get(department,{}))
+    return result
+
 def active_roles(db):
     import iam
     return {r["name"]:iam.ROLES.get(r["name"],r["name"]) for r in db.rows("SELECT name FROM iam_roles WHERE active=1 AND name<>\'Superusuario\' ORDER BY name")}
