@@ -39,6 +39,7 @@ def run():
             db.run("INSERT INTO members VALUES(?,?)",project,uid)
             db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest(token),uid,"csrf",now+7200)
             desk.security.record_session(db,desk.digest(token),now,True)
+            db.run("INSERT INTO guided_tour_state(uid,completed,deferred_session) VALUES(?, ?, '')",uid,now)
 
         def issue(title,state,assignee,department=area):
             iid=desk.issue_lifecycle.create(db,project,title,"Prueba", "Media",state,requester,assignee,now-4)
@@ -130,6 +131,7 @@ def verify_browser(desk, resolved_id):
                         c=browser.new_context(viewport={"width":width,"height":850},service_workers="block")
                         c.add_cookies([{"name":"desk","value":"own","url":base}])
                         page=c.new_page()
+                        page.set_default_navigation_timeout(8000)
                         page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
                         page.goto(base+"/incidencias",wait_until="domcontentloaded")
                         selector=page.get_by_role("combobox",name="Vista de incidencias")
@@ -141,7 +143,8 @@ def verify_browser(desk, resolved_id):
                         expect(selector).to_have_value("resueltas")
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
                         with page.expect_navigation():
-                            page.get_by_role("searchbox",name="Buscar incidencias").fill("acreditada")
+                            page.get_by_role("searchbox",name="Buscar incidencias").press_sequentially("acreditada")
+                            page.locator("#quick-search").press("Enter")
                         assert "vista=resueltas" in page.url and "q=acreditada" in page.url
                         expect(page.locator(f"#triage tbody tr[data-id='{resolved_id}']")).to_be_visible()
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(1)
