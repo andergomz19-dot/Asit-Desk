@@ -353,7 +353,7 @@ def main():
         assert all(k.startswith("c:") for k,v in after["options"]["clientes"])
         assert not failures,"Requisitos nuevos pendientes: "+", ".join(failures)
         # The Supervisor role retains global incident operations, but BI is departmental.
-        supervisor=user("TEST000103ABC","Supervisor prueba")
+        supervisor=user("TEST000199ABC","Supervisor prueba")
         db.run("UPDATE users SET role='Supervisor',department='Sistemas',department_id=NULL WHERE id=?",supervisor)
         db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("supervisor-bi"),supervisor,"csrf",now+7200)
         desk.security.record_session(db,desk.digest("supervisor-bi"),int(time.time()),True)
