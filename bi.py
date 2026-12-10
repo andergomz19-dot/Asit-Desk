@@ -18,7 +18,7 @@ TERMINAL=("Resuelta","Cerrada")
 STATES=("Nueva","En atención","En espera","Escalada","Resuelta","Cerrada")
 ADVANCED={"cliente_operativo":"operational_client","clasificacion":"classification","solucion":"solution","canal":"channel","tipo":"request_type","resolutor":"resolved_by","antiguedad":"age_group","proyecto":"project_name","asignado":"assigned"}
 MULTI=("cliente","area","responsable","prioridad","estado","sla",*ADVANCED)
-METRICS={"total":"Solicitudes totales","open":"Incidencias pendientes","resolution":"Porcentaje de incidencias resueltas","sla":"Incidencias atendidas a tiempo (%)","mttr":"Tiempo promedio de resolución","risk":"Críticas o sin asignar"}
+METRICS={"total":"Solicitudes totales","open":"Backlog activo","resolution":"Tasa de resolución","sla":"SLA en verde","mttr":"MTTR promedio","risk":"Críticas / sin asignar"}
 
 def day(ts):
     return datetime.fromtimestamp(ts,TZ).date() if ts is not None else None
@@ -48,23 +48,9 @@ def filters(env,now,notice):
         raise notice("Filtro de exploración inválido.")
     return result,start,end
 
-def supervisor_area(db,uid):
-    import routing_policy
-    return routing_policy.actor_department(db,uid) if routing_policy.actor_role(db,uid)=="Supervisor" else None
-
 def records(db,uid,admin,now):
     import routing_policy
     predicate,args=routing_policy.issue_scope(db,uid,admin)
-    # Reporting scope is deliberately narrower than operational ticket permissions.
-    if routing_policy.actor_role(db,uid)=="Supervisor":
-        own=supervisor_area(db,uid)
-        if not own:
-            predicate,args="1=0",()
-        else:
-            aliases=(own,"CAT","Atención a Clientes (CAT)") if sla_catalog.normalized_area(own)=="cat" else (own,)
-            area_expr="COALESCE(CASE WHEN i.state IN ('Resuelta','Cerrada') THEN NULLIF((SELECT clx.area_name FROM issue_closure clx WHERE clx.issue=i.id),'') END,(SELECT cx.area FROM issue_class cx WHERE cx.issue=i.id),'')"
-            predicate+=" AND LOWER(TRIM("+area_expr+")) IN ("+",".join("LOWER(?)" for _ in aliases)+")"
-            args=(*args,*aliases)
     scope=" WHERE "+predicate
     rows=db.rows("""SELECT i.id,i.project,i.title,i.state,i.priority,i.assignee,i.updated,p.name AS project_name,
         COALESCE(ic.client,pc.client) AS client_key,f.folio,COALESCE(c.area,'') AS area,
@@ -160,16 +146,15 @@ def metrics(rows):
 def ranking(rows):
     people={}
     def person(key,name,area):
-        return people.setdefault(key,dict(name=name,area=area or "Sin departamento",assigned=0,assigned_final=0,resolved=0,times=[],sla=[]))
+        return people.setdefault(key,dict(name=name,area=area or "Sin departamento",assigned=0,resolved=0,times=[],sla=[]))
     for r in rows:
         if r["assignee"]:
-            p=person(r["assignee"],r["assigned"],r["assigned_area"]);p["assigned"]+=1
-            p["assigned_final"]+=int(r["state"] in TERMINAL)
+            person(r["assignee"],r["assigned"],r["assigned_area"])["assigned"]+=1
         if r["state"] in TERMINAL and r["resolver"]:
             p=person(r["resolver"],r["resolved_by"] or "Sin nombre",r["resolver_area"]);p["resolved"]+=1
             if r["mttr"] is not None:p["times"].append(r["mttr"])
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
-    return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],assigned_final=p["assigned_final"],pending=p["assigned"]-p["assigned_final"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["assigned"],-x["assigned_final"],x["name"]))
+    return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
 def dataset(db,uid,admin,env,now,notice,record_cache=None):
     f,start,end=filters(env,now,notice)
@@ -178,18 +163,10 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     # Preserve historic attribution in unfiltered data; do not rewrite old closures.
     import routing_policy
     global_scope=routing_policy.global_operations(db,uid,admin)
-    supervisor=routing_policy.actor_role(db,uid)=="Supervisor"
-    own=supervisor_area(db,uid) if supervisor else None
-    if supervisor:
-        all_rows=[r for r in all_rows if own and sla_catalog.normalized_area(r["area"])==sla_catalog.normalized_area(own)]
     staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
-    staff=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS configured_department,d.active AS department_active,d.deleted AS department_deleted FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.active=1 AND u.password<>'disabled'
+    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
         AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
-    active_departments=routing_policy.active_departments(db)
-    staff_areas={u["id"]:routing_policy.department_name(u,active_departments) for u in staff}
-    if supervisor:
-        staff=[u for u in staff if own and sla_catalog.normalized_area(staff_areas[u["id"]] or "")==sla_catalog.normalized_area(own)]
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
@@ -223,7 +200,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     sla_counts=Counter((r["area"],r["tone"]) for r in current)
     from iam_catalogs import priorities
     options=dict(clientes=client_options,
-        areas=([own] if own else []) if supervisor else sla_catalog.area_names(db),prioridades=priorities(db),
+        areas=sla_catalog.area_names(db),prioridades=priorities(db),
         responsables=staff_options,
         advanced={k:sorted({explorer.dim(r,field) for r in all_rows},key=str.casefold) for k,field in ADVANCED.items()})
     matrix=explorer.matrix(current,f)
@@ -237,20 +214,8 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     for key in ("compliance","overdue","unassigned","median"):
         val=explorer.measure(current,key);prior=explorer.measure(previous,key)
         delta=None if val is None or prior is None or f["drill_date"] else round(val-prior,2)
-        visual_kpis.append(dict(key=key,label={"compliance":"Cierres dentro del tiempo acordado (%)","overdue":"Incidencias vencidas","unassigned":"Incidencias pendientes sin asignar","median":"Tiempo central de resolución (h)"}[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
-    rank=ranking(current)
-    rank_by_id={str(r["id"]):r for r in rank}
-    selected_areas={sla_catalog.normalized_area(a) for a in f["area"]}
-    agents=[]
-    for u in staff:
-        area=staff_areas[u["id"]]
-        if u["role"]!="Agente" or not area or (selected_areas and sla_catalog.normalized_area(area) not in selected_areas) or (f["responsable"] and str(u["id"]) not in f["responsable"]):
-            continue
-        agent=dict(rank_by_id.get(str(u["id"]),dict(id=u["id"],name=u["name"],assigned=0,assigned_final=0,pending=0,resolved=0,mttr=None,sla=None)))
-        agent.update(name=u["name"],area=area)
-        agents.append(agent)
-    agents.sort(key=lambda r:(-r["assigned"],-r["assigned_final"],r["name"]))
-    return dict(agent_productivity=agents,filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
+        visual_kpis.append(dict(key=key,label=explorer.MEASURES[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
+    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
         dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
         visual_charts=dashboard.aggregates(current),
         executive=dict(areas=[dict(area=a,total=sum(r['area']==a for r in current),final=sum(r['area']==a and r['state'] in TERMINAL for r in current),backlog=sum(r['area']==a and r['state'] not in TERMINAL for r in current),late=sum(r['area']==a and r['state'] not in TERMINAL and r['tone']=='red' for r in current),sla=pct(sum(r['area']==a and r['state'] in TERMINAL and r['tone']=='green' for r in current),sum(r['area']==a and r['state'] in TERMINAL and r['tone']!='neutral' for r in current)),mttr=avg([r['mttr'] for r in current if r['area']==a and r['mttr'] is not None])) for a in areas]),unknown_creation=sum(r["created"] is None for r in scoped),
@@ -258,7 +223,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=rank,tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
         explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
             quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
                 without_classification=sum(r["classification"]=="Sin clasificación" for r in current),
