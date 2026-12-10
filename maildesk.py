@@ -267,7 +267,19 @@ def copy_suggestions(db, project, area, query, recipient, actor):
     return results
 
 
+def cc_registered_users(db,raw):
+    """Exact address lookup, including suspended accounts; never partial directory search."""
+    values=list(dict.fromkeys(x.strip().casefold() for x in re.split(r"[,;\n]",raw) if x.strip()))
+    if len(values)>20 or len(raw)>5100:raise ValueError("Máximo 20 direcciones CC.")
+    if not values:return []
+    return [dict(row) for row in db.rows("SELECT DISTINCT LOWER(TRIM(email)) AS email,name FROM users WHERE LOWER(TRIM(email)) IN ("+",".join("?" for _ in values)+") ORDER BY email,name",*values)]
+
+def cc_registered_message(matches):
+    return "El correo "+", ".join(r["email"]+" pertenece a "+r["name"] for r in matches)+", usuario registrado en ASIT DESK. Retira esa dirección del CC y reasigna la incidencia mediante el flujo de asignación autorizado si requiere su atención."
+
 def copy_addresses(db,raw,recipient):
+    matches=cc_registered_users(db,raw)
+    if matches:raise ValueError(cc_registered_message(matches))
     values=[x.strip() for x in re.split(r"[,;\n]",raw) if x.strip()]
     if len(values)>20:raise ValueError("Máximo 20 direcciones CC.")
     result=[]
@@ -281,6 +293,8 @@ def followers(db,iid):
     return [dict(row) for row in db.rows("SELECT address,tag FROM mail_followers WHERE issue=? ORDER BY address",iid)]
 
 def add_followers(db,iid,addresses,actor):
+    matches=cc_registered_users(db,','.join(addresses))
+    if matches:raise ValueError(cc_registered_message(matches))
     existing={row["address"] for row in followers(db,iid)}
     if len(existing|set(addresses))>20:raise ValueError("Máximo 20 seguidores por incidencia.")
     for address in addresses:
@@ -375,7 +389,7 @@ def queue_update(db,iid,old,new,changes=(),body="",file_ids=(),created=False,cc_
         targets.setdefault(address_copy,None)
     safe_body=body if not re.search(r"/(?:consultar|seguimiento)(?:/)?(?:[?#]|%23)",body,re.I) else ""
     for address_copy,tag in targets.items():
-        if not copy_address(db,address_copy,address):continue
+        if not copy_address(db,address_copy,address) or cc_registered_users(db,address_copy):continue
         if not (old!=new or changes or safe_body or file_ids or cc_email):continue
         copy_body=f"ASIT DESK · Copia de la respuesta a la solicitud {folio}\nEstado actual: {new}\n"
         if old!=new:copy_body+=f"Estado anterior: {old}\n"
@@ -1112,15 +1126,23 @@ def run_worker(log):
             if db.one("SELECT pg_try_advisory_lock(71833421) AS acquired")["acquired"]:
                 for target in active_mailboxes(db):
                     try:
+                        connected=bool(db.one("SELECT 1 FROM outlook_auth WHERE mailbox=?",target["mailbox"]))
                         sync(db,target["mailbox"],target["mode"],target["area"])
+                        if connected:
+                            __import__("health_center").mail_result(db,target["mailbox"],True)
+                            db.conn.commit()
                     except HTTPError as exc:
                         db.conn.rollback()
+                        __import__("health_center").mail_result(db,target["mailbox"],False)
+                        db.conn.commit()
                         log.warning("Microsoft Graph HTTP %s; buzón pendiente",exc.code)
                         retry=exc.headers.get("Retry-After","")
                         if retry.isdigit():
                             delay=max(delay,int(retry))
                     except Exception as exc:
                         db.conn.rollback()
+                        __import__("health_center").mail_result(db,target["mailbox"],False)
+                        db.conn.commit()
                         log.warning("Sincronización de buzón pendiente (%s)",type(exc).__name__)
         except HTTPError as exc:
             log.warning("Microsoft Graph HTTP %s", exc.code)

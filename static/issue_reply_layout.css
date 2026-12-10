@@ -812,3 +812,5 @@
 
 /* Inactive tabs must not remain visible or keyboard-accessible on WebKit. */
 [data-sdp-tabs] [role="tabpanel"][hidden] { display: none !important; }
+
+#issue-cc-registered-alert[hidden]{display:none!important}#issue-cc-registered-alert:not([hidden]){display:block;margin-top:6px;padding:8px 10px;border:1px solid #e7a4a0;border-radius:7px;background:#fff3f2;color:#9f2720;font-size:12px;line-height:1.45;overflow-wrap:anywhere}#issue-cc-email[aria-invalid=true]{border-color:#dc2626!important;outline:1px solid #dc2626}
