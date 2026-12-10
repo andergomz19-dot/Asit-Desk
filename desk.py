@@ -2288,7 +2288,7 @@ def portal(db, env, append_header):
                 return 200,[("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                             ("Content-Disposition",'attachment; filename="asit-desk-resumen.xlsx"')],operations.workbook(series)
             report_department=bi.report_department(db,uid,admin)
-            report_audit=permissions["audit"] and report_department is None
+            report_audit=permissions["audit"] and report_department is None and global_operations
             users=bi.report_staff(db,uid,admin) if report_audit else []
             selected=query.get("usuario","") if report_audit else str(uid)
             if selected and not re.fullmatch(r"[1-9][0-9]{0,8}",selected):

@@ -169,7 +169,7 @@ def records(db,uid,admin,now):
         if not t["sla_completed_at"] and terminal:
             clock["sla_due_at"]=None
         result=sla_catalog.evaluate(clock if clock["yellow_percent"] is not None else {},r["area"],t["state"],now)
-        t["tone"]=result["tone"];t["sla_label"]=result["label"]
+        t["tone"]=result["tone"];t["sla_label"]=result["label"].replace("SLA","plazo de atención")
         t["mttr"]=round((t["resolved"]-t["created"])/3600,2) if t["resolved"] is not None and t["created"] is not None and t["resolved"]>=t["created"] else None
         t["folio"]=t["folio"] or "INC-"+str(t["id"]).zfill(4)
         t["resolved_by"]=t["resolved_by"] if terminal and t["resolved_by"] else "Sin resolución atribuida"
@@ -312,11 +312,11 @@ def workbook(data,as_object=False):
     for k,v in data["filters"].items():
         ws.append([k,", ".join(v) if isinstance(v,list) else v]);ws.cell(ws.max_row,2).data_type="s"
     ws.append(["Detalle_Tickets","Seleccionado por celda; los indicadores y el cruce reflejan toda la consulta filtrada." if data["filters"]["pivot_selected"] or data["filters"]["pivot_a"] or data["filters"]["pivot_b"] else "Toda la consulta filtrada"])
-    ws.append(["Tickets con SLA evaluable en detalle",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
-    fill(wb.create_sheet("Productividad_Tecnicos"),("Técnico","Departamento","Asignadas","Resueltas","Tiempo promedio de resolución (horas)","Dentro del plazo (%)"),[(r["name"],r["area"],r["assigned"],r["resolved"],r["mttr"],r["sla"]) for r in data["ranking"]])
+    ws.append(["Incidencias con plazo evaluable en detalle",data["measured"]]);ws.append(["Sin fecha de creación",data["unknown_creation"]])
+    fill(wb.create_sheet("Productividad_Tecnicos"),("Agente","Departamento","Asignadas","Finalizadas","Pendientes","Vencidas","Avance de atención (%)","Resueltas por el agente","Tiempo promedio de resolución (horas)","Dentro del plazo (%)"),[(r["name"],r["area"],r["assigned"],r["finalized"],r["pending"],r["overdue"],r["completion"],r["resolved"],r["time"],r["compliance"]) for r in data["productivity"]])
     keys=("folio","title","client","project","area","state","priority","sla","assigned","created","resolved","mttr",
         "operational_client","classification","solution","request_type","channel","resolved_by","updated","age_hours","assignment_hours","reopened")
-    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente al cierre","Proyecto","Área","Estado","Prioridad","SLA","Responsable","Creado","Resuelto","Tiempo promedio de resolución (horas)",
+    fill(wb.create_sheet("Detalle_Tickets"),("Folio","Asunto","Cliente al cierre","Proyecto","Área","Estado","Prioridad","Plazo de atención","Responsable","Creado","Resuelto","Tiempo promedio de resolución (horas)",
         "Cliente operativo","Clasificación","Tipo de solución","Tipo de solicitud","Canal","Resolutor","Última actualización","Antigüedad activa (h)","Asignación de área (h)","Reaperturas registradas"),[tuple(r[k] for k in keys) for r in data["tickets"]])
     exp=data["explorer"];matrix=exp["matrix"]
     pivot=wb.create_sheet("Cruce_BI")

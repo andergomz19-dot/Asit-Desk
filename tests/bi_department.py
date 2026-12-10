@@ -32,6 +32,7 @@ def main():
         def ticket(title,area,assignee,state):
             iid=desk.issue_lifecycle.create(db,pid,title,"QA","Media",state,1,assignee,now)
             db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT(issue) DO UPDATE SET area=excluded.area",iid,"",area)
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)",iid,1,"Incidencia registrada.",now)
             return iid
         pending=ticket("BI-PENDIENTE","Sistemas",agent,"Nueva")
         finished=ticket("BI-FINALIZADA","Sistemas",agent,"Resuelta")
