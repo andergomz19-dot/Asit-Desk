@@ -61,7 +61,7 @@ def main():
         call(base+"/roles","PUT",dict(role,permisos=dict(flags,reports=True,create=True)))
         assert not db.one("SELECT uid FROM sessions WHERE uid=?",u)
         db.run("INSERT INTO sessions VALUES(?,?,?,?)",desk.digest("user"),u,"csrf",now+7200);desk.security.record_session(db,desk.digest("user"),int(time.time()),True);db.conn.commit()
-        assert b"Centro Ejecutivo BI" in call("/reportes",cookie="user")
+        assert b"RESUMEN DE ATENCI" in call("/reportes",cookie="user")
         priority=dict(nombre="Urgente prueba",original="",peso=5,color="#dc2626",activo=True,predeterminada=True,sla_valor=2,sla_unidad="horas")
         call(base+"/prioridades","POST",priority)
         assert desk.iam_catalogs.default_priority(db)=="Urgente prueba"
