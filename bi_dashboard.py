@@ -4,16 +4,16 @@ from collections import Counter
 from copy import deepcopy
 
 WIDGETS={
-    "trend":("Tendencia operativa",("line","bar"),"line","wide",True),
+    "trend":("Incidencias creadas y resueltas",("line","bar"),"line","wide",True),
     "states":("Incidencias por estado",("doughnut","pie","bar"),"doughnut","small",True),
-    "priorities":("Distribución por prioridad",("bar","doughnut","pie"),"bar","normal",True),
-    "operational":("Clientes operativos",("bar","doughnut"),"bar","normal",True),
-    "sla":("Semáforo SLA por área",("bar",),"bar","wide",True),
-    "workload":("Carga activa por responsable",("bar",),"bar","small",True),
-    "classifications":("Principales clasificaciones",("bar","doughnut"),"bar","normal",True),
-    "channels":("Canales de recepción",("doughnut","pie","bar"),"doughnut","normal",True),
-    "aging":("Antigüedad de incidencias activas",("bar","doughnut"),"bar","normal",True),
-    "clients":("Clientes oficiales al cierre",("bar","doughnut"),"bar","normal",False),
+    "priorities":("Incidencias por prioridad",("bar","doughnut","pie"),"bar","normal",True),
+    "operational":("Incidencias por cliente",("bar","doughnut"),"bar","normal",True),
+    "sla":("Cumplimiento de plazos por departamento",("bar",),"bar","wide",True),
+    "workload":("Pendientes por responsable",("bar",),"bar","small",True),
+    "classifications":("Tipos de incidencias más frecuentes",("bar","doughnut"),"bar","normal",True),
+    "channels":("Cómo llegan las incidencias",("doughnut","pie","bar"),"doughnut","normal",True),
+    "aging":("Tiempo de incidencias pendientes",("bar","doughnut"),"bar","normal",True),
+    "clients":("Incidencias finalizadas por cliente",("bar","doughnut"),"bar","normal",False),
 }
 PALETTES=("ocean","aurora","sunset")
 THEMES=("light","dark")
