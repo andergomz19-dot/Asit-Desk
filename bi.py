@@ -184,10 +184,12 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         all_rows=[r for r in all_rows if own and sla_catalog.normalized_area(r["area"])==sla_catalog.normalized_area(own)]
     staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
-    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
+    staff=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS configured_department,d.active AS department_active,d.deleted AS department_deleted FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.active=1 AND u.password<>'disabled'
         AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
+    active_departments=routing_policy.active_departments(db)
+    staff_areas={u["id"]:routing_policy.department_name(u,active_departments) for u in staff}
     if supervisor:
-        staff=[u for u in staff if own and sla_catalog.normalized_area(routing_policy.actor_department(db,u["id"]) or "")==sla_catalog.normalized_area(own)]
+        staff=[u for u in staff if own and sla_catalog.normalized_area(staff_areas[u["id"]] or "")==sla_catalog.normalized_area(own)]
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
     # Old bookmarked filters must not retain administrative or out-of-scope IDs.
@@ -236,7 +238,19 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         val=explorer.measure(current,key);prior=explorer.measure(previous,key)
         delta=None if val is None or prior is None or f["drill_date"] else round(val-prior,2)
         visual_kpis.append(dict(key=key,label={"compliance":"Cierres dentro del tiempo acordado (%)","overdue":"Incidencias vencidas","unassigned":"Incidencias pendientes sin asignar","median":"Tiempo central de resolución (h)"}[key],value=val,delta=delta,relative=None if delta is None or not prior else round(delta*100/prior,1)))
-    return dict(filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
+    rank=ranking(current)
+    rank_by_id={str(r["id"]):r for r in rank}
+    selected_areas={sla_catalog.normalized_area(a) for a in f["area"]}
+    agents=[]
+    for u in staff:
+        area=staff_areas[u["id"]]
+        if u["role"]!="Agente" or not area or (selected_areas and sla_catalog.normalized_area(area) not in selected_areas) or (f["responsable"] and str(u["id"]) not in f["responsable"]):
+            continue
+        agent=dict(rank_by_id.get(str(u["id"]),dict(id=u["id"],name=u["name"],assigned=0,assigned_final=0,pending=0,resolved=0,mttr=None,sla=None)))
+        agent.update(name=u["name"],area=area)
+        agents.append(agent)
+    agents.sort(key=lambda r:(-r["assigned"],-r["assigned_final"],r["name"]))
+    return dict(agent_productivity=agents,filters=f,delivery_query=urlencode(f,doseq=True),today=day(now).isoformat(),kpis=kpis,visual_kpis=visual_kpis,options=options,
         dashboard=dict(settings=dashboard.load(db,uid),catalog=dashboard.catalog(),defaults=dashboard.defaults()),
         visual_charts=dashboard.aggregates(current),
         executive=dict(areas=[dict(area=a,total=sum(r['area']==a for r in current),final=sum(r['area']==a and r['state'] in TERMINAL for r in current),backlog=sum(r['area']==a and r['state'] not in TERMINAL for r in current),late=sum(r['area']==a and r['state'] not in TERMINAL and r['tone']=='red' for r in current),sla=pct(sum(r['area']==a and r['state'] in TERMINAL and r['tone']=='green' for r in current),sum(r['area']==a and r['state'] in TERMINAL and r['tone']!='neutral' for r in current)),mttr=avg([r['mttr'] for r in current if r['area']==a and r['mttr'] is not None])) for a in areas]),unknown_creation=sum(r["created"] is None for r in scoped),
@@ -244,7 +258,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        ranking=rank,tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
         explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
             quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
                 without_classification=sum(r["classification"]=="Sin clasificación" for r in current),
