@@ -25,12 +25,18 @@ def day(ts):
 
 def filters(env,now,notice):
     query=parse_qs(env.get("QUERY_STRING",""))
-    keys=("date_from","date_to",*MULTI,"drill_date","drill_type",*explorer.DEFAULTS)
+    keys=("period","date_from","date_to",*MULTI,"drill_date","drill_type",*explorer.DEFAULTS)
     result={k:(list(dict.fromkeys(v for v in query.get(k,[]) if v)) if k in MULTI else query.get(k,[""])[-1]) for k in keys}
     if any(len(v)>200 for values in result.values() for v in (values if isinstance(values,list) else [values])) or any(len(result[k])>100 for k in MULTI):
         raise notice("Filtro demasiado largo.")
     today=day(now)
     try:
+        period=result["period"] or ("custom" if result["date_from"] or result["date_to"] else "month")
+        if period not in ("day","week","month","custom"):raise ValueError()
+        result["period"]=period
+        if period!="custom":
+            start=today if period=="day" else today-timedelta(days=today.weekday()) if period=="week" else today.replace(day=1)
+            result.update(date_from=start.isoformat(),date_to=today.isoformat())
         start=date.fromisoformat(result["date_from"]) if result["date_from"] else today.replace(day=1)
         end=date.fromisoformat(result["date_to"]) if result["date_to"] else today
         if start.year<2000 or end>today or end<start or (end-start).days>366:
