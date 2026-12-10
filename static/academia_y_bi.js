@@ -147,14 +147,13 @@ const bi=document.querySelector('#bi');
 if(bi){
  const $=s=>bi.querySelector(s),all=s=>[...bi.querySelectorAll(s)];
  let data=JSON.parse($('#bi-data').textContent),filters={...data.filters},page=0,request=0,controller=null,charts={},printTheme=false;
- const fields=all('[data-bi-filter]'),size=50,multi=new Set(['productividad','cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto','asignado']);
+ const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto','asignado']);
  const filterDialog=$('#bi-filter-dialog'),filterForm=$('#bi-filter-form'),filterOpen=$('#bi-filter-open');
  const values=v=>Array.isArray(v)?v:v?[v]:[];
  function queryParams(){const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))for(const x of values(v))q.append(k,x);return q;}
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
  const toneClass=t=>({green:'good',yellow:'warn',red:'bad'})[t]||'';
- const productivityLabels={assigned:'Asignadas',final:'Finalizadas',pending:'Pendientes',resolved:'Resueltas'};
- const titles={productividad:'Productividad',estado:'Estado',cliente:'Cliente al cierre',area:'Área',sla:'Cumplimiento de tiempos',drill_date:'Fecha',cliente_operativo:'Cliente operativo',clasificacion:'Clasificación',solucion:'Solución',canal:'Canal',tipo:'Tipo de solicitud',resolutor:'Resolutor',antiguedad:'Antigüedad',proyecto:'Proyecto',asignado:'Responsable actual'};
+ const titles={estado:'Estado',cliente:'Cliente al cierre',area:'Área',sla:'Cumplimiento de tiempos',drill_date:'Fecha',cliente_operativo:'Cliente operativo',clasificacion:'Clasificación',solucion:'Solución',canal:'Canal',tipo:'Tipo de solicitud',resolutor:'Resolutor',antiguedad:'Antigüedad',proyecto:'Proyecto',asignado:'Responsable actual'};
  const clone=x=>JSON.parse(JSON.stringify(x));
  let preferences=clone(data.dashboard.settings),editing=null,expandedChart=null;
  const widgetCatalog=data.dashboard.catalog;
@@ -183,7 +182,7 @@ if(bi){
   const url=new URL(location.href);for(const k of Object.keys(filters))url.searchParams.delete(k);for(const [k,v] of q)url.searchParams.append(k,v);history.replaceState(null,'',url);
   const drill=$('#bi-drill');drill.replaceChildren();
   for(const k of [...multi,'drill_date'])for(const v of values(filters[k])){
-   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:k==='productividad'?productivityLabels[v]||v:v;
+   const label=k==='cliente'?data.options.clientes.find(x=>x[0]===v)?.[1]||v:k==='responsable'?data.options.responsables.find(x=>x[0]===v)?.[1]||v:k==='sla'?names[v]:v;
    drill.append(button('Filtro: '+(titles[k]||({responsable:'Responsable',prioridad:'Prioridad'})[k])+' · '+label+' ×',()=>{filters[k]=multi.has(k)?values(filters[k]).filter(x=>x!==v):'';if(k==='drill_date')filters.drill_type='';filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}));
   }
  }
@@ -279,42 +278,8 @@ if(bi){
    else{const stacked=key==='sla';options.indexAxis=horizontal?'y':'x';options.scales={x:{ticks:{color:fg,maxTicksLimit:key==='trend'?8:undefined,precision:0},grid:{color:horizontal?grid:'transparent'},stacked,beginAtZero:horizontal},y:{ticks:{color:fg,precision:0},grid:{color:horizontal?'transparent':grid},stacked,beginAtZero:!horizontal}};}
    return options;
  }
- function clientProductivityGraph(animate=true){
-   const source=data.client_productivity||{labels:[]},labels=source.labels,alt=$('#bi-alt-client-productivity'),box=$('.bi-client-chart-box');
-   const keys=Object.keys(productivityLabels),colors=['#2563eb','#059669','#d97706','#0891b2'];
-   const clear=$('#bi-client-productivity-clear');
-   clear.hidden=!(values(filters.productividad).length||values(filters.cliente_operativo).length);
-   clear.onclick=()=>{filters.productividad=[];filters.cliente_operativo=[];filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
-   function select(i,key){
-     if(i<0||i>=labels.length||!source[key]?.[i])return;
-     filters.cliente_operativo=[labels[i]];filters.productividad=[key];
-     filters.pivot_a=filters.pivot_b=filters.pivot_selected='';openDetail();load();
-     $('#bi-detail-panel').scrollIntoView({block:'start',behavior:reduced.matches?'auto':'smooth'});
-   }
-   if(charts.clientProductivity){charts.clientProductivity.destroy();delete charts.clientProductivity;}
-   alt.replaceChildren();
-   $('#bi-client-productivity-empty').hidden=labels.length!==0;
-   box.hidden=!labels.length||!window.Chart;
-   if(!labels.length)return;
-   box.style.minWidth=Math.max(0,labels.length*112)+'px';
-   const table=node('table',null,'ab-table'),head=table.createTHead().insertRow();
-   head.append(node('th','Cliente'));for(const key of keys)head.append(node('th',productivityLabels[key]));
-   const body=table.createTBody();
-   labels.forEach((label,i)=>{const tr=body.insertRow();cell(tr,label);keys.forEach(key=>{const td=tr.insertCell(),b=button(fmt(source[key][i]),()=>select(i,key));b.disabled=!source[key][i];b.setAttribute('aria-label',label+' · '+productivityLabels[key]+' · '+source[key][i]);td.append(b);});});
-   alt.append(table);
-   if(!window.Chart){$('#bi-client-productivity-data').open=true;return;}
-   charts.clientProductivity=new Chart($('#bi-chart-client-productivity'),{
-     type:'bar',data:{labels,datasets:keys.map((key,i)=>({label:productivityLabels[key],data:source[key],backgroundColor:colors[i],borderRadius:5,maxBarThickness:36}))},
-     options:{responsive:true,maintainAspectRatio:false,animation:animate&&animations()?{duration:500}:false,
-       color:'#334155',interaction:{mode:'nearest',intersect:true},
-       plugins:{legend:{position:'top',labels:{color:'#334155',usePointStyle:true,padding:16}},tooltip:{backgroundColor:'#142a47',padding:12}},
-       scales:{x:{grid:{display:false},ticks:{color:'#334155',autoSkip:false,maxRotation:25}},y:{beginAtZero:true,grid:{color:'#e2e8f0'},ticks:{color:'#334155',precision:0},title:{display:true,text:'Incidencias',color:'#475569'}}},
-       onHover:(e,items)=>{if(e.native?.target)e.native.target.style.cursor=items.length?'pointer':'default';},
-       onClick:(e,items)=>{if(items.length)select(items[0].index,keys[items[0].datasetIndex]);}}
-   });
- }
  function graphs(animate=true){
-   applyLayout();clientProductivityGraph(animate);
+   applyLayout();
    for(const w of preferences.widgets){
     const key=w.key,alt=$('#bi-alt-'+key),box=$('#bi-box-'+key);if(!alt||!box)continue;
     if(charts[key]){charts[key].destroy();delete charts[key];}

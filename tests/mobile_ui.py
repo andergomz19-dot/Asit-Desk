@@ -89,7 +89,7 @@ def serve(route):
         route.fulfill(json={"settings":bi_preferences.get(key,bi_dashboard.defaults())})
     elif path in ("/reportes","/api/reportes/bi-data"):
         import bi_dashboard
-        filters=dict(date_from="2026-11-01",date_to="2026-11-23",productividad=[],cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[])
+        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[])
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
@@ -98,7 +98,6 @@ def serve(route):
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
         data["visual_kpis"]=[]
-        data["client_productivity"]=dict(labels=["PEMEX","CNBV"],assigned=[1,1],final=[0,1],pending=[1,0],resolved=[0,1])
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
         data["visual_charts"]["operational"]=dict(labels=["PEMEX","Sin cliente identificado"],values=[1,2],omitted=0,population=3)
         if path.startswith("/api/"):
@@ -888,16 +887,6 @@ with sync_playwright() as playwright:
         expect(page.locator(".bi-logo-tile")).to_have_attribute("aria-label",re.compile("PEMEX"))
         expect(page.locator(".bi-logo-tile small")).to_have_text(re.compile(r"100(?:[.,]0+)?%"))
         expect(page.locator("#bi-alt-operational")).not_to_contain_text("Sin cliente identificado")
-        expect(page.locator("#bi-chart-client-productivity")).to_be_visible()
-        assert page.evaluate("Chart.getChart(document.querySelector('#bi-chart-client-productivity')).data.datasets.map(d=>d.label)")==["Asignadas","Finalizadas","Pendientes","Resueltas"]
-        page.locator("#bi-client-productivity-data summary").tap()
-        page.get_by_role("button",name="PEMEX · Pendientes · 1",exact=True).tap()
-        expect(page.locator("#bi-drill")).to_contain_text("Pendientes")
-        expect(page.locator("#bi-drill")).to_contain_text("PEMEX")
-        page.locator("#bi-client-productivity-clear").tap()
-        expect(page.locator("#bi-client-productivity-clear")).not_to_be_visible()
-        page.locator("#bi-client-productivity-data summary").tap()
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#bi-customize").tap()
         expect(page.locator("#bi-custom-dialog")).to_be_visible()
         expect(page.locator("#bi-theme")).to_be_disabled()

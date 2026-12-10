@@ -100,21 +100,6 @@ def main():
         assert kpis["total"]==2 and kpis["open"]==1 and kpis["resolution"]==50 and kpis["sla"]==100
         assert kpis["mttr"]==round(3000/3600,2) and kpis["risk"]==1
         assert data["ranking"][0]["resolved"]==1
-        # Productividad por cliente: usar el mismo conjunto autorizado, no sumar series superpuestas.
-        productivity=data["client_productivity"]
-        assert sum(productivity["assigned"])==1
-        assert sum(productivity["final"])==1 and sum(productivity["resolved"])==1
-        assert sum(productivity["pending"])==1
-        for key,expected in (("assigned",{first}),("final",{first}),("resolved",{first}),("pending",{second})):
-            filtered=api(data_path+"?"+params+"&productividad="+key)
-            assert {row["id"] for row in filtered["tickets"]}==expected
-        assert sum(api(data_path+"?"+params,cookie="admin")["client_productivity"]["pending"])==2
-        api(data_path+"?"+params+"&productividad=invalida",expected=400)
-        synthetic=[dict(operational_client="PEMEX",state="Cerrada",assignee=1),dict(operational_client="PEMEX",state="Nueva",assignee=None),dict(operational_client="CNBV",state="Resuelta",assignee=2)]
-        totals=desk.bi.client_productivity(synthetic)
-        assert totals["labels"]==["PEMEX","CNBV"]
-        assert totals["assigned"]==[1,1] and totals["final"]==[1,1]
-        assert totals["pending"]==[1,0] and totals["resolved"]==[0,1]
         assigned=next(x for x in data["agent_productivity"] if x["id"]==learner)
         assert assigned["assigned"]==1 and assigned["assigned_final"]==1 and assigned["pending"]==0
         assert len(api(data_path+"?"+params,cookie="admin")["tickets"])==3
