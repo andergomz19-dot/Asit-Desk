@@ -89,13 +89,15 @@ def serve(route):
         route.fulfill(json={"settings":bi_preferences.get(key,bi_dashboard.defaults())})
     elif path in ("/reportes","/api/reportes/bi-data"):
         import bi_dashboard
-        filters=dict(date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[])
+        filters=dict(period="month",date_from="2026-11-01",date_to="2026-11-23",cliente=[],area=[],responsable=[],prioridad=[],estado=[],sla=[],drill_date="",drill_type="",date_basis="created",pivot_row="operational_client",pivot_col="area",pivot_metric="count",pivot_a="",pivot_b="",pivot_selected="",cliente_operativo=[],clasificacion=[],solucion=[],canal=[],tipo=[],resolutor=[],antiguedad=[],proyecto=[],asignado=[])
         filters.update({k:v if isinstance(filters[k],list) else v[-1] for k,v in parse_qs(urlsplit(route.request.url).query).items() if k in filters})
         data=dict(filters=filters,today="2026-11-23",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
+        data["productivity"]=[dict(id=1,name="Ana",area="Sistemas",assigned=3,finalized=2,pending=1,overdue=0,completion=66.7,resolved=2,compliance=100,time=1.5)]
+        data["scope_label"]="Departamento: Sistemas"
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
         data["visual_kpis"]=[]
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
@@ -889,7 +891,7 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-alt-operational")).not_to_contain_text("Sin cliente identificado")
         page.locator("#bi-customize").tap()
         expect(page.locator("#bi-custom-dialog")).to_be_visible()
-        page.locator("#bi-theme").select_option("dark")
+        expect(page.locator("#bi-theme")).to_have_value("light")
         page.locator("#bi-palette").select_option("aurora")
         page.get_by_label("Tipo de gráfica: Tendencia operativa",exact=True).select_option("bar")
         page.get_by_label("Tamaño: Tendencia operativa",exact=True).select_option("full")
@@ -897,13 +899,13 @@ with sync_playwright() as playwright:
         # Keep the test's existing KPI fixture valid.
         page.locator("#bi-custom-save").tap()
         expect(page.locator("#bi-custom-dialog")).not_to_be_visible()
-        expect(page.locator("#bi")).to_have_attribute("data-bi-theme","dark")
+        expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
         expect(page.locator("#bi")).to_have_attribute("data-bi-palette","aurora")
         expect(page.locator('[data-bi-widget="trend"]')).to_have_attribute("data-bi-width","full")
         assert page.evaluate("Chart.getChart(document.querySelector('#bi-chart-trend')).config.type")=="bar"
         expect(page.locator("#bi-widget-grid > article").first).to_have_attribute("data-bi-widget","states")
         page.reload()
-        expect(page.locator("#bi")).to_have_attribute("data-bi-theme","dark")
+        expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
         page.locator("#bi-customize").tap()
         page.locator("#bi-custom-reset").tap()
         page.locator("#bi-custom-save").tap()
@@ -928,22 +930,29 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
         page.locator("#bi-filter-open").tap()
         expect(page.locator("#bi-filter-dialog")).to_be_visible()
-        page.locator('[data-bi-group="cliente"] [data-bi-all]').tap()
-        expect(page.locator('[data-bi-filter="cliente"]:checked')).to_have_count(2)
+        expect(page.locator('[data-bi-group="cliente"]')).to_have_count(0)
+        expect(page.locator('[data-bi-quick="cliente_operativo"]')).to_have_count(0)
         page.locator("#bi-filter-cancel").tap()
         expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
-        assert "cliente=" not in page.url
-        page.locator("#bi-filter-open").tap()
-        expect(page.locator('[data-bi-filter="cliente"]:checked')).to_have_count(0)
-        page.locator('[data-bi-group="cliente"] [data-bi-all]').tap()
-        page.locator("#bi-filter-apply").tap()
-        expect(page.locator("#bi-filter-dialog")).not_to_be_visible()
-        expect(page.locator("#bi-filter-count")).to_have_text("2")
-        expect(page.locator("#bi-export")).to_have_attribute("href",__import__("re").compile("cliente=c%3Apemex.*cliente=c%3Anafin"))
-        page.locator("#bi-filter-open").tap()
-        page.locator("#bi-reset").tap()
-        page.locator("#bi-filter-apply").tap()
-        expect(page.locator("#bi-filter-count")).not_to_be_visible()
+        expect(page.locator("#bi-productivity")).to_contain_text("Ana")
+        expect(page.locator("#bi-productivity")).to_contain_text("66")
+        assert page.evaluate("getComputedStyle(document.querySelector('#bi')).backgroundColor")=="rgb(243, 247, 251)"
+        expect(page.locator("#bi-clock")).to_have_text(re.compile(r"0[45]:[0-5][0-9]"))
+        page.locator("#bi-range-label").tap()
+        page.locator('[data-bi-quick-period="week"]').tap()
+        expect(page.locator(".bi-range")).not_to_have_attribute("open","")
+        expect(page.locator("#bi-range-label")).to_contain_text("Por semana")
+        page.locator("#bi-range-label").tap()
+        page.locator('[data-bi-quick-period="custom"]').tap()
+        expect(page.locator("#bi-custom-dates")).to_be_visible()
+        page.locator('[data-bi-quick="date_from"]').fill("2026-11-02")
+        page.locator('[data-bi-quick="date_to"]').fill("2026-11-23")
+        page.locator("#bi-period-apply").tap()
+        expect(page.locator(".bi-range")).not_to_have_attribute("open","")
+        expect(page.locator("#bi-range-label")).to_contain_text("Personalizado")
+        expect(page.locator("#bi-export")).to_have_attribute("href",re.compile("date_from=2026-11-02"))
+        page.locator("#bi-quick-reset").tap()
+        expect(page.locator("#bi-range-label")).to_contain_text("Por mes")
         page.locator(".bi-states .bi-chart-data summary").tap()
         page.locator("#bi-alt-states button").first.tap()
         expect(page.locator("#bi-drill")).to_contain_text("Nueva")
