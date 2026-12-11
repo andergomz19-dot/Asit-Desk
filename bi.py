@@ -208,15 +208,17 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         current=[r for r in scoped if start<=d<=end and day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==d]
         previous=[]
     active_departments=routing_policy.active_departments(db)
-    own_department=routing_policy.actor_department(db,uid) if not global_scope and routing_policy.actor_role(db,uid)=="Agente" else None
+    restrict_department=not global_scope and routing_policy.actor_role(db,uid)=="Agente"
+    own_department=routing_policy.actor_department(db,uid) if restrict_department else None
+    selected_areas={routing_policy.normalized_area(a) for a in f["area"]}
     active_roles={r["name"] for r in db.rows("SELECT name FROM iam_roles WHERE active=1")}
     agents=[]
     for u in staff:
         if u["role"]!="Agente" or u["role"] not in active_roles:continue
         area=routing_policy.department_name(u,active_departments)
         if not area:continue
-        if not global_scope and routing_policy.actor_role(db,uid)=="Agente" and area!=own_department:continue
-        if f["area"] and routing_policy.normalized_area(area) not in {routing_policy.normalized_area(a) for a in f["area"]}:continue
+        if restrict_department and area!=own_department:continue
+        if selected_areas and routing_policy.normalized_area(area) not in selected_areas:continue
         if f["responsable"] and str(u["id"]) not in f["responsable"]:continue
         agents.append(dict(id=u["id"],name=u["name"],area=area))
     m=metrics(current);prev=metrics(previous)
