@@ -583,7 +583,7 @@ with sync_playwright() as playwright:
         expect(row.locator("[data-cell=estatus]")).to_be_visible()
         row.locator("button[data-cell=estatus]").tap()
         page.get_by_role("button",name="En espera",exact=True).tap()
-        page.get_by_role("button",name="Guardar ➔").tap()
+        page.locator("#chooser").get_by_role("button",name="Guardar",exact=True).tap()
         expect(row).to_have_attribute("data-estatus","En espera")
         page.goto("https://desk.test/incidencias")
         expect(page.locator("#filters-modal")).to_be_hidden()
@@ -609,7 +609,7 @@ with sync_playwright() as playwright:
         department.tap()
         page.get_by_role("button",name="CAT",exact=True).tap()
         expect(row).to_have_attribute("data-area","SISTEMAS")
-        page.get_by_role("button",name="Guardar ➔").tap()
+        page.locator("#chooser").get_by_role("button",name="Guardar",exact=True).tap()
         expect(row).to_have_attribute("data-area","CAT")
         expect(department).to_have_text("CAT")
         assert department.evaluate("e=>e.style.getPropertyValue('--department-color')")=="#0d9488"
