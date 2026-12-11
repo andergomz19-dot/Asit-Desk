@@ -100,6 +100,10 @@ def serve(route):
                  bottom=[dict(id=4,name="Diego",assigned=8,resolved=0,rate=0),dict(id=3,name="Carla",assigned=10,resolved=2,rate=20),dict(id=2,name="Bruno",assigned=10,resolved=5,rate=50)]),
             dict(area="Redes Farmacia",evaluated=1,unassigned=0,
                  top=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)],bottom=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)])]
+        if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
+            for ix,area in enumerate(("CAT","Redes Personas Físicas","Redes Personas Morales","Redes Lista de Precios"),20):
+                agents=[dict(id=ix*10+j,name="Agente "+str(ix*10+j),assigned=10,resolved=9-j,rate=(9-j)*10) for j in range(3)]
+                data["department_productivity"].append(dict(area=area,evaluated=3,unassigned=0,top=agents,bottom=list(reversed(agents))))
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
@@ -1262,9 +1266,10 @@ with sync_playwright() as playwright:
         desktop.set_viewport_size({"width":1366,"height":768})
         desktop.goto("https://desk.test/reportes")
         expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
-        expect(desktop.locator(".bi-productivity-card")).to_have_count(2)
+        expect(desktop.locator(".bi-productivity-card")).to_have_count(6)
         # The initial rankings must fit within a standard desktop viewport.
         assert desktop.locator("#bi-productivity-panel").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight")
+        assert desktop.locator("#bi-state-ribbon").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight")
         assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         desktop.close()
         browser.close()
