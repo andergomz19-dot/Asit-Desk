@@ -354,39 +354,37 @@ dialog#closure-modal.sdesk-filters-dialog .filters-foot {
   padding: 0.8rem 1.2rem;
 }
 
-/* Minimalist search submit button inside #quick-search bar */
-#triage .sdesk-search-wrap #quick-search {
-  padding-right: 5.5rem;
+/* Minimalist search submit button matching #quick-search height (34px) and sidebar purple */
+#triage #quick-search,
+#triage #open-filters.sdesk-filter-btn,
+#triage .sdesk-search-toolbar .sdesk-search-submit {
+  height: 34px;
+  min-height: 34px;
+  box-sizing: border-box;
 }
 
-#triage .sdesk-search-wrap .sdesk-search-submit {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
+#triage .sdesk-search-toolbar .sdesk-search-submit {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: calc(100% - 8px);
-  min-height: 1.7rem;
-  padding: 0 0.85rem;
-  border: 0;
-  border-radius: 5px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: var(--sd-accent, #4f46e5);
   color: #ffffff;
-  font-size: 0.78rem;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-#triage .sdesk-search-wrap .sdesk-search-submit:hover {
+#triage .sdesk-search-toolbar .sdesk-search-submit:hover {
   background: var(--sd-accent-hover, #4338ca);
 }
 
-#triage .sdesk-search-wrap .sdesk-search-submit:focus-visible {
+#triage .sdesk-search-toolbar .sdesk-search-submit:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--sd-accent-soft, #eef2ff);
 }
