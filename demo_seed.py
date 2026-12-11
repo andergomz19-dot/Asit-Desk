@@ -46,6 +46,7 @@ DEMO_USERS = [
     ("AGNT960707PR4", "Andrés Castillo", "Redes Personas Físicas", "Agente"),
     ("AGNT970808PR5", "Mariana Ruiz", "Redes Personas Morales", "Agente"),
     ("AGNT980909PR6", "Jorge Navarro", "Sistemas", "Agente"),
+    ("AGNT991010PR7", "Deivy Arturo Amador Azpeytia", "Sistemas", "Agente"),
     ("USUA940505PR1", "Fernando Ortega", "Operaciones", "Usuario"),
     ("USUA950606PR2", "Patricia Vega", "Redes Farmacia", "Usuario"),
     ("USUA960707PR3", "Ricardo Luna", "Sistemas", "Usuario"),
@@ -255,6 +256,31 @@ def apply_once(db, pg: bool, flag: str) -> dict | None:
                     ts,
                 )
             counts["tickets"] += 1
+
+    # 4b. Ensure a demo ticket assigned to a long responsible name exists for layout testing
+    long_name_title = "Validación de accesos y permisos en mesa de servicio"
+    if not db.one("SELECT id FROM issues WHERE title=?", long_name_title):
+        deivy_id = user_ids.get("AGNT991010PR7")
+        pid = project_ids.get("SOLICITUDES INTERNAS") or next(iter(project_ids.values()))
+        rep = reporters[0]
+        iid = _insert_returning_id(
+            db,
+            pg,
+            "INSERT INTO issues(project,title,impact,priority,state,reporter,assignee,updated) VALUES(?,?,?,?,?,?,?,?)",
+            pid,
+            long_name_title,
+            "Ticket de prueba para validar la visualización de responsables con nombre largo en la bandeja.",
+            "Media",
+            "En atención",
+            rep,
+            deivy_id,
+            now - 120,
+        )
+        db.run("INSERT INTO issue_class(issue,kind,area) VALUES(?,?,?) ON CONFLICT DO NOTHING", iid, "Solicitud", "Sistemas")
+        db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, rep, "Incidencia registrada.", now - 600)
+        if deivy_id:
+            db.run("INSERT INTO events(issue,author,body,stamp) VALUES(?,?,?,?)", iid, deivy_id, "En revisión por el área de Sistemas.", now - 120)
+        counts["tickets"] += 1
 
     # 5. Seed the showcase ticket with inline screenshot, horizontal signature images,
     #    real email attachments, and 4 history events (with per-person attachments)

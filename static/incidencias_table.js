@@ -238,11 +238,20 @@
     apply();
   });
   const node=(tag,text,cls)=>{ const el=document.createElement(tag); el.textContent=text; if(cls) el.className=cls; return el; };
+  function shortName(name) {
+    const text=String(name||'').trim();
+    const parts=text.split(/\s+/).filter(Boolean);
+    if(text.length>22 && parts.length>=3) return parts.slice(0,-1).join(' ')+' '+parts[parts.length-1][0].toUpperCase()+'.';
+    return text;
+  }
   function userParts(id,name,status,withInitial=false) {
     const badge=node('small',data.directory.labels[status]); badge.dataset.presence=status;
-    return withInitial
-      ? [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),node('span',name,'cell-name'),badge]
-      : [node('span',name,'cell-name'),badge];
+    if(withInitial) {
+      const labelEl=node('span',shortName(name),'cell-name');
+      labelEl.title=name;
+      return [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),labelEl,badge];
+    }
+    return [node('span',name,'cell-name'),badge];
   }
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
   const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
