@@ -183,25 +183,27 @@
     }
     viewForm.requestSubmit();
   });
+  const runSearch = () => {
+    if ($('#search') && quickSearch) $('#search').value = quickSearch.value;
+    if (quickSearch) committed.search = quickSearch.value;
+    clearTimeout(searchTimer);
+    if (serverPaginated) navigateWithFilters();
+    else apply();
+  };
   if (quickSearch) {
     quickSearch.addEventListener('input', () => {
       if ($('#search')) $('#search').value = quickSearch.value;
       committed.search = quickSearch.value;
-      if (serverPaginated) {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(navigateWithFilters, 450);
-      } else {
-        apply();
-      }
+      if (!serverPaginated) apply();
     });
     quickSearch.addEventListener('keydown', e => {
-      if (serverPaginated && e.key === 'Enter') {
+      if (e.key === 'Enter') {
         e.preventDefault();
-        clearTimeout(searchTimer);
-        navigateWithFilters();
+        runSearch();
       }
     });
   }
+  $('#run-search')?.addEventListener('click', runSearch);
   $('#filters-form').addEventListener('submit',e=>{
     e.preventDefault();
     if (serverPaginated) {

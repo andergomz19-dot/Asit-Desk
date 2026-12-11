@@ -353,3 +353,30 @@ dialog#closure-modal.sdesk-filters-dialog .filters-foot {
   border-top: 1px solid #f1f5f9;
   padding: 0.8rem 1.2rem;
 }
+
+/* Search submit button beside #quick-search */
+.sdesk-search-toolbar .sdesk-search-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.35rem;
+  padding: 0 0.95rem;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sdesk-search-toolbar .sdesk-search-submit:hover {
+  background: #1e293b;
+}
+
+.sdesk-search-toolbar .sdesk-search-submit:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.16);
+}
