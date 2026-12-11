@@ -9,6 +9,7 @@ import zoho_import
 import routing_policy
 import access_policy
 import help_center
+import chato
 import permission_editor
 import functions_workspace
 import guided_tour
@@ -943,6 +944,9 @@ def portal(db, env, append_header):
     ctx["tour"]=guided_tour.context(db,uid,session["csrf"],permissions,user["role"],admin)
     ctx["menu_items"],menu_options=navigation.choices(db,uid,permissions)
     ctx["home_tab"]=parse_qs(env.get("QUERY_STRING","")).get("tab",["panel"])[0]
+    ctx["chato_enabled"]=chato.enabled()
+    if chato.enabled() and permissions.get("help",False):
+        ctx["chato"]=chato.context(path,ctx["home_tab"],permissions)
     if path=="/" and "tab" in parse_qs(env.get("QUERY_STRING","")):
         tab=ctx["home_tab"]
         if tab in access_policy.HOME:
@@ -971,11 +975,16 @@ def portal(db, env, append_header):
         return page("roles_global.html" if matrix["kind"]=="all" else "roles.html",**ctx,matrix=matrix,saved=params.get("guardado")==["1"])
     if path=="/ayuda":
         if method!="GET":raise Notice("Método no disponible.",405)
-        return page("ayuda.html",**ctx,articles=help_center.visible(permissions),ai_enabled=permissions.get("help_ai",False) and help_center.configured())
+        return page("ayuda.html",**ctx,articles=chato.articles(permissions) if chato.enabled() else help_center.visible(permissions),ai_enabled=permissions.get("help_ai",False) and help_center.configured())
     if path=="/api/ayuda":
         if method!="POST":raise Notice("Método no disponible.",405)
-        if set(form)-{"question","csrf"}:raise Notice("Consulta de ayuda inválida.")
-        question=help_center.validate(form.get("question"),Notice)
+        chato_query=None
+        if chato.enabled():
+            chato_query=chato.validate(form,permissions,Notice)
+            question=chato_query["question"]
+        else:
+            if set(form)-{"question","csrf"}:raise Notice("Consulta de ayuda inválida.")
+            question=help_center.validate(form.get("question"),Notice)
         use_ai=bool(permissions.get("help_ai",False) and help_center.configured())
         # Persist limits before network calls; never hold database locks during AI requests.
         allowed=security.consume(db,"help:user:"+str(uid),6,60,now)
@@ -986,7 +995,7 @@ def portal(db, env, append_header):
         if not allowed:
             return 429,[("Content-Type","application/json"),("Retry-After","60")],json.dumps({"error":"Límite de consultas alcanzado. Puedes consultar los procedimientos del manual."}).encode()
         env["desk.action"]="Consulta de ayuda"
-        return iam.reply(help_center.reply(question,permissions,use_ai))
+        return iam.reply(chato.reply(chato_query,permissions,use_ai) if chato_query is not None else help_center.reply(question,permissions,use_ai))
     if path=="/menu-lateral":
         if method=="POST":
             navigation.save(db,uid,permissions,form.get("menu_order",""),form.get("action")=="reset",Notice)

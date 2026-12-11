@@ -306,6 +306,14 @@ def main():
             for _ in range(6):call("/api/ayuda",cookie="second",data=query,api=True)
             call("/api/ayuda",cookie="second",data=query,api=True,status=429)
         assert db.one("SELECT assignee,state FROM issues WHERE id=?",iid)["assignee"]==agent
+        with patch.dict(os.environ,{"ASIT_CHATO_ENABLED":"1","OPENAI_API_KEY":""}):
+            page_html=call("/incidencias")
+            assert b'id="chato-assistant"' in page_html and b'data-floating-toggle' not in page_html
+            q=dict(question="Como organizar una actividad",module="tareas",intent="plan",history=[])
+            result=json.loads(call("/api/ayuda",cookie="supervisor",data=q,api=True))
+            assert result["mode"]=="manual" and "Plan de trabajo" in result["answer"]
+            call("/api/ayuda",cookie="supervisor",data=dict(q,question="Consulta INC-12345"),api=True,status=400)
+            call("/api/ayuda",cookie="supervisor",data=dict(q,ticket_id=iid),api=True,status=400)
         print("Centro de ayuda: autenticación, CSRF, datos sensibles, IA simulada, permisos y límites verificados.",flush=True)
         denied=department_matrix(dep,{"assign":"0"})
         call("/roles",cookie="admin",data=denied,status=303)

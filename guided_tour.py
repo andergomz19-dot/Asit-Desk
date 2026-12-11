@@ -1,5 +1,6 @@
 """Versioned, per-account onboarding state. No permissions or business records are modified."""
 import hashlib
+import chato
 
 VERSION=1
 
@@ -28,7 +29,9 @@ def steps(flags,role,root):
         add("ticket-filters","/incidencias","#open-filters","Filtrar incidencias","El embudo abre los filtros de cliente, área, responsable y estado.")
         if flags.get("create"):add("new-ticket","/incidencias","a[href='/incidencias/nueva']","Nueva incidencia","Usa el icono de alta para registrar una solicitud. El recorrido no crea registros.")
     if flags.get("notifications"):add("notices","/notificaciones",".nt-feed","Notificaciones","Consulta tus avisos agrupados y distingue los pendientes operativos de los mensajes sin leer.")
-    if flags.get("slack"):add("chat","/","[data-floating-toggle]","Chat interno","Abre el chat para comunicarte con tus compañeros sin salir del portal.")
+    if chato.enabled():
+        if flags.get("help"):add("chato","/","#chato-launch","Conoce a Chato","Abre el avatar para resolver dudas, preparar borradores y organizar tu trabajo según tus permisos.")
+    elif flags.get("slack"):add("chat","/","[data-floating-toggle]","Chat interno","Abre el chat para comunicarte con tus compañeros sin salir del portal.")
     if flags.get("reports"):
         add("bi","/reportes","#bi","Reportes BI","Analiza el volumen de incidencias, productividad, SLA y desempeño por área.")
         add("bi-controls","/reportes",".bi-hero .ab-actions","Controles del tablero","Actualiza los datos, personaliza el tablero y exporta cuando tu perfil lo permita.")
