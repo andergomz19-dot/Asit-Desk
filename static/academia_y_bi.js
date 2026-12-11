@@ -522,7 +522,7 @@ if(bi){
  function productivityPageSize(){
    if(innerWidth<650)return 1;
    if(innerWidth<1000)return innerHeight<780?2:4;
-   return innerHeight<720?3:6;
+   return innerHeight<=720?3:6;
  }
  function productivityPanel(){
    const panel=node('article',null,'ab-card bi-mini bi-productivity-panel');panel.id='bi-productivity-panel';
@@ -575,7 +575,7 @@ if(bi){
   const logoGrid=node('div',null,'bi-logo-grid'),total=clients.values.reduce((a,b)=>a+b,0);
   clients.labels.forEach((name,i)=>{const n=clients.values[i],share=total?n*100/total:0,b=button('',()=>executiveSelect('cliente_operativo',name),'bi-logo-tile');b.title=name+' · '+fmt(n)+' incidencias · '+fmt(share)+'%';b.setAttribute('aria-label',b.title);b.style.setProperty('--logo-color',clientColors[name]||fixedColors[i%7]);const visual=node('span',null,'bi-logo-float');if(logos[name]){const img=node('img');img.src='/static/cliente-'+logos[name]+'.webp';img.alt=name;img.addEventListener('error',()=>visual.replaceChildren(node('span',name)),{once:true});visual.append(img);}else visual.append(node('span',name));b.append(visual,node('strong',fmt(n)),node('small',fmt(share)+'%'));logoGrid.append(b);});
   if(!clients.labels.length)logoGrid.append(node('p','Sin datos'));clientPanel.append(logoGrid);
-  group.append(productivityPanel(),clientPanel);
+  group.append(productivityPanel());$('#bi-clients-overview').replaceChildren(clientPanel);
   const panel=node('article',null,'ab-card bi-mini bi-bubble-card');
   const header=node('header',null,'bi-bubble-heading');header.append(node('h3','Desempeño por departamento'),node('span','Tamaño según cantidad de incidencias · Clic para filtrar'));
   const scene=node('div',null,'bi-bubble-scene'),cloud=node('div',null,'bi-bubble-cloud');
