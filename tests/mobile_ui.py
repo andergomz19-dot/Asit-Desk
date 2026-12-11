@@ -94,12 +94,30 @@ def serve(route):
         data=dict(filters=filters,today="2026-11-25",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[dict(id=1,name="Ana",area="Sistemas",assigned=12,resolved=8,mttr=2,sla=90)],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
+        data["department_productivity"]=[
+            dict(area="Sistemas",evaluated=4,unassigned=1,
+                 top=[dict(id=1,name="Ana",assigned=12,resolved=8,rate=66.7),dict(id=2,name="Bruno",assigned=10,resolved=5,rate=50),dict(id=3,name="Carla",assigned=10,resolved=2,rate=20)],
+                 bottom=[dict(id=4,name="Diego",assigned=8,resolved=0,rate=0),dict(id=3,name="Carla",assigned=10,resolved=2,rate=20),dict(id=2,name="Bruno",assigned=10,resolved=5,rate=50)]),
+            dict(area="Redes Farmacia",evaluated=1,unassigned=0,
+                 top=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)],bottom=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)])]
+        if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
+            for ix,area in enumerate(("CAT","Redes Personas Físicas","Redes Personas Morales","Redes Lista de Precios"),20):
+                agents=[dict(id=ix*10+j,name="Agente "+str(ix*10+j),assigned=10,resolved=9-j,rate=(9-j)*10) for j in range(3)]
+                data["department_productivity"].append(dict(area=area,evaluated=3,unassigned=0,top=agents,bottom=list(reversed(agents))))
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
         data["visual_kpis"]=[]
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
         data["visual_charts"]["operational"]=dict(labels=["PEMEX","Sin cliente identificado"],values=[1,2],omitted=0,population=3)
+        if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
+            data["kpis"]=[dict(key=k,label=label,value=value,delta=1,relative=None) for k,label,value in (
+                ("total","Solicitudes totales",240),("open","Incidencias pendientes",85),
+                ("resolution","Porcentaje resuelto",64.6),("sla","Incidencias a tiempo (%)",82.5),
+                ("mttr","Tiempo promedio de resolución",12.5),("risk","Críticas o sin asignar",7))]
+            data["charts"]["states"]=dict(labels=["Nueva","En atención","En espera","Escalada","Resuelta","Cerrada"],values=[24,35,16,10,100,55])
+            data["visual_charts"]["operational"]=dict(labels=["PEMEX","CNBV","Nacional Financiera","Bancomext","Banrural","Banco del Bienestar","Jubilados de Luz y Fuerza"],values=[60,40,35,30,30,25,20],omitted=0,population=240)
+
         if path.startswith("/api/"):
             route.fulfill(json=data)
         else:
@@ -886,8 +904,21 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
         expect(page.locator("#bi")).to_have_css("background-color","rgb(237, 244, 251)")
         expect(page.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
-        expect(page.locator(".bi-agent-legend")).to_have_text("Resueltas / asignadas")
-        expect(page.locator(".bi-agent-column").first).to_have_attribute("aria-label",re.compile("8 resueltas / 12 asignadas"))
+        expect(page.locator(".bi-agent-legend")).to_have_text("Resueltas / asignadas · % de solución")
+        expect(page.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("8 resueltas / 12 asignadas"))
+        expect(page.locator(".bi-productivity-rate").first).to_have_text(re.compile(r"66[.,]7%"))
+        expect(page.locator('.bi-productivity-card[data-area="Sistemas"] .bi-productivity-agent')).to_have_count(3)
+        page.locator("#bi-productivity-toggle").tap()
+        expect(page.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("Diego.*0 resueltas / 8 asignadas"))
+        expect(page.locator(".bi-productivity-rate").first).to_have_text("0%")
+        expect(page.locator("#bi-productivity-toggle")).to_have_attribute("aria-pressed","true")
+        page.locator("#bi-productivity-toggle").tap()
+        expect(page.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
+        if page.locator("#bi-productivity-next").count():
+            page.locator("#bi-productivity-next").tap()
+            expect(page.locator('.bi-productivity-card[data-area="Redes Farmacia"]')).to_be_visible()
+            page.locator("#bi-productivity-prev").tap()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator(".bi-logo-tile")).to_have_count(1)
         expect(page.locator(".bi-logo-tile")).to_have_attribute("aria-label",re.compile("PEMEX"))
         expect(page.locator(".bi-logo-tile small")).to_have_text(re.compile(r"100(?:[.,]0+)?%"))
@@ -1240,6 +1271,24 @@ with sync_playwright() as playwright:
         desktop.locator("#help-clear").click()
         expect(desktop.locator(".help-answer")).to_have_count(0)
         desktop.locator(".help-center").screenshot(path=f"screenshots/{engine}-centro-ayuda.png",animations="disabled",timeout=60000)
+        for width,height,count in ((1280,720,3),(1366,768,6),(1920,1080,6)):
+            desktop.set_viewport_size({"width":width,"height":height})
+            desktop.goto("https://desk.test/reportes")
+            expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
+            expect(desktop.locator(".bi-productivity-card")).to_have_count(count)
+            expect(desktop.locator(".bi-logo-tile")).to_have_count(7)
+            expect(desktop.locator(".bi-state-chip")).to_have_count(6)
+            # All essential blocks must be in view, with realistic six areas and seven clients.
+            for selector in ("#bi-kpis","#bi-productivity-panel","#bi-clients-overview","#bi-state-ribbon",".bi-extra > summary"):
+                bounds=desktop.locator(selector).evaluate("(el)=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight})")
+                assert bounds["top"]>=0 and bounds["bottom"]<=bounds["viewport"],(engine,width,height,selector,bounds)
+            assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if count==3:
+                desktop.locator("#bi-productivity-next").click()
+                expect(desktop.locator('.bi-productivity-card[data-area="Redes Lista de Precios"]')).to_be_visible()
+                desktop.locator("#bi-productivity-prev").click()
+            print(f"BI_OVERVIEW_FIT_OK {engine} {width}x{height}",flush=True)
+            desktop.screenshot(path=f"screenshots/{engine}-bi-fit-{width}x{height}.png",animations="disabled",timeout=60000)
         desktop.close()
         browser.close()
 
