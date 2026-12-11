@@ -415,6 +415,46 @@ dialog#closure-modal.sdesk-filters-dialog .filters-foot {
   box-shadow: 0 0 0 3px var(--sd-accent-soft, #eef2ff);
 }
 
+/* Always-visible clear search button inside #quick-search */
+#triage #quick-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+#triage #quick-search {
+  padding-right: 34px !important;
+}
+
+#triage .sdesk-search-wrap .sdesk-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+#triage .sdesk-search-wrap .sdesk-search-clear[hidden] {
+  display: none;
+}
+
+#triage .sdesk-search-wrap .sdesk-search-clear:hover,
+#triage .sdesk-search-wrap .sdesk-search-clear:focus-visible {
+  background: #f1f5f9;
+  color: #0f172a;
+  outline: none;
+}
+
 /* Shift Responsable column slightly left and give it comfortable width */
 #triage col.col-area { width: 14.5% !important; }
 #triage col.col-person { width: 15.5% !important; }
