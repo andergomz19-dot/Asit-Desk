@@ -396,7 +396,7 @@ if(bi){
    refreshStopped=false;
    const unchanged=live&&JSON.stringify(result)===JSON.stringify(data);data=result;filters={...data.filters};
    if(periodMode!=='custom'){const [a,b]=periodBounds(periodMode);if(a!==filters.date_from||b!==filters.date_to){if(live&&b!==filters.date_to){setPeriod(periodMode);return;}periodMode=inferPeriod();}}if(!live)page=0;if(!unchanged)render();else{sync();replayBoard(true);}$('#bi-last-sync').textContent='Actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent='Datos anteriores · '+e.message;}}
+  }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};periodMode=inferPeriod();sync();$('#bi-status').textContent='Datos anteriores · '+e.message;}}
   finally{if(id===request){controller=null;nextRefresh=Date.now()+REFRESH_MS;$('#bi-export')?.removeAttribute('aria-disabled');}}
  }
  filterOpen.onclick=()=>{syncFields();filterDialog.showModal();filterOpen.setAttribute('aria-expanded','true');};
