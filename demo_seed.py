@@ -214,9 +214,9 @@ def apply_once(db, pg: bool, flag: str) -> dict | None:
             db.run("INSERT INTO members(project,uid) VALUES(?,?) ON CONFLICT DO NOTHING", pid, uid)
 
     # 4. Seed sample tickets (only if fewer than 15 issues exist)
+    reporters = [user_ids["USUA940505PR1"], user_ids["USUA950606PR2"], user_ids["USUA960707PR3"]]
     existing_issues = int(db.one("SELECT COUNT(*) AS n FROM issues")["n"])
     if existing_issues < 15:
-        reporters = [user_ids["USUA940505PR1"], user_ids["USUA950606PR2"], user_ids["USUA960707PR3"]]
         for idx, (proj_name, title, area, kind, prio, state) in enumerate(SAMPLE_TICKETS):
             pid = project_ids[proj_name]
             rep = reporters[idx % len(reporters)]
