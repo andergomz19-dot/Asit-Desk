@@ -156,6 +156,32 @@ def ranking(rows):
             if r["tone"]!="neutral":p["sla"].append(r["tone"]=="green")
     return sorted([dict(id=k,name=p["name"],area=p["area"],assigned=p["assigned"],resolved=p["resolved"],mttr=avg(p["times"]),sla=pct(sum(p["sla"]),len(p["sla"]))) for k,p in people.items()],key=lambda x:(-x["resolved"],-x["assigned"],x["name"]))
 
+def department_productivity(rows,agents):
+    """Rank active agents by resolution rate on the same assigned-ticket cohort.
+    A closure attributed to a different resolver is not a personal resolution.
+    Agents with no assignments have no comparable rate, never a zero score.
+    """
+    counts={a["id"]:dict(id=a["id"],name=a["name"],area=a["area"],assigned=0,resolved=0) for a in agents}
+    groups=defaultdict(list)
+    for r in rows:
+        p=counts.get(r["assignee"])
+        if p is None:continue
+        p["assigned"]+=1
+        if r["state"] in TERMINAL and r["resolver"]==r["assignee"]:
+            p["resolved"]+=1
+    for p in counts.values():
+        p["rate"]=pct(p["resolved"],p["assigned"])
+        groups[p["area"]].append(p)
+    out=[]
+    for area,people in sorted(groups.items(),key=lambda x:x[0].casefold()):
+        comparable=[p for p in people if p["assigned"]>0]
+        # Sort by exact rate; use workload and name for deterministic ties.
+        high=sorted(comparable,key=lambda p:(-p["resolved"]/p["assigned"],-p["resolved"],-p["assigned"],p["name"].casefold(),p["id"]))
+        low=sorted(comparable,key=lambda p:(p["resolved"]/p["assigned"],-p["assigned"],p["name"].casefold(),p["id"]))
+        out.append(dict(area=area,top=high[:3],bottom=low[:3],evaluated=len(comparable),unassigned=len(people)-len(comparable)))
+    return out
+
+
 def dataset(db,uid,admin,env,now,notice,record_cache=None):
     f,start,end=filters(env,now,notice)
     all_rows=records(db,uid,admin,now) if record_cache is None else record_cache
@@ -165,7 +191,9 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
     global_scope=routing_policy.global_operations(db,uid,admin)
     staff_scope="" if global_scope else """ AND (u.id=? OR EXISTS(SELECT 1 FROM members a JOIN members b ON a.project=b.project
         WHERE a.uid=u.id AND b.uid=? AND NOT EXISTS(SELECT 1 FROM archived_projects p WHERE p.project=a.project)))"""
-    staff=db.rows("""SELECT u.id,u.name FROM users u WHERE u.active=1 AND u.password<>'disabled'
+    staff=db.rows("""SELECT u.id,u.name,u.role,u.department,u.department_id,d.name AS configured_department,
+        d.active AS department_active,d.deleted AS department_deleted
+        FROM users u LEFT JOIN iam_departments d ON d.id=u.department_id WHERE u.active=1 AND u.password<>'disabled'
         AND u.role NOT IN ('Administrador','Superusuario')"""+staff_scope+" ORDER BY u.name,u.id",*(() if global_scope else (uid,uid)))
     staff_options=[(str(u["id"]),u["name"]) for u in staff]+[("0","Sin asignar")]
     eligible_staff={k for k,v in staff_options}
@@ -179,6 +207,18 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
         d=date.fromisoformat(f["drill_date"])
         current=[r for r in scoped if start<=d<=end and day(r["resolved"] if f["drill_type"]=="resolved" else r["created"])==d]
         previous=[]
+    active_departments=routing_policy.active_departments(db)
+    own_department=routing_policy.actor_department(db,uid) if not global_scope and routing_policy.actor_role(db,uid)=="Agente" else None
+    active_roles={r["name"] for r in db.rows("SELECT name FROM iam_roles WHERE active=1")}
+    agents=[]
+    for u in staff:
+        if u["role"]!="Agente" or u["role"] not in active_roles:continue
+        area=routing_policy.department_name(u,active_departments)
+        if not area:continue
+        if not global_scope and routing_policy.actor_role(db,uid)=="Agente" and area!=own_department:continue
+        if f["area"] and routing_policy.normalized_area(area) not in {routing_policy.normalized_area(a) for a in f["area"]}:continue
+        if f["responsable"] and str(u["id"]) not in f["responsable"]:continue
+        agents.append(dict(id=u["id"],name=u["name"],area=area))
     m=metrics(current);prev=metrics(previous)
     kpis=[]
     for k,label in METRICS.items():
@@ -223,7 +263,7 @@ def dataset(db,uid,admin,env,now,notice,record_cache=None):
             states=dict(labels=list(STATES),values=[sum(r["state"]==s for r in current) for s in STATES]),
             clients=dict(labels=[v for k,v in client_options],ids=[k for k,v in client_options],values=[projects[k] for k,v in client_options]),
             sla=dict(labels=areas,**{tone:[sla_counts[a,tone] for a in areas] for tone in ("green","yellow","red","neutral")})),
-        ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
+        department_productivity=department_productivity(current,agents),ranking=ranking(current),tickets=detail,measured=sum(r["tone"]!="neutral" for r in detail_rows),unknown_mttr=sum(r["state"] in TERMINAL and r["mttr"] is None for r in current),
         explorer=dict(dimensions=explorer.DIMENSIONS,measures=explorer.MEASURES,matrix=matrix,summary=explorer.summary(current),
             quality=dict(total=len(current),without_client=sum(r["operational_client"]=="Sin cliente identificado" for r in current),
                 without_classification=sum(r["classification"]=="Sin clasificación" for r in current),
