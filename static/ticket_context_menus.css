@@ -1,7 +1,7 @@
 /* Context & dropdown menus for Tickets list and Ticket detail */
 
 /* 1. Branded <select> menus (filters, estado, seguimiento, resuelto, reasignación, plantilla) */
-:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select {
+:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select {
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background-color: #ffffff;
@@ -13,24 +13,24 @@
   transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
-:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select:hover:not(:disabled) {
+:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select:hover:not(:disabled) {
   border-color: #94a3b8;
   background-color: #f8fafc;
 }
 
-:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select:focus-visible {
+:is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select:focus-visible {
   outline: none;
   border-color: #64748b;
   box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
 }
 
 @supports (appearance: base-select) {
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select,
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker(select) {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select,
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select) {
     appearance: base-select;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select {
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
@@ -38,87 +38,111 @@
     cursor: pointer;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select:open {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select:open {
     border-color: #94a3b8;
     box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.06);
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker-icon {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker-icon {
     color: #64748b;
     font-size: 0.78rem;
     transition: transform 0.14s ease;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select:open::picker-icon {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select:open::picker-icon {
     transform: rotate(180deg);
     color: #0f172a;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker(select) {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select) {
     box-sizing: border-box;
+    direction: rtl;
     background: #ffffff;
     color: #334155;
     border: 1px solid rgba(15, 23, 42, 0.09);
     border-radius: 10px;
     padding: 0.4rem;
     margin-block-start: 0.3rem;
-    inline-size: max(anchor-size(width), 14rem);
-    max-inline-size: min(26rem, calc(100vw - 24px));
-    max-block-size: min(19.5rem, 52dvh);
+    min-inline-size: max(anchor-size(width), 15rem);
+    inline-size: max-content;
+    max-inline-size: min(34rem, calc(100vw - 24px));
+    max-block-size: min(21rem, 56dvh);
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.05);
   }
 
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select)::-webkit-scrollbar {
+    width: 4px;
+    height: 0;
+  }
+
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select)::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.32);
+    border-radius: 999px;
+  }
+
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select)::-webkit-scrollbar-button {
+    display: none;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker(select) {
+    :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select) {
       opacity: 0;
       translate: 0 -0.25rem;
       transition: opacity 0.12s ease, translate 0.12s ease, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
     }
 
-    :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker(select):popover-open {
+    :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select):popover-open {
       opacity: 1;
       translate: 0 0;
     }
 
     @starting-style {
-      :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select::picker(select):popover-open {
+      :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select::picker(select):popover-open {
         opacity: 0;
         translate: 0 -0.25rem;
       }
     }
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option {
+    direction: ltr;
     display: flex;
     align-items: center;
     gap: 0.55rem;
-    padding: 0.5rem 0.7rem;
+    padding: 0.5rem 0.75rem;
     font-size: 0.875rem;
     font-weight: 400;
+    line-height: 1.35;
+    white-space: normal;
     color: #334155;
     cursor: pointer;
     border-radius: 6px;
     transition: background-color 0.1s ease, color 0.1s ease;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option:hover,
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option:focus-visible {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option:hover,
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option:focus-visible {
     background-color: #f1f5f9;
     color: #0f172a;
     outline: none;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option:checked {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option:checked {
     background-color: #f8fafc;
     color: #0f172a;
     font-weight: 600;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option::checkmark {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option::checkmark {
     content: "";
     inline-size: 1rem;
     flex-shrink: 0;
@@ -127,9 +151,17 @@
     font-size: 0.82rem;
   }
 
-  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-reply-toolbar, .triage-tools) select option:checked::checkmark {
+  :is(#filters-modal, #chooser, #closure-modal, .sdp-inline-state, .issue-cc-follow, .issue-reassign, .sdp-template-pop, .triage-tools) select option:checked::checkmark {
     content: "✓";
   }
+}
+
+/* Template popover container inside ticket detail */
+.sdp-template-pop {
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 /* 2. Context menu popover (#chooser) in Tickets list (Responsable, Estatus, Área, Prioridad) */
@@ -140,7 +172,7 @@
   color: #334155;
   padding: 0;
   margin: 0;
-  width: min(21rem, calc(100vw - 16px));
+  width: min(22rem, calc(100vw - 16px));
   max-height: min(28rem, calc(100dvh - 16px));
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.05);
   overflow: hidden;
@@ -181,13 +213,37 @@
 }
 
 .triage dialog#chooser #choices {
+  direction: rtl;
   padding: 0.4rem;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+}
+
+.triage dialog#chooser #choices::-webkit-scrollbar {
+  width: 4px;
+  height: 0;
+}
+
+.triage dialog#chooser #choices::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.triage dialog#chooser #choices::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.32);
+  border-radius: 999px;
+}
+
+.triage dialog#chooser #choices::-webkit-scrollbar-button {
+  display: none;
+}
+
+.triage dialog#chooser #choices > * {
+  direction: ltr;
 }
 
 .triage dialog#chooser #choices > button {
