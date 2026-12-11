@@ -149,6 +149,8 @@ if(bi){
  let data=JSON.parse($('#bi-data').textContent),filters={...data.filters},page=0,request=0,controller=null,charts={},printTheme=false;
  const fields=all('[data-bi-filter]'),size=50,multi=new Set(['cliente','area','responsable','prioridad','estado','sla','cliente_operativo','clasificacion','solucion','canal','tipo','resolutor','antiguedad','proyecto','asignado']);
  const filterDialog=$('#bi-filter-dialog'),filterForm=$('#bi-filter-form'),filterOpen=$('#bi-filter-open');
+ const calendar=$('#bi-calendar-dialog'),calendarOpen=$('#bi-calendar-open'),calendarForm=$('#bi-calendar-form'),calendarFrom=$('#bi-calendar-from'),calendarTo=$('#bi-calendar-to');
+ const REFRESH_MS=120000;
  const values=v=>Array.isArray(v)?v:v?[v]:[];
  function queryParams(){const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))for(const x of values(v))q.append(k,x);return q;}
  const base='/api/reportes/bi-data',exportPath='/reportes/exportar-excel-bi';
@@ -382,17 +384,20 @@ if(bi){
    replay($('#bi-clock'),[{opacity:.55},{opacity:1}],opts);
  }
  async function load(live=false){
-  nextRefresh=Date.now()+5000;const id=++request;controller?.abort();controller=new AbortController();
+  nextRefresh=Date.now()+REFRESH_MS;const id=++request;controller?.abort();controller=new AbortController();
   const q=queryParams();
   if(!live)$('#bi-status').textContent='Actualizando datos…';$('#bi-export')?.setAttribute('aria-disabled','true');$('#bi-export')?.removeAttribute('href');for(const link of all('[data-bi-delivery]')){link.removeAttribute('href');link.setAttribute('aria-disabled','true');}
   try{
    const r=await fetch(base+'?'+q,{signal:controller.signal,credentials:'same-origin',cache:'no-store'});
    const result=await r.json().catch(()=>({error:'Sesión vencida o respuesta inválida.'}));
    if(id!==request)return;
-   if(!r.ok)throw Error(result.error||'No se pudieron cargar los reportes.');
-   const unchanged=live&&JSON.stringify(result)===JSON.stringify(data);data=result;filters={...data.filters};if(!live)page=0;if(!unchanged)render();else{sync();replayBoard(true);}$('#bi-last-sync').textContent='Actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};sync();$('#bi-status').textContent='Datos anteriores · '+e.message;}}
-  finally{if(id===request){controller=null;$('#bi-export')?.removeAttribute('aria-disabled');}}
+   if(!r.ok){if(r.status===401||r.status===403||r.redirected)refreshStopped=true;throw Error(result.error||'No se pudieron cargar los reportes.');}
+   if(r.redirected){refreshStopped=true;throw Error('Sesión vencida. Vuelve a iniciar sesión.');}
+   refreshStopped=false;
+   const unchanged=live&&JSON.stringify(result)===JSON.stringify(data);data=result;filters={...data.filters};
+   if(periodMode!=='custom'){const [a,b]=periodBounds(periodMode);if(a!==filters.date_from||b!==filters.date_to){if(live&&b!==filters.date_to){setPeriod(periodMode);return;}periodMode=inferPeriod();}}if(!live)page=0;if(!unchanged)render();else{sync();replayBoard(true);}$('#bi-last-sync').textContent='Actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }catch(e){if(id===request&&e.name!=='AbortError'){filters={...data.filters};periodMode=inferPeriod();sync();$('#bi-status').textContent='Datos anteriores · '+e.message;}}
+  finally{if(id===request){controller=null;nextRefresh=Date.now()+REFRESH_MS;$('#bi-export')?.removeAttribute('aria-disabled');}}
  }
  filterOpen.onclick=()=>{syncFields();filterDialog.showModal();filterOpen.setAttribute('aria-expanded','true');};
  filterDialog.addEventListener('close',()=>{filterOpen.setAttribute('aria-expanded','false');filterOpen.focus();});
@@ -403,45 +408,71 @@ if(bi){
  filterForm.addEventListener('submit',e=>{
   e.preventDefault();
   if(!filterForm.reportValidity())return;
-  for(const k of multi)filters[k]=fields.filter(f=>f.dataset.biFilter===k&&f.checked).map(f=>f.value);
+  for(const k of multi)if(fields.some(f=>f.dataset.biFilter===k)||$('[data-bi-group="'+k+'"]'))filters[k]=fields.filter(f=>f.dataset.biFilter===k&&f.checked).map(f=>f.value);
   for(const f of fields)if(!multi.has(f.dataset.biFilter))filters[f.dataset.biFilter]=f.value;
   filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';filterDialog.close();load();
  });
  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
- function period(kind){
-  const [y,m,d]=(data.today||data.filters.date_to).split('-').map(Number),end=new Date(y,m-1,d),start=new Date(end);
-  if(kind==='7')start.setDate(start.getDate()-6);else if(kind==='month')start.setDate(1);else start.setMonth(Math.floor(start.getMonth()/3)*3,1);
-  fields.find(f=>f.dataset.biFilter==='date_from').value=iso(start);fields.find(f=>f.dataset.biFilter==='date_to').value=iso(end);
+ function periodBounds(kind){
+   const [y,m,d]=(data.today||data.filters.date_to).split('-').map(Number),end=new Date(y,m-1,d),start=new Date(end);
+   if(kind==='week')start.setDate(start.getDate()-((start.getDay()+6)%7));
+   else if(kind==='month')start.setDate(1);
+   return [iso(start),iso(end)];
  }
- for(const b of all('[data-period]'))b.onclick=()=>period(b.dataset.period);
- $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;else if(field.dataset.biFilter==='date_basis')field.value='created';period('month');};
- 
- // Quick filters retain all other advanced selections until explicitly cleared.
+ function inferPeriod(){
+   for(const kind of ['month','week','day']){const [a,b]=periodBounds(kind);if(filters.date_from===a&&filters.date_to===b)return kind;}
+   return 'custom';
+ }
+ let periodMode=inferPeriod();
+ function clearDrill(){filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';}
+ function syncPeriod(){
+   for(const b of all('[data-bi-quick-period]'))b.setAttribute('aria-pressed',String(b.dataset.biQuickPeriod===periodMode));
+   calendarOpen.classList.toggle('is-selected',periodMode==='custom');
+   $('#bi-range-label').textContent=filters.date_from+' — '+filters.date_to;
+ }
+ function setPeriod(kind){
+   const [a,b]=periodBounds(kind);periodMode=kind;
+   filters.date_from=a;filters.date_to=b;clearDrill();syncPeriod();load();
+ }
+ for(const b of all('[data-bi-quick-period]'))b.onclick=()=>setPeriod(b.dataset.biQuickPeriod);
+ calendarOpen.onclick=()=>{
+   calendarFrom.value=filters.date_from;calendarTo.value=filters.date_to;
+   calendarFrom.max=calendarTo.max=data.today;
+   $('#bi-calendar-error').textContent='';calendar.showModal();calendarOpen.setAttribute('aria-expanded','true');
+ };
+ calendar.addEventListener('close',()=>{calendarOpen.setAttribute('aria-expanded','false');calendarOpen.focus();});
+ $('#bi-calendar-close').onclick=$('#bi-calendar-cancel').onclick=()=>calendar.close();
+ calendarForm.addEventListener('submit',e=>{
+   e.preventDefault();if(!calendarForm.reportValidity())return;
+   const a=calendarFrom.value,b=calendarTo.value;
+   if(!a||!b||a>b||b>data.today||(Date.parse(b)-Date.parse(a))/86400000>366){$('#bi-calendar-error').textContent='Selecciona un periodo válido de hasta 367 días, sin fechas futuras.';return;}
+   periodMode='custom';filters.date_from=a;filters.date_to=b;clearDrill();calendar.close();syncPeriod();load();
+ });
+ $('#bi-reset').onclick=()=>{for(const field of fields)if(field.type==='checkbox')field.checked=false;else if(field.dataset.biFilter==='date_basis')field.value='created';};
+
+ // Quick filters retain selections from the charts until explicitly cleared.
  function syncQuick(){
-   const choices={cliente_operativo:(data.options.advanced?.cliente_operativo||[]).map(x=>[x,x]),area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x]),responsable:data.options.responsables};
+   const choices={area:data.options.areas.map(x=>[x,x]),prioridad:data.options.prioridades.map(x=>[x,x]),estado:data.charts.states.labels.map(x=>[x,x]),responsable:data.options.responsables};
    for(const el of all('[data-bi-quick]')){
      const key=el.dataset.biQuick;
      if(!multi.has(key)){el.value=filters[key]||'';continue;}
      const selected=values(filters[key]);
-     el.replaceChildren(new Option('Todos',''),...choices[key].map(([v,l])=>new Option(l,v)));
+     el.replaceChildren(new Option('Todos',''),...(choices[key]||[]).map(([v,l])=>new Option(l,v)));
      if(selected.length>1){const option=new Option(selected.length+' seleccionados','__multi__');option.disabled=true;el.append(option);el.value='__multi__';}
      else if(selected.length){if(!Array.from(el.options).some(o=>o.value===selected[0]))el.append(new Option(selected[0],selected[0]));el.value=selected[0];}
    }
+   syncPeriod();
  }
  function applyQuick(){
-   const start=$('[data-bi-quick="date_from"]').value,end=$('[data-bi-quick="date_to"]').value;
-   if(!start||!end||start>end||end>data.today){$('#bi-status').textContent='Selecciona un periodo válido sin fechas futuras.';return;}
    for(const el of all('[data-bi-quick]')){
      const key=el.dataset.biQuick;
      if(multi.has(key)){if(el.value!=='__multi__')filters[key]=el.value?[el.value]:[];}
      else filters[key]=el.value;
    }
-   filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();
+   clearDrill();load();
  }
- $('#bi-quick-apply').onclick=applyQuick;
- for(const el of all('[data-bi-quick]'))el.addEventListener('change',()=>{if(el.dataset.biQuick.startsWith('date_')&&el.dataset.biQuick!=='date_basis'){const a=$('[data-bi-quick="date_from"]').value,b=$('[data-bi-quick="date_to"]').value;if(!a||!b||a>b)return;}applyQuick();});
- for(const el of all('[data-bi-quick-period]'))el.onclick=()=>{period(el.dataset.biQuickPeriod);for(const k of ['date_from','date_to'])$('[data-bi-quick="'+k+'"]').value=fields.find(f=>f.dataset.biFilter===k).value;applyQuick();};
- $('#bi-quick-reset').onclick=()=>{for(const k of multi)filters[k]=[];period('month');for(const k of ['date_from','date_to'])filters[k]=fields.find(f=>f.dataset.biFilter===k).value;filters.date_basis='created';filters.drill_date=filters.drill_type=filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();};
+ for(const el of all('[data-bi-quick]'))el.addEventListener('change',applyQuick);
+ $('#bi-quick-reset').onclick=()=>{for(const k of multi)filters[k]=[];filters.date_basis='created';setPeriod('month');};
  $('#bi-refresh').onclick=()=>load();
  // Accessible controls for reordering are usable on touch and keyboard.
  const custom=$('#bi-custom-dialog'),error=$('#bi-custom-error');
@@ -479,7 +510,7 @@ if(bi){
  });
  window.addEventListener('beforeprint',()=>{printTheme=true;graphs(false);});window.addEventListener('afterprint',()=>{printTheme=false;graphs(false);});
  reduced.addEventListener?.('change',()=>graphs(false));
- let nextRefresh=Date.now()+5000;
+ let nextRefresh=Date.now()+REFRESH_MS,refreshStopped=false;
  const fixedColors=['#38bdf8','#2dd4bf','#a78bfa','#fbbf24','#f472b6','#818cf8','#34d399'];
  const clientColors={'PEMEX':'#34d399','CNBV':'#38bdf8','Nacional Financiera':'#a78bfa','Bancomext':'#fbbf24','Banrural':'#f472b6','Banco del Bienestar':'#2dd4bf','Jubilados de Luz y Fuerza':'#818cf8'};
  function executiveSelect(key,value){filters[key]=[value];filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}
@@ -532,8 +563,10 @@ if(bi){
   risk.sort((a,b)=>b[1]-a[1]);stateRibbon();const executive=$('#bi-executive');executive.replaceChildren();const best=items.filter(x=>x.sla!=null).sort((a,b)=>b.sla-a.sla)[0];for(const [label,value,sub,kind] of [['Cliente con más incidencias',clients.labels[0]||'Sin datos',clients.values[0]!=null?fmt(clients.values[0])+' solicitudes':'','demand'],['Agente con más resueltas',people[0]?.name||'Sin datos',people[0]?fmt(people[0].resolved)+' / '+fmt(people[0].assigned)+' resueltas / asignadas':'','productivity'],['Más incidencias finalizadas a tiempo (%)',best?.area||'Sin datos',best?fmt(best.sla)+'%':'','success'],['Atención prioritaria',risk[0]&&risk[0][1]>0?risk[0][0]:'Sin vencidas',risk[0]&&risk[0][1]>0?fmt(risk[0][1])+' vencidas activas':'','risk']]){const card=node('div',null,'bi-insight bi-insight-'+kind);card.append(node('small',label),node('strong',value),node('span',sub));executive.append(card);} // Legacy summary replaced.
   void 'Cliente con más incidencias: '+(clients.labels[0]||'Sin datos')+' · Agente con más resueltas: '+(people[0]?.name||'Sin datos')+' · Atención prioritaria: '+(risk[0]&&risk[0][1]>0?risk[0][0]+' ('+risk[0][1]+' vencidas)':'Sin vencidas registradas');
  }
- setInterval(()=>{const left=Math.max(0,Math.ceil((nextRefresh-Date.now())/1000));$('#bi-clock').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left&&!controller&&!document.hidden&&!filterDialog.open&&!custom.open&&!$('.bi-range').open&&!$('#bi-expanded-dialog').open)load(true);},1000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!controller&&!filterDialog.open&&!custom.open&&!$('.bi-range').open)load(true);});
+ function canRefresh(){return !refreshStopped&&!controller&&!document.hidden&&!filterDialog.open&&!custom.open&&!calendar.open&&!$('#bi-expanded-dialog').open;}
+ function updateClock(){const left=Math.max(0,Math.ceil((nextRefresh-Date.now())/1000));$('#bi-clock').textContent=refreshStopped?'—':String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left&&canRefresh())load(true);}
+ setInterval(updateClock,1000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateClock();});
  render();
 }
 })();

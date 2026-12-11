@@ -185,3 +185,23 @@
 #bi[data-bi-theme=light] .bi-kpi small.good{color:#166534}#bi[data-bi-theme=light] .bi-kpi small.bad{color:#b42318}
 #bi .bi-agent-legend{color:var(--ab-muted);font-size:10px;margin:0 0 4px}
 #bi .bi-agent-column .bi-agent-ratio{font-size:clamp(10px,1vw,15px);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* Period selector: direct actions, dedicated date range dialog and compact responsive layout. */
+#bi .bi-period-section{flex:0 1 auto;flex-wrap:wrap;gap:6px}
+#bi .bi-period-switch{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--ab-border);border-radius:9px;background:var(--ab-bg-elevated)}
+#bi .bi-period-switch button{min-height:29px;border:0;border-radius:6px;background:transparent;color:var(--ab-text);padding:5px 9px;font-weight:650}
+#bi[data-bi-theme] .bi-period-switch button[aria-pressed=true]{background:#145cba!important;color:#fff!important;box-shadow:0 2px 5px #145cba26}
+#bi #bi-calendar-open{display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:34px;padding:6px;border-radius:8px;color:var(--ab-blue);border:1px solid var(--ab-border)}
+#bi[data-bi-theme] #bi-calendar-open.is-selected{background:#145cba!important;color:#fff!important;border-color:#145cba}
+#bi .bi-active-range{font-size:10px;line-height:1.3;color:var(--ab-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bi #bi-calendar-dialog{width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--ab-bg-card);color:var(--ab-text);border:1px solid var(--ab-border);border-radius:12px}
+#bi .bi-calendar-form{margin:0;min-width:0}
+#bi .bi-calendar-body{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#bi .bi-calendar-body label{display:grid;gap:5px;min-width:0;color:var(--ab-text)}
+#bi .bi-calendar-body input{width:100%;min-width:0;box-sizing:border-box;background:var(--ab-bg-input);color:var(--ab-text);border:1px solid var(--ab-border);border-radius:7px;padding:8px}
+#bi[data-bi-theme=light] .bi-calendar-body input{color-scheme:light}
+#bi[data-bi-theme=dark] .bi-calendar-body input{color-scheme:dark}
+#bi #bi-calendar-error{grid-column:1/-1;color:var(--ab-red);font-size:12px;margin:0}
+#bi #bi-calendar-error:empty{display:none}
+@media(max-width:1000px){#bi .bi-filter-rail{flex-wrap:wrap}#bi .bi-period-section{flex:1 1 auto}}
+@media(max-width:450px){#bi .bi-active-range{flex-basis:100%}#bi .bi-calendar-body{grid-template-columns:1fr}}
