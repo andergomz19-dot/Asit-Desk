@@ -313,10 +313,36 @@
 }
 
 .triage dialog#chooser #save {
-  border-radius: 8px;
-  padding: 0.45rem 0.95rem;
-  font-size: 0.84rem;
-  font-weight: 600;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 12px !important;
+  border: 1px solid transparent !important;
+  border-radius: 6px !important;
+  background: var(--sd-accent, #4f46e5) !important;
+  color: #ffffff !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+  transition: background-color 0.14s ease, opacity 0.14s ease !important;
+}
+
+.triage dialog#chooser #save:hover:not(:disabled) {
+  background: var(--sd-accent-hover, #4338ca) !important;
+}
+
+.triage dialog#chooser #save:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+}
+
+.triage dialog#chooser #save:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--sd-accent-soft, #eef2ff) !important;
 }
 
 /* 3. Filters menu (#filters-modal) & Resolution menu (#closure-modal) */
