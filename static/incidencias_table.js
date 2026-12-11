@@ -241,7 +241,7 @@
   function userParts(id,name,status,withInitial=false) {
     const badge=node('small',data.directory.labels[status]); badge.dataset.presence=status;
     return withInitial
-      ? [node('span',name,'cell-name'),node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),badge]
+      ? [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),node('span',name,'cell-name'),badge]
       : [node('span',name,'cell-name'),badge];
   }
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
