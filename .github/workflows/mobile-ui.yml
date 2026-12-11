@@ -52,6 +52,8 @@ jobs:
       - run: python tests/academy_bi.py
       - run: python tests/new_assignment.py
       - run: python tests/iam_catalogs.py
+      - run: python tests/chato.py
+      - run: node --check static/chato.js
       - run: node --check static/iam_catalogs.js
       - run: node --check static/nueva_incidencia.js
       - run: node --check static/academia_y_bi.js
