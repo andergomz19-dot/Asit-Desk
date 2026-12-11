@@ -244,8 +244,19 @@ def evaluate(clock,area,state,now):
 def view_clock(clock,area,state,now):
     return dict(clock,server_now=now,display=evaluate(clock,area,state,now))
 
-def clocks(db,issues,now):
-    by_id={r["issue"]:dict(r) for r in db.rows("SELECT * FROM issue_sla")}
+def snapshots(db,issue_ids):
+    """Read only the requested issue clocks, in bounded batches for SQLite and PostgreSQL."""
+    ids=list(dict.fromkeys(issue_ids))
+    by_id={}
+    for start in range(0,len(ids),400):
+        batch=ids[start:start+400]
+        marks=",".join("?" for _ in batch)
+        by_id.update({r["issue"]:dict(r) for r in db.rows("SELECT * FROM issue_sla WHERE issue IN ("+marks+")",*batch)})
+    return by_id
+
+def clocks(db,issues,now,by_id=None):
+    if by_id is None:
+        by_id=snapshots(db,(i["id"] for i in issues))
     return {i["id"]:view_clock(by_id.get(i["id"],{}),i["area"],i["state"],now) for i in issues}
 
 def catalog_view(db):

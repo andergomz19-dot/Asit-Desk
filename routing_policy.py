@@ -42,14 +42,13 @@ def candidates(db,project=None,actor=None):
         sql+=" AND EXISTS(SELECT 1 FROM members a WHERE a.project=m.project AND a.uid=?)"
         args.append(actor)
     active=active_departments(db)
-    permissions={}
+    rows=db.rows(sql+" ORDER BY u.name,u.id,m.project",*args)
+    eligible=[(row,department_name(row,active)) for row in rows]
+    permissions=iam_catalogs.effective_many(db,((row["id"],row["role"]) for row,area in eligible if area))
     result=[]
-    for row in db.rows(sql+" ORDER BY u.name,u.id,m.project",*args):
+    for row,area in eligible:
         uid=row["id"]
-        if uid not in permissions:
-            permissions[uid]=iam_catalogs.effective(db,uid,row["role"]).get("receive_assignment",False)
-        area=department_name(row,active)
-        if area and permissions[uid]:
+        if area and permissions[uid].get("receive_assignment",False):
             result.append(dict(id=uid,name=row["name"],area=area,project=row["project"]))
     return result
 
