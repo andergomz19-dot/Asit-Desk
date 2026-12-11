@@ -1259,6 +1259,13 @@ with sync_playwright() as playwright:
         desktop.locator("#help-clear").click()
         expect(desktop.locator(".help-answer")).to_have_count(0)
         desktop.locator(".help-center").screenshot(path=f"screenshots/{engine}-centro-ayuda.png",animations="disabled",timeout=60000)
+        desktop.set_viewport_size({"width":1366,"height":768})
+        desktop.goto("https://desk.test/reportes")
+        expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
+        expect(desktop.locator(".bi-productivity-card")).to_have_count(2)
+        # The initial rankings must fit within a standard desktop viewport.
+        assert desktop.locator("#bi-productivity-panel").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight")
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
         desktop.close()
         browser.close()
 
