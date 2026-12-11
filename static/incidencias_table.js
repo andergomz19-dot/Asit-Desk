@@ -240,7 +240,7 @@
   const node=(tag,text,cls)=>{ const el=document.createElement(tag); el.textContent=text; if(cls) el.className=cls; return el; };
   function userParts(id,name,status) {
     const badge=node('small',data.directory.labels[status]); badge.dataset.presence=status;
-    return [node('i',name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(''),'initial'),node('span',name,'cell-name'),badge];
+    return [node('span',name,'cell-name'),badge];
   }
   const statusIcons={'Nueva':'status-nueva','En atención':'status-en-atencion','En espera':'status-en-espera','Escalada':'status-escalada','Resuelta':'status-resuelta','Cerrada':'status-cerrada'};
   const priorityIcons={'Baja':'priority-baja','Media':'priority-media','Alta':'priority-alta','Crítica':'priority-critica'};
