@@ -166,6 +166,7 @@
 
 #incident-view-form.incident-view-switch {
   margin: 0;
+  order: -10 !important;
 }
 
 #incident-view-form.incident-view-switch select {
