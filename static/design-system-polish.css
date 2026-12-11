@@ -1,0 +1,347 @@
+/* ==========================================================================
+   ASIT DESK · Design System Polish & Subtle Micro-Interactions
+   - Unifies brand tokens, buttons, inputs, modals & secondary settings views
+   - Adds compositor-only subtle animations with prefers-reduced-motion support
+   - Intentionally excludes Reportes BI (.bi-page / #bi)
+   ========================================================================== */
+
+:root {
+  --asit-brand: #4f46e5;
+  --asit-brand-hover: #4338ca;
+  --asit-brand-soft: #eef2ff;
+  --asit-brand-ring: rgba(79, 70, 229, 0.22);
+  --asit-navy: #0f294a;
+  --asit-surface: #ffffff;
+  --asit-surface-2: #f8fafc;
+  --asit-border: #e2e8f0;
+  --asit-border-strong: #cbd5e1;
+  --asit-ink: #0f172a;
+  --asit-muted: #64748b;
+  --asit-radius: 10px;
+  --asit-radius-sm: 8px;
+  --asit-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1. Unified Buttons & Primary Brand Accent (outside BI) */
+main:not(:has(.bi-page)) :is(button.primary, a.primary, .iam-primary, input[type="submit"].primary) {
+  background: var(--asit-brand) !important;
+  border-color: var(--asit-brand) !important;
+  color: #ffffff !important;
+  border-radius: var(--asit-radius-sm);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.24);
+}
+
+main:not(:has(.bi-page)) :is(button.primary, a.primary, .iam-primary, input[type="submit"].primary):hover:not(:disabled) {
+  background: var(--asit-brand-hover) !important;
+  border-color: var(--asit-brand-hover) !important;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.26);
+}
+
+/* Tactile micro-interactions on interactive controls */
+:where(button, a.primary, .iam-primary, .sdesk-page-btn, .sdesk-filter-btn, .chat-bubble) {
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 160ms ease-out,
+    transform 140ms var(--asit-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(button:not(:disabled), a.primary, .iam-primary):active {
+    transform: scale(0.98);
+  }
+}
+
+/* Accessible, high-contrast keyboard focus ring */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--asit-brand) !important;
+  outline-offset: 2px !important;
+}
+
+/* 2. Unified Secondary & Settings Views (Users, Classifications, Outlook, Templates, Projects, Security) */
+main.workspace-compact:not(:has(.bi-page)) .card,
+main:not(:has(.bi-page)) .iam-card {
+  background: var(--asit-surface);
+  border: 1px solid var(--asit-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+main.workspace-compact:not(:has(.bi-page)) h1,
+main:not(:has(.bi-page)) .iam-header h1 {
+  font-size: clamp(1.45rem, 2.2vw, 1.85rem);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  color: var(--asit-ink);
+}
+
+main.workspace-compact:not(:has(.bi-page)) h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--asit-ink);
+}
+
+/* Unified form fields across Settings & secondary views */
+main.workspace-compact:not(:has(.bi-page)) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea),
+main:not(:has(.bi-page)) .iam-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea) {
+  border: 1px solid var(--asit-border-strong);
+  border-radius: var(--asit-radius-sm);
+  background: var(--asit-surface);
+  color: var(--asit-ink);
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+main.workspace-compact:not(:has(.bi-page)) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea):focus,
+main:not(:has(.bi-page)) .iam-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea):focus {
+  border-color: var(--asit-brand);
+  box-shadow: 0 0 0 3px var(--asit-brand-ring);
+}
+
+/* Clean unified tables in Settings & Secondary pages */
+main.workspace-compact:not(:has(.bi-page)) table:not(.sdesk-table),
+main:not(:has(.bi-page)) .iam-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+main.workspace-compact:not(:has(.bi-page)) table thead th,
+main:not(:has(.bi-page)) .iam-table thead th {
+  background: var(--asit-surface-2);
+  color: var(--asit-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--asit-border);
+  padding: 0.65rem 0.75rem;
+}
+
+main.workspace-compact:not(:has(.bi-page)) table tbody td,
+main:not(:has(.bi-page)) .iam-table tbody td {
+  border-bottom: 1px solid #f1f5f9;
+  color: var(--asit-ink);
+  padding: 0.65rem 0.75rem;
+  transition: background-color 120ms ease-out;
+}
+
+main.workspace-compact:not(:has(.bi-page)) table tbody tr:hover td,
+main:not(:has(.bi-page)) .iam-table tbody tr:hover td {
+  background: #f8fafc;
+}
+
+/* KPI & Summary Cards subtle hover lift */
+@media (prefers-reduced-motion: no-preference) {
+  .iam-kpi,
+  .sdesk-kpi-card,
+  .home-kpi-card,
+  .hc-kpi,
+  .ops-kpi {
+    transition: transform 180ms var(--asit-ease), box-shadow 180ms ease-out, border-color 180ms ease-out;
+  }
+
+  .iam-kpi:hover,
+  .sdesk-kpi-card:hover,
+  .home-kpi-card:hover,
+  .hc-kpi:hover,
+  .ops-kpi:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
+    border-color: var(--asit-border-strong);
+  }
+}
+
+/* 3. Unified Modal Dialogs & Top-Layer Animations (@starting-style + allow-discrete) */
+body:not(:has(.bi-page)) dialog {
+  border: 1px solid var(--asit-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.2);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: var(--asit-ease);
+  transition-behavior: allow-discrete;
+}
+
+body:not(:has(.bi-page)) dialog:modal {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(:has(.bi-page)) dialog {
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+body:not(:has(.bi-page)) dialog[open] {
+  opacity: 1;
+}
+
+@starting-style {
+  body:not(:has(.bi-page)) dialog[open] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(:has(.bi-page)) dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    body:not(:has(.bi-page)) dialog[open] {
+      transform: translateY(6px) scale(0.985);
+    }
+  }
+}
+
+body:not(:has(.bi-page)) dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+body:not(:has(.bi-page)) dialog[open]::backdrop {
+  background-color: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+@starting-style {
+  body:not(:has(.bi-page)) dialog[open]::backdrop {
+    background-color: rgba(15, 23, 42, 0);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+}
+
+/* Smooth popover entry & exit (profile menu, hover previews) */
+[popover] {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 150ms;
+  transition-timing-function: var(--asit-ease);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [popover] {
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+[popover]:is(:popover-open, .\:popover-open) {
+  opacity: 1;
+}
+
+@starting-style {
+  [popover]:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [popover]:is(:popover-open, .\:popover-open) {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    [popover]:is(:popover-open, .\:popover-open) {
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+}
+
+/* 4. Smooth Tab Panel Reveal & Floating Chat Widget Polish */
+@keyframes asitFadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-tab-panel]:not([hidden]) {
+    animation: asitFadeSlideIn 170ms var(--asit-ease) both;
+  }
+
+  .asit-chat-widget:not([hidden]) {
+    animation: asitFadeSlideIn 180ms var(--asit-ease) both;
+  }
+}
+
+/* Clean, modern Floating Chat Bubble & Header */
+.floating-chat .chat-bubble {
+  background: var(--asit-brand) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.34) !important;
+}
+
+.floating-chat .chat-bubble:hover {
+  background: var(--asit-brand-hover) !important;
+  box-shadow: 0 12px 28px rgba(79, 70, 229, 0.42) !important;
+  transform: translateY(-2px);
+}
+
+.floating-chat .chat-bubble svg {
+  width: 22px;
+  height: 22px;
+  stroke: #ffffff;
+}
+
+.floating-chat .asit-chat-widget {
+  border: 1px solid var(--asit-border-strong) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2) !important;
+  overflow: hidden;
+}
+
+.floating-chat .asit-chat-header {
+  background: linear-gradient(135deg, #0f294a 0%, #1e3a5f 100%) !important;
+  color: #ffffff !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.floating-chat .asit-chat-header strong,
+.floating-chat .asit-chat-header svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+.floating-chat .asit-chat-header .chat-icon-btn {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+  border-radius: 7px !important;
+}
+
+.floating-chat .asit-chat-header .chat-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* 5. Respect Reduced Motion Globally */
+@media (prefers-reduced-motion: reduce) {
+  body:not(:has(.bi-page)) dialog,
+  body:not(:has(.bi-page)) dialog::backdrop,
+  [popover] {
+    transition-duration: 90ms;
+  }
+
+  .floating-chat .chat-bubble:hover {
+    transform: none;
+  }
+}
