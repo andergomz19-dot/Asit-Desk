@@ -110,6 +110,14 @@ def serve(route):
         data["visual_kpis"]=[]
         data["visual_charts"]={k:dict(labels=["Sistemas"],values=[1],omitted=0,population=1) for k in ("priorities","operational","classifications","channels","workload","aging")}
         data["visual_charts"]["operational"]=dict(labels=["PEMEX","Sin cliente identificado"],values=[1,2],omitted=0,population=3)
+        if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
+            data["kpis"]=[dict(key=k,label=label,value=value,delta=1,relative=None) for k,label,value in (
+                ("total","Solicitudes totales",240),("open","Incidencias pendientes",85),
+                ("resolution","Porcentaje resuelto",64.6),("sla","Incidencias a tiempo (%)",82.5),
+                ("mttr","Tiempo promedio de resolución",12.5),("risk","Críticas o sin asignar",7))]
+            data["charts"]["states"]=dict(labels=["Nueva","En atención","En espera","Escalada","Resuelta","Cerrada"],values=[24,35,16,10,100,55])
+            data["visual_charts"]["operational"]=dict(labels=["PEMEX","CNBV","Nacional Financiera","Bancomext","Banrural","Banco del Bienestar","Jubilados de Luz y Fuerza"],values=[60,40,35,30,30,25,20],omitted=0,population=240)
+
         if path.startswith("/api/"):
             route.fulfill(json=data)
         else:
@@ -1263,14 +1271,24 @@ with sync_playwright() as playwright:
         desktop.locator("#help-clear").click()
         expect(desktop.locator(".help-answer")).to_have_count(0)
         desktop.locator(".help-center").screenshot(path=f"screenshots/{engine}-centro-ayuda.png",animations="disabled",timeout=60000)
-        desktop.set_viewport_size({"width":1366,"height":768})
-        desktop.goto("https://desk.test/reportes")
-        expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
-        expect(desktop.locator(".bi-productivity-card")).to_have_count(6)
-        # The initial rankings must fit within a standard desktop viewport.
-        assert desktop.locator("#bi-productivity-panel").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight")
-        assert desktop.locator("#bi-state-ribbon").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight")
-        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for width,height,count in ((1280,720,3),(1366,768,6),(1920,1080,6)):
+            desktop.set_viewport_size({"width":width,"height":height})
+            desktop.goto("https://desk.test/reportes")
+            expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
+            expect(desktop.locator(".bi-productivity-card")).to_have_count(count)
+            expect(desktop.locator(".bi-logo-tile")).to_have_count(7)
+            expect(desktop.locator(".bi-state-chip")).to_have_count(6)
+            # All essential blocks must be in view, with realistic six areas and seven clients.
+            for selector in ("#bi-kpis","#bi-productivity-panel","#bi-clients-overview","#bi-state-ribbon",".bi-extra > summary"):
+                bounds=desktop.locator(selector).evaluate("(el)=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight})")
+                assert bounds["top"]>=0 and bounds["bottom"]<=bounds["viewport"],(engine,width,height,selector,bounds)
+            assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if count==3:
+                desktop.locator("#bi-productivity-next").click()
+                expect(desktop.locator('.bi-productivity-card[data-area="Redes Lista de Precios"]')).to_be_visible()
+                desktop.locator("#bi-productivity-prev").click()
+            print(f"BI_OVERVIEW_FIT_OK {engine} {width}x{height}",flush=True)
+            desktop.screenshot(path=f"screenshots/{engine}-bi-fit-{width}x{height}.png",animations="disabled",timeout=60000)
         desktop.close()
         browser.close()
 
