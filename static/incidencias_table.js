@@ -338,10 +338,28 @@
         list.append(link);
       }
     }
-    for(const opt of choices) {
+    choices.forEach((opt, idx) => {
       const b=node('button',opt.name);
       if(ctx.key==='estatus'||ctx.key==='prioridad')cellArt(b,ctx.key,opt.name,opt.id);
-      if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
+      else if(opt.presence) b.replaceChildren(...userParts(opt.id,opt.name,opt.presence));
+      else {
+        const ico=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        ico.setAttribute('viewBox','0 0 24 24');
+        ico.setAttribute('width','16');
+        ico.setAttribute('height','16');
+        ico.setAttribute('fill','none');
+        ico.setAttribute('stroke','currentColor');
+        ico.setAttribute('stroke-width','1.8');
+        ico.setAttribute('stroke-linecap','round');
+        ico.setAttribute('stroke-linejoin','round');
+        ico.setAttribute('aria-hidden','true');
+        ico.style.flexShrink='0';
+        ico.style.color='#475569';
+        ico.innerHTML=ctx.key==='area'
+          ?'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'
+          :'<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>';
+        b.prepend(ico);
+      }
       b.setAttribute('aria-pressed',String(ctx.staged===opt.id));
       b.onclick=()=>{
         list.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
@@ -351,7 +369,12 @@
         
       };
       list.append(b);
-    }
+      if(idx===0 && (opt.id==='ninguno' || opt.id==='') && choices.length>1) {
+        const hr=document.createElement('hr');
+        hr.setAttribute('aria-hidden','true');
+        list.append(hr);
+      }
+    });
   }
   function position() {
     if(!editor || !dialog.open) return;
