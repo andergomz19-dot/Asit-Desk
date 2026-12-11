@@ -979,7 +979,7 @@ def portal(db, env, append_header):
     if path=="/api/ayuda":
         if method!="POST":raise Notice("Método no disponible.",405)
         chato_query=None
-        if chato.enabled() and ("module" in form or "intent" in form or "history" in form):
+        if chato.enabled():
             chato_query=chato.validate(form,permissions,Notice)
             question=chato_query["question"]
         else:
