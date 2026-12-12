@@ -315,7 +315,7 @@
 #bi .bi-hero .bi-hero-actions button,#bi .bi-hero .bi-hero-actions a{min-height:32px;padding:5px 8px}
 #bi .bi-hero #bi-last-sync{display:none}
 #bi .bi-hero #bi-clock{color:#fff!important;font-size:13px}
-#bi .bi-kpis{grid-template-columns:repeat(8,minmax(0,1fr))}
+#bi .bi-kpis{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}
 #bi .bi-kpi{min-width:0}
 #bi .bi-kpi span{line-height:1.2}
 #bi .bi-kpi small{overflow-wrap:anywhere}
