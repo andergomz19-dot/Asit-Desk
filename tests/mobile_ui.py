@@ -108,6 +108,11 @@ def serve(route):
             for ix,area in enumerate(("CAT","Redes Personas Físicas","Redes Personas Morales","Redes Lista de Precios"),20):
                 agents=[agent(ix*10+j,"Agente "+str(ix*10+j),10,9-j,area) for j in range(8)]
                 data["department_productivity"].append(dict(area=area,evaluated=8,unassigned=0,top=agents[:4],bottom=list(reversed(agents[-4:]))))
+        for group in data["department_productivity"]:
+            all_agents={p["id"]:p for p in group["top"]+group["bottom"]}
+            assigned=sum(p["assigned"] for p in all_agents.values())
+            resolved=sum(p["resolved"] for p in all_agents.values())
+            group.update(assigned=assigned,resolved=resolved,rate=round(resolved*100/assigned,1) if assigned else None)
         data["executive"]=dict(areas=[dict(area=g["area"],total=40,final=20,backlog=20,late=5,sla=80,mttr=3) for g in data["department_productivity"]])
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
@@ -922,10 +927,12 @@ with sync_playwright() as playwright:
         expect(bottom.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("Diego.*0 resueltas / 8 asignadas"))
         expect(bottom.locator(".bi-productivity-rate").first).to_have_text("0%")
         expect(page.locator(".bi-general-agent")).to_have_count(4)
-        if page.locator("#bi-productivity-next").count():
-            page.locator("#bi-productivity-next").tap()
-            expect(page.locator('.bi-productivity-card[data-area="Redes Farmacia"]')).to_be_visible()
-            page.locator("#bi-productivity-prev").tap()
+        expect(page.locator(".bi-productivity-head,#bi-productivity-next,#bi-productivity-prev,.bi-productivity-page")).to_have_count(0)
+        expect(page.locator(".bi-productivity-card")).to_have_count(2)
+        expect(top.locator(".bi-productivity-fill").first).to_have_attribute("style",re.compile(r"width:\s*66\.7%"))
+        expect(bottom.locator(".bi-productivity-fill").first).to_have_attribute("style",re.compile(r"width:\s*0%"))
+        expect(top.locator(".bi-productivity-track").first).to_be_visible()
+        expect(page.locator('.bi-productivity-card[data-area="Sistemas"] .bi-area-rate')).to_contain_text("37.5%")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator(".bi-logo-tile")).to_have_count(1)
         expect(page.locator(".bi-logo-tile")).to_have_attribute("aria-label",re.compile("PEMEX"))
@@ -1279,7 +1286,7 @@ with sync_playwright() as playwright:
         desktop.locator("#help-clear").click()
         expect(desktop.locator(".help-answer")).to_have_count(0)
         desktop.locator(".help-center").screenshot(path=f"screenshots/{engine}-centro-ayuda.png",animations="disabled",timeout=60000)
-        for width,height,count in ((1280,720,3),(1366,768,6),(1920,1080,6)):
+        for width,height,count in ((1280,720,6),(1366,768,6),(1920,1080,6)):
             desktop.set_viewport_size({"width":width,"height":height})
             desktop.goto("https://desk.test/reportes")
             expect(desktop.locator("#bi-productivity-panel")).to_be_visible()
@@ -1297,10 +1304,10 @@ with sync_playwright() as playwright:
                 bounds=desktop.locator(selector).evaluate("(el)=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight})")
                 assert bounds["top"]>=0 and bounds["bottom"]<=bounds["viewport"],(engine,width,height,selector,bounds)
             assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            if count==3:
-                desktop.locator("#bi-productivity-next").click()
-                expect(desktop.locator('.bi-productivity-card[data-area="Redes Lista de Precios"]')).to_be_visible()
-                desktop.locator("#bi-productivity-prev").click()
+            expect(desktop.locator(".bi-productivity-head,#bi-productivity-next,#bi-productivity-prev,.bi-productivity-page")).to_have_count(0)
+            expect(desktop.locator(".bi-productivity-fill")).to_have_count(48)
+            expect(desktop.locator(".bi-area-rate-track")).to_have_count(6)
+            assert desktop.locator(".bi-productivity-track").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().width>=10)")
             print(f"BI_OVERVIEW_FIT_OK {engine} {width}x{height}",flush=True)
             desktop.screenshot(path=f"screenshots/{engine}-bi-fit-{width}x{height}.png",animations="disabled",timeout=60000)
         desktop.close()
