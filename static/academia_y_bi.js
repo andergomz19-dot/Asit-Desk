@@ -516,49 +516,73 @@ if(bi){
  function executiveSelect(key,value){filters[key]=[value];filters.pivot_a=filters.pivot_b=filters.pivot_selected='';load();}
  function stateRibbon(){const host=$('#bi-state-ribbon');host.replaceChildren();const chart=data.charts.states,total=chart.values.reduce((a,b)=>a+b,0);const colors=['#38bdf8','#818cf8','#fbbf24','#fb7185','#34d399','#94a3b8'];const track=node('div',null,'bi-state-track'),legend=node('div',null,'bi-state-legend');chart.labels.forEach((label,i)=>{const n=chart.values[i],pct=total?n/total*100:0;if(n){const seg=button('',()=>executiveSelect('estado',label));seg.style.flexGrow=String(n);seg.style.background=colors[i%6];seg.title=label+' · '+n;seg.setAttribute('aria-label',seg.title);track.append(seg);}const chip=button('',()=>executiveSelect('estado',label),'bi-state-chip');const dot=node('i');dot.style.background=colors[i%6];chip.append(dot,node('span',label),node('strong',fmt(n)),node('small',fmt(pct)+'%'));legend.append(chip);});host.append(track,legend);}
 
- let productivityMode='top',productivityPage=0;
- const productivityColors={cat:'#0e7490',lista:'#7c3aed',farmacia:'#16a34a',morales:'#ea580c',fisicas:'#2563eb',sistemas:'#db2777'};
+ let productivityPage=0;
+ const productivityColors={cat:'#0891b2',lista:'#7c3aed',farmacia:'#16a34a',morales:'#ea580c',fisicas:'#2563eb',sistemas:'#db2777'};
  function productivityColor(area,index){const n=norm(area);const key=n.includes('atencion')||n==='cat'?'cat':Object.keys(productivityColors).find(k=>n.includes(k));return productivityColors[key]||['#4f46e5','#0891b2','#b45309','#9333ea','#0f766e','#be123c'][index%6];}
  function productivityPageSize(){
-   if(innerWidth<650)return 1;
-   if(innerWidth<1000)return innerHeight<780?2:4;
-   return innerHeight<=720?3:6;
+   if(innerWidth<700)return 1;
+   if(innerWidth<1200)return 2;
+   return innerHeight<=740?3:6;
+ }
+ function globalTop(){
+   return (data.department_productivity||[]).flatMap(g=>g.top||[]).sort((a,b)=>(b.resolved/b.assigned)-(a.resolved/a.assigned)||b.resolved-a.resolved||b.assigned-a.assigned||a.name.localeCompare(b.name)||a.id-b.id).slice(0,4);
+ }
+ function generalTopPanel(){
+   const panel=node('article',null,'ab-card bi-mini bi-general-panel');
+   panel.append(node('h3','Top 4 general · mayor solución'));
+   const grid=node('div',null,'bi-general-grid');
+   for(const [i,x] of globalTop().entries()){
+     const b=button('',()=>{filters.responsable=[String(x.id)];clearDrill();openDetail();load();},'bi-general-agent');
+     b.style.setProperty('--dept-color',productivityColor(x.area,i));b.title=x.name+' · '+x.area+' · '+fmt(x.resolved)+' / '+fmt(x.assigned)+' · '+fmt(x.rate)+'%';b.setAttribute('aria-label',b.title);
+     const t=node('span',null,'bi-general-track'),fill=node('span');fill.style.width=x.rate+'%';t.append(fill);
+     b.append(node('strong',fmt(x.rate)+'%'),node('span',x.name,'bi-general-name'),node('small',fmt(x.resolved)+' / '+fmt(x.assigned)),t);grid.append(b);
+   }
+   if(!grid.children.length)grid.append(node('p','Sin agentes con asignaciones','bi-productivity-empty'));
+   panel.append(grid);return panel;
  }
  function productivityPanel(){
    const panel=node('article',null,'ab-card bi-mini bi-productivity-panel');panel.id='bi-productivity-panel';
    const groups=data.department_productivity||[];
+   const areas=new Map((data.executive?.areas||[]).map(a=>[norm(a.area),a]));
    const perPage=productivityPageSize(),pages=Math.max(1,Math.ceil(groups.length/perPage));
-   productivityPage=Math.min(productivityPage,pages-1);
+   productivityPage=Math.min(Math.max(0,productivityPage),pages-1);
    const header=node('header',null,'bi-productivity-head'),heading=node('div',null,'bi-productivity-title');
-   heading.append(node('h3','Productividad de agentes por departamento'),node('p','Resueltas / asignadas · % de solución','bi-agent-legend'));
+   heading.append(node('h3','Productividad por departamento'),node('p','Resueltas / asignadas · % de solución · Pend. = pendientes actuales del periodo','bi-agent-legend'));
    const actions=node('div',null,'bi-productivity-actions');
-   const toggle=button(productivityMode==='top'?'Ver menor productividad':'Ver mayor productividad',()=>{productivityMode=productivityMode==='top'?'bottom':'top';productivityPage=0;refreshProductivity();},'bi-productivity-toggle');
-   toggle.id='bi-productivity-toggle';toggle.setAttribute('aria-pressed',String(productivityMode==='bottom'));actions.append(toggle);
    const prev=button('‹',()=>{productivityPage--;refreshProductivity();},'bi-productivity-nav'),next=button('›',()=>{productivityPage++;refreshProductivity();},'bi-productivity-nav');
    prev.id='bi-productivity-prev';next.id='bi-productivity-next';prev.setAttribute('aria-label','Departamentos anteriores');next.setAttribute('aria-label','Departamentos siguientes');prev.disabled=productivityPage===0;next.disabled=productivityPage>=pages-1;
    if(pages>1)actions.append(prev,node('span',(productivityPage+1)+' / '+pages,'bi-productivity-page'),next);
    header.append(heading,actions);
-   const grid=node('div',null,'bi-productivity-grid');grid.dataset.mode=productivityMode;
-   const label=productivityMode==='top'?'Mayor porcentaje de solución':'Menor porcentaje de solución';
-   grid.setAttribute('aria-label',label);
+   const grid=node('div',null,'bi-productivity-grid');grid.setAttribute('aria-label','Mayor y menor porcentaje de solución por departamento');
    for(const [i,g] of groups.slice(productivityPage*perPage,(productivityPage+1)*perPage).entries()){
-     const card=node('section',null,'bi-productivity-card');card.style.setProperty('--dept-color',productivityColor(g.area,i));card.dataset.area=g.area;
-     const title=node('div',null,'bi-productivity-area');title.append(node('h4',g.area),node('small','Top '+Math.min(3,g.evaluated)+' · '+(productivityMode==='top'?'Mayor':'Menor')));card.append(title);
-     const list=node('div',null,'bi-productivity-list');
-     for(const [j,x] of (g[productivityMode]||[]).entries()){
-       const b=button('',()=>executiveSelect('responsable',String(x.id)),'bi-productivity-agent');
-       b.title=x.name+' · '+fmt(x.resolved)+' resueltas / '+fmt(x.assigned)+' asignadas · '+fmt(x.rate)+'% de solución';b.setAttribute('aria-label',b.title);
-       const rank=node('span',String(j+1),'bi-productivity-rank'),name=node('span',x.name,'bi-productivity-name'),ratio=node('strong',fmt(x.resolved)+' / '+fmt(x.assigned),'bi-agent-ratio'),percent=node('strong',fmt(x.rate)+'%','bi-productivity-rate');
-       const track=node('span',null,'bi-productivity-track'),bar=node('span');bar.style.width=Math.max(0,Math.min(100,x.rate))+'%';track.append(bar);
-       b.append(rank,name,ratio,percent,track);list.append(b);
+     const card=node('section',null,'bi-productivity-card');card.style.setProperty('--dept-color',productivityColor(g.area,productivityPage*perPage+i));card.dataset.area=g.area;
+     const title=node('div',null,'bi-productivity-area');
+     const areaButton=button(g.area,()=>{filters.area=[g.area];clearDrill();load();},'bi-productivity-area-link');areaButton.title='Filtrar '+g.area;
+     title.append(areaButton,node('small',g.evaluated+' evaluados · '+g.unassigned+' sin carga'));card.append(title);
+     const metric=areas.get(norm(g.area));
+     const stats=node('div',null,'bi-area-stats');
+     for(const [label,value] of [['Total',metric?.total??0],['Pend.',metric?.backlog??0],['Vencidas',metric?.late??0],['A tiempo',metric?.sla==null?'—':fmt(metric.sla)+'%']]){
+       const item=node('span',null,'bi-area-stat');item.append(node('small',label),node('strong',typeof value==='number'?fmt(value):value));stats.append(item);
      }
-     if(!g.evaluated)list.append(node('p','Sin asignaciones para evaluar','bi-productivity-empty'));
-     card.append(list);
-     if(g.unassigned)card.append(node('small',g.unassigned+' sin asignaciones en el periodo','bi-productivity-note'));
-     grid.append(card);
+     card.append(stats);
+     const pair=node('div',null,'bi-productivity-pair');
+     for(const [kind,label] of [['top','Mayor solución'],['bottom','Menor solución']]){
+       const block=node('section',null,'bi-rank-block bi-rank-'+kind);block.dataset.ranking=kind;
+       block.append(node('h4',label+' · Top '+Math.min(4,g.evaluated)));
+       const list=node('div',null,'bi-productivity-list');
+       for(const [j,x] of (g[kind]||[]).slice(0,4).entries()){
+         const btn=button('',()=>{filters.responsable=[String(x.id)];clearDrill();openDetail();load();},'bi-productivity-agent');
+         btn.title=x.name+' · '+fmt(x.resolved)+' resueltas / '+fmt(x.assigned)+' asignadas · '+fmt(x.rate)+'% de solución · '+fmt(x.pending)+' pendientes · '+fmt(x.overdue)+' vencidas';btn.setAttribute('aria-label',btn.title);
+         const rank=node('span',String(j+1),'bi-productivity-rank'),name=node('span',x.name,'bi-productivity-name'),ratio=node('strong',fmt(x.resolved)+' / '+fmt(x.assigned),'bi-agent-ratio'),percent=node('strong',fmt(x.rate)+'%','bi-productivity-rate'),pending=node('small','P '+fmt(x.pending),'bi-productivity-pending');
+         btn.append(rank,name,ratio,percent,pending);list.append(btn);
+       }
+       if(!g.evaluated)list.append(node('p','Sin asignaciones para evaluar','bi-productivity-empty'));
+       block.append(list);pair.append(block);
+     }
+     card.append(pair);grid.append(card);
    }
    if(!groups.length)grid.append(node('p','No hay agentes autorizados para los filtros actuales.','bi-productivity-empty'));
-   panel.append(header,grid,node('p','Se ordena por porcentaje de solución. Solo se evalúan agentes con asignaciones; el porcentaje corresponde a las incidencias asignadas que el mismo agente resolvió o cerró.','bi-productivity-method'));
+   panel.append(header,grid,node('p','Orden por % de solución. Sin asignaciones, no hay evaluación. Si hay menos de ocho agentes evaluables, un agente puede aparecer en ambas listas.','bi-productivity-method'));
    return panel;
  }
  function refreshProductivity(){const panel=$('#bi-productivity-panel');if(panel)panel.replaceWith(productivityPanel());}
@@ -567,7 +591,7 @@ if(bi){
  function overview(){
   const host=$('#bi-overview');host.replaceChildren();
   $('#bi-range-label').textContent=filters.date_from+' — '+filters.date_to;
-  const clients=chartSource('operational'),people=data.ranking.filter(x=>x.resolved>0);
+  const clients=chartSource('operational'),people=globalTop();
   const group=node('div',null,'bi-overview-grid');
   function bars(title,rows,click){const panel=node('article',null,'ab-card bi-mini');panel.append(node('h3',title));const max=Math.max(1,...rows.map(x=>x[1]));rows.forEach(([name,n,key],i)=>{const b=button('',()=>{click(key);load();},'bi-mini-bar');const track=node('span',null,'bi-mini-track'),fill=node('span');fill.style.width=(n/max*100)+'%';fill.style.background=clientColors[name]||fixedColors[i%7];track.append(fill);b.append(node('span',name),track,node('strong',fmt(n)));panel.append(b);});if(!rows.length)panel.append(node('p','Sin datos'));return panel;}
   const clientPanel=node('article',null,'ab-card bi-mini bi-logo-panel');clientPanel.append(node('h3','Incidencias por cliente'),node('small','Porcentajes sobre clientes identificados','bi-note'));
@@ -575,7 +599,7 @@ if(bi){
   const logoGrid=node('div',null,'bi-logo-grid'),total=clients.values.reduce((a,b)=>a+b,0);
   clients.labels.forEach((name,i)=>{const n=clients.values[i],share=total?n*100/total:0,b=button('',()=>executiveSelect('cliente_operativo',name),'bi-logo-tile');b.title=name+' · '+fmt(n)+' incidencias · '+fmt(share)+'%';b.setAttribute('aria-label',b.title);b.style.setProperty('--logo-color',clientColors[name]||fixedColors[i%7]);const visual=node('span',null,'bi-logo-float');if(logos[name]){const img=node('img');img.src='/static/cliente-'+logos[name]+'.webp';img.alt=name;img.addEventListener('error',()=>visual.replaceChildren(node('span',name)),{once:true});visual.append(img);}else visual.append(node('span',name));b.append(visual,node('strong',fmt(n)),node('small',fmt(share)+'%'));logoGrid.append(b);});
   if(!clients.labels.length)logoGrid.append(node('p','Sin datos'));clientPanel.append(logoGrid);
-  group.append(productivityPanel());$('#bi-clients-overview').replaceChildren(clientPanel);
+  group.append(productivityPanel());$('#bi-clients-overview').replaceChildren(clientPanel);$('#bi-general-top').replaceChildren(generalTopPanel());
   const panel=node('article',null,'ab-card bi-mini bi-bubble-card');
   const header=node('header',null,'bi-bubble-heading');header.append(node('h3','Desempeño por departamento'),node('span','Tamaño según cantidad de incidencias · Clic para filtrar'));
   const scene=node('div',null,'bi-bubble-scene'),cloud=node('div',null,'bi-bubble-cloud');
@@ -605,7 +629,7 @@ if(bi){
   }
   if(!items.length)cloud.append(node('p','Sin incidencias para los filtros seleccionados.','bi-orb-empty'));
   scene.append(cloud);panel.append(header,scene);const details=$('#bi-department-details');details.replaceChildren(panel);host.append(group);
-  risk.sort((a,b)=>b[1]-a[1]);stateRibbon();const executive=$('#bi-executive');executive.replaceChildren();const best=items.filter(x=>x.sla!=null).sort((a,b)=>b.sla-a.sla)[0];for(const [label,value,sub,kind] of [['Cliente con más incidencias',clients.labels[0]||'Sin datos',clients.values[0]!=null?fmt(clients.values[0])+' solicitudes':'','demand'],['Agente con más resueltas',people[0]?.name||'Sin datos',people[0]?fmt(people[0].resolved)+' / '+fmt(people[0].assigned)+' resueltas / asignadas':'','productivity'],['Más incidencias finalizadas a tiempo (%)',best?.area||'Sin datos',best?fmt(best.sla)+'%':'','success'],['Atención prioritaria',risk[0]&&risk[0][1]>0?risk[0][0]:'Sin vencidas',risk[0]&&risk[0][1]>0?fmt(risk[0][1])+' vencidas activas':'','risk']]){const card=node('div',null,'bi-insight bi-insight-'+kind);card.append(node('small',label),node('strong',value),node('span',sub));executive.append(card);} // Legacy summary replaced.
+  risk.sort((a,b)=>b[1]-a[1]);stateRibbon();const executive=$('#bi-executive');executive.replaceChildren();const best=items.filter(x=>x.sla!=null).sort((a,b)=>b.sla-a.sla)[0];for(const [label,value,sub,kind] of [['Cliente con más incidencias',clients.labels[0]||'Sin datos',clients.values[0]!=null?fmt(clients.values[0])+' solicitudes':'','demand'],['Agente con mayor solución',people[0]?.name||'Sin datos',people[0]?fmt(people[0].rate)+'% · '+fmt(people[0].resolved)+' / '+fmt(people[0].assigned):'','productivity'],['Más incidencias finalizadas a tiempo (%)',best?.area||'Sin datos',best?fmt(best.sla)+'%':'','success'],['Atención prioritaria',risk[0]&&risk[0][1]>0?risk[0][0]:'Sin vencidas',risk[0]&&risk[0][1]>0?fmt(risk[0][1])+' vencidas activas':'','risk']]){const card=node('div',null,'bi-insight bi-insight-'+kind);card.append(node('small',label),node('strong',value),node('span',sub));executive.append(card);} // Legacy summary replaced.
   void 'Cliente con más incidencias: '+(clients.labels[0]||'Sin datos')+' · Agente con más resueltas: '+(people[0]?.name||'Sin datos')+' · Atención prioritaria: '+(risk[0]&&risk[0][1]>0?risk[0][0]+' ('+risk[0][1]+' vencidas)':'Sin vencidas registradas');
  }
  function canRefresh(){return !refreshStopped&&!controller&&!document.hidden&&!filterDialog.open&&!custom.open&&!calendar.open&&!$('#bi-expanded-dialog').open;}
