@@ -161,12 +161,15 @@ def department_productivity(rows,agents):
     A closure attributed to a different resolver is not a personal resolution.
     Agents with no assignments have no comparable rate, never a zero score.
     """
-    counts={a["id"]:dict(id=a["id"],name=a["name"],area=a["area"],assigned=0,resolved=0) for a in agents}
+    counts={a["id"]:dict(id=a["id"],name=a["name"],area=a["area"],assigned=0,resolved=0,pending=0,overdue=0) for a in agents}
     groups=defaultdict(list)
     for r in rows:
         p=counts.get(r["assignee"])
         if p is None:continue
         p["assigned"]+=1
+        if r["state"] not in TERMINAL:
+            p["pending"]+=1
+            if r.get("tone")=="red":p["overdue"]+=1
         if r["state"] in TERMINAL and r["resolver"]==r["assignee"]:
             p["resolved"]+=1
     for p in counts.values():
@@ -178,7 +181,7 @@ def department_productivity(rows,agents):
         # Sort by exact rate; use workload and name for deterministic ties.
         high=sorted(comparable,key=lambda p:(-p["resolved"]/p["assigned"],-p["resolved"],-p["assigned"],p["name"].casefold(),p["id"]))
         low=sorted(comparable,key=lambda p:(p["resolved"]/p["assigned"],-p["assigned"],p["name"].casefold(),p["id"]))
-        out.append(dict(area=area,top=high[:3],bottom=low[:3],evaluated=len(comparable),unassigned=len(people)-len(comparable)))
+        out.append(dict(area=area,top=high[:4],bottom=low[:4],evaluated=len(comparable),unassigned=len(people)-len(comparable)))
     return out
 
 
