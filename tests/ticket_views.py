@@ -156,6 +156,18 @@ def verify_browser(desk, resolved_id, escalated_id):
                         assert "vista=resueltas" in page.url and "q=acreditada" in page.url
                         expect(page.locator(f"#triage tbody tr[data-id='{resolved_id}']")).to_be_visible()
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(1)
+                        clear=page.get_by_role("button",name="Limpiar búsqueda")
+                        expect(clear).to_be_visible()
+                        with page.expect_navigation():
+                            clear.click()
+                        assert "vista=resueltas" in page.url and "q=" not in page.url
+                        expect(page.locator("#quick-search")).to_have_value("")
+                        expect(clear).to_be_hidden()
+                        expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
+                        with page.expect_navigation():
+                            page.locator("#quick-search").fill("acreditada")
+                            page.get_by_role("button",name="Buscar",exact=True).click()
+                        expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(1)
                         with page.expect_navigation():
                             page.locator("#reset").click()
                         expect(selector).to_have_value("resueltas")

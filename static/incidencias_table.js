@@ -190,10 +190,16 @@
     if (serverPaginated) navigateWithFilters();
     else apply();
   };
+  const clearSearchBtn = $('#clear-search');
+  const syncClearSearch = () => {
+    if (clearSearchBtn && quickSearch) clearSearchBtn.hidden = !quickSearch.value;
+  };
   if (quickSearch) {
+    syncClearSearch();
     quickSearch.addEventListener('input', () => {
       if ($('#search')) $('#search').value = quickSearch.value;
       committed.search = quickSearch.value;
+      syncClearSearch();
       if (!serverPaginated) apply();
     });
     quickSearch.addEventListener('keydown', e => {
@@ -201,6 +207,15 @@
         e.preventDefault();
         runSearch();
       }
+    });
+  }
+  if (clearSearchBtn && quickSearch) {
+    clearSearchBtn.addEventListener('click', () => {
+      quickSearch.value = '';
+      if ($('#search')) $('#search').value = '';
+      committed.search = '';
+      syncClearSearch();
+      runSearch();
     });
   }
   $('#run-search')?.addEventListener('click', runSearch);
