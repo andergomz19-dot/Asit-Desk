@@ -181,7 +181,10 @@ def department_productivity(rows,agents):
         # Sort by exact rate; use workload and name for deterministic ties.
         high=sorted(comparable,key=lambda p:(-p["resolved"]/p["assigned"],-p["resolved"],-p["assigned"],p["name"].casefold(),p["id"]))
         low=sorted(comparable,key=lambda p:(p["resolved"]/p["assigned"],-p["assigned"],p["name"].casefold(),p["id"]))
-        out.append(dict(area=area,top=high[:4],bottom=low[:4],evaluated=len(comparable),unassigned=len(people)-len(comparable)))
+        assigned=sum(p["assigned"] for p in people)
+        resolved=sum(p["resolved"] for p in people)
+        out.append(dict(area=area,top=high[:4],bottom=low[:4],evaluated=len(comparable),unassigned=len(people)-len(comparable),
+            assigned=assigned,resolved=resolved,rate=pct(resolved,assigned)))
     return out
 
 
