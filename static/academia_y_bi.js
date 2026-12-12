@@ -429,6 +429,8 @@ if(bi){
    for(const b of all('[data-bi-quick-period]'))b.setAttribute('aria-pressed',String(b.dataset.biQuickPeriod===periodMode));
    calendarOpen.classList.toggle('is-selected',periodMode==='custom');
    $('#bi-range-label').textContent=filters.date_from+' — '+filters.date_to;
+   calendarOpen.title='Seleccionar fechas · '+filters.date_from+' — '+filters.date_to;
+   calendarOpen.setAttribute('aria-description','Periodo activo: '+filters.date_from+' a '+filters.date_to);
  }
  function setPeriod(kind){
    const [a,b]=periodBounds(kind);periodMode=kind;
@@ -543,7 +545,8 @@ if(bi){
  function productivityPanel(){
    const panel=node('article',null,'ab-card bi-mini bi-productivity-panel');panel.id='bi-productivity-panel';
    const groups=data.department_productivity||[];
-   const areas=new Map((data.executive?.areas||[]).map(a=>[norm(a.area),a]));
+   const areaKey=area=>{const n=norm(area);return n==='cat'||n.includes('atencion a clientes')?'cat':n;};
+   const areas=new Map((data.executive?.areas||[]).map(a=>[areaKey(a.area),a]));
    const perPage=productivityPageSize(),pages=Math.max(1,Math.ceil(groups.length/perPage));
    productivityPage=Math.min(Math.max(0,productivityPage),pages-1);
    const header=node('header',null,'bi-productivity-head'),heading=node('div',null,'bi-productivity-title');
@@ -559,7 +562,7 @@ if(bi){
      const title=node('div',null,'bi-productivity-area');
      const areaButton=button(g.area,()=>{filters.area=[g.area];clearDrill();load();},'bi-productivity-area-link');areaButton.title='Filtrar '+g.area;
      title.append(areaButton,node('small',g.evaluated+' evaluados · '+g.unassigned+' sin carga'));card.append(title);
-     const metric=areas.get(norm(g.area));
+     const metric=areas.get(areaKey(g.area));
      const stats=node('div',null,'bi-area-stats');
      for(const [label,value] of [['Total',metric?.total??0],['Pend.',metric?.backlog??0],['Vencidas',metric?.late??0],['A tiempo',metric?.sla==null?'—':fmt(metric.sla)+'%']]){
        const item=node('span',null,'bi-area-stat');item.append(node('small',label),node('strong',typeof value==='number'?fmt(value):value));stats.append(item);
