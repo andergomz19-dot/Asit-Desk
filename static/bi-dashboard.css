@@ -413,3 +413,28 @@
  #bi .bi-extra{margin-top:2px}
  #bi .bi-extra>summary{padding:3px 5px;line-height:1.15}
 }
+
+/* Short desktop layout: remove redundant vertical rows, not report content.
+   Keep the full six-department / 48-position overview at 1366x768. */
+@media screen and (min-width:1200px) and (max-height:850px){
+ #bi .bi-productivity-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-width:0}
+ #bi .bi-productivity-title h3{margin:0;line-height:1.2}
+ #bi .bi-productivity-title .bi-agent-legend{margin:0;line-height:1.2}
+ #bi .bi-area-stats{gap:2px;margin-bottom:3px}
+ #bi .bi-area-stat{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:3px;row-gap:0;padding:2px 1px;line-height:1.1;min-width:0}
+ #bi .bi-area-stat small{font-size:9px;white-space:nowrap}
+ #bi .bi-area-stat strong{font-size:11px;white-space:nowrap}
+ #bi .bi-productivity-area{margin-bottom:2px}
+ #bi .bi-productivity-area-link{line-height:1.1}
+ #bi .bi-rank-block h4{margin-bottom:2px;line-height:1.1}
+ #bi .bi-rank-block .bi-productivity-agent{grid-template-rows:12px 11px}
+ #bi .bi-kpis{margin:2px 0 4px}
+ #bi .bi-kpi{gap:1px}
+ #bi .bi-kpi small{line-height:1.15}
+ #bi .bi-executive-strip .bi-mini h3{margin:0 0 2px;line-height:1.2}
+ #bi .bi-executive-strip .bi-logo-tile{grid-template-rows:26px auto auto}
+ #bi .bi-executive-strip .bi-logo-float{height:26px}
+ #bi .bi-initial-secondary .bi-state-legend{margin-top:3px;gap:1px 3px}
+ #bi .bi-initial-secondary .bi-state-chip{padding:1px 2px!important}
+ #bi .bi-initial-secondary .bi-insight{line-height:1.12}
+}
