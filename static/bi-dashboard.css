@@ -486,3 +486,9 @@
  #bi .bi-productivity-chart .bi-rank-block .bi-productivity-agent{padding:3px 2px!important}
 }
 @media(max-width:370px){#bi .bi-productivity-chart .bi-productivity-pair{grid-template-columns:minmax(0,1fr)}}
+
+#bi .bi-productivity-chart .bi-area-rate{display:flex;align-items:center;gap:3px;min-width:0;white-space:nowrap;color:var(--ab-text);line-height:1.1}
+#bi .bi-productivity-chart .bi-area-rate strong{font-size:10px;font-variant-numeric:tabular-nums}
+#bi .bi-productivity-chart .bi-area-rate-track{width:34px;height:5px;flex:none;background:var(--ab-bg-elevated);border-radius:3px;overflow:hidden}
+#bi .bi-productivity-chart .bi-area-rate-track span{display:block;height:100%;background:var(--dept-color);border-radius:3px}
+@media(max-width:390px){#bi .bi-productivity-chart .bi-area-rate-track{width:20px}}
