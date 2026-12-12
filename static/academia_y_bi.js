@@ -547,7 +547,12 @@ if(bi){
      const card=node('section',null,'bi-productivity-card');card.style.setProperty('--dept-color',productivityColor(g.area,i));card.dataset.area=g.area;
      const title=node('div',null,'bi-productivity-area');
      const areaButton=button(g.area,()=>{filters.area=[g.area];clearDrill();load();},'bi-productivity-area-link');areaButton.title='Filtrar '+g.area;
-     title.append(areaButton,node('small',g.evaluated+' evaluados · '+g.unassigned+' sin carga'));card.append(title);
+     const areaRate=node('span',null,'bi-area-rate'),areaRateLabel=g.assigned>0?fmt(g.rate)+'% · '+fmt(g.resolved)+'/'+fmt(g.assigned):'Sin asignaciones';
+     areaRate.title='Solución del área: '+areaRateLabel+' · '+g.evaluated+' evaluados · '+g.unassigned+' sin carga';
+     areaRate.setAttribute('aria-label',areaRate.title);areaRate.append(node('small','Área'),node('strong',areaRateLabel));
+     const areaTrack=node('span',null,'bi-area-rate-track'),areaFill=node('span');
+     areaTrack.setAttribute('aria-hidden','true');areaFill.style.width=Math.max(0,Math.min(100,Number(g.rate)||0))+'%';areaTrack.append(areaFill);areaRate.append(areaTrack);
+     title.append(areaButton,areaRate);card.append(title);
      const metric=areas.get(areaKey(g.area));
      const stats=node('div',null,'bi-area-stats');
      for(const [label,value] of [['Total',metric?.total??0],['Pend.',metric?.backlog??0],['Vencidas',metric?.late??0],['A tiempo',metric?.sla==null?'—':fmt(metric.sla)+'%']]){
