@@ -105,7 +105,7 @@ def main():
         assert [(p["id"],p["resolved"],p["assigned"],p["rate"]) for p in groups[0]["top"]]==[(learner,1,1,100.0)]
         assert groups[0]["top"]==groups[0]["bottom"]
         assert all(p["id"]!=denied for g in groups for p in g["top"]+g["bottom"])
-        # Mixed-resolver, zero assignment, zero solution, ties and top-3 truncation.
+        # Mixed-resolver, zero assignment, zero solution, ties and top-4 truncation.
         agents=[dict(id=i,name=str(i),area="Sistemas" if i<7 else "Farmacia") for i in range(1,9)]
         rows=[]
         for agent,assigned,resolved in ((1,4,4),(2,4,3),(3,4,2),(4,4,0),(5,4,1),(7,2,1)):
@@ -114,10 +114,12 @@ def main():
         rows.append(dict(assignee=99,resolver=4,state="Resuelta"))
         rank=desk.bi.department_productivity(rows,agents)
         sys_rank=next(g for g in rank if g["area"]=="Sistemas")
-        assert [p["id"] for p in sys_rank["top"]]==[1,2,3]
-        assert [p["id"] for p in sys_rank["bottom"]]==[4,5,3]
+        assert [p["id"] for p in sys_rank["top"]]==[1,2,3,5]
+        assert [p["id"] for p in sys_rank["bottom"]]==[4,5,3,2]
         assert sys_rank["bottom"][0]["rate"]==0 and sys_rank["bottom"][0]["assigned"]==5
         assert sys_rank["unassigned"]==1
+        assert sys_rank["bottom"][0]["pending"]==4
+        assert sys_rank["bottom"][0]["overdue"]==0
         assert all(0<=p["rate"]<=100 for g in rank for p in g["top"]+g["bottom"])
         assert next(g for g in rank if g["area"]=="Farmacia")["unassigned"]==1
 
