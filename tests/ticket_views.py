@@ -165,6 +165,10 @@ def verify_browser(desk, resolved_id, escalated_id):
                         expect(clear).to_be_hidden()
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
                         with page.expect_navigation():
+                            page.locator("#quick-search").fill("acreditada")
+                            page.get_by_role("button",name="Buscar",exact=True).click()
+                        expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(1)
+                        with page.expect_navigation():
                             page.locator("#reset").click()
                         expect(selector).to_have_value("resueltas")
                         expect(page.locator("#triage tbody tr[data-id]:visible")).to_have_count(2)
