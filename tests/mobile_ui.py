@@ -102,6 +102,9 @@ def serve(route):
             dict(area="Sistemas",evaluated=4,unassigned=1,top=sys_agents,bottom=list(reversed(sys_agents))),
             dict(area="Redes Farmacia",evaluated=1,unassigned=0,top=[eva],bottom=[eva])]
         if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
+            for ix,group in enumerate(data["department_productivity"],10):
+                full=[agent(ix*10+j,"Nombre Agente "+str(ix*10+j)+" Apellido",20,19-j*2,group["area"]) for j in range(8)]
+                group.update(evaluated=8,unassigned=2,top=full[:4],bottom=list(reversed(full[-4:])))
             for ix,area in enumerate(("CAT","Redes Personas Físicas","Redes Personas Morales","Redes Lista de Precios"),20):
                 agents=[agent(ix*10+j,"Agente "+str(ix*10+j),10,9-j,area) for j in range(8)]
                 data["department_productivity"].append(dict(area=area,evaluated=8,unassigned=0,top=agents[:4],bottom=list(reversed(agents[-4:]))))
@@ -1287,6 +1290,8 @@ with sync_playwright() as playwright:
             expect(desktop.locator(".settings-tabs")).to_have_count(0)
             expect(desktop.locator(".bi-rank-top")).to_have_count(count)
             expect(desktop.locator(".bi-rank-bottom")).to_have_count(count)
+            expect(desktop.locator(".bi-rank-top .bi-productivity-agent")).to_have_count(count*4)
+            expect(desktop.locator(".bi-rank-bottom .bi-productivity-agent")).to_have_count(count*4)
             expect(desktop.locator(".bi-general-agent")).to_have_count(4)
             for selector in ("#bi-kpis","#bi-productivity-panel","#bi-clients-overview","#bi-general-top","#bi-state-ribbon","#bi-executive",".bi-extra > summary"):
                 bounds=desktop.locator(selector).evaluate("(el)=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight})")
