@@ -118,6 +118,9 @@ def main():
         assert [p["id"] for p in sys_rank["bottom"]]==[4,5,3,2]
         assert sys_rank["bottom"][0]["rate"]==0 and sys_rank["bottom"][0]["assigned"]==5
         assert sys_rank["unassigned"]==1
+        assert (sys_rank["resolved"],sys_rank["assigned"],sys_rank["rate"])==(10,21,47.6)
+        empty=desk.bi.department_productivity([],agents)
+        assert all(g["rate"] is None and g["assigned"]==0 and not g["top"] and not g["bottom"] for g in empty)
         assert sys_rank["bottom"][0]["pending"]==4
         assert sys_rank["bottom"][0]["overdue"]==0
         assert all(0<=p["rate"]<=100 for g in rank for p in g["top"]+g["bottom"])
