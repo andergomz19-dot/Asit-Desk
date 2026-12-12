@@ -94,16 +94,18 @@ def serve(route):
         data=dict(filters=filters,today="2026-11-25",kpis=[dict(key="total",label="Solicitudes totales",value=1,delta=1,relative=None)],options=dict(clientes=[["c:pemex","PEMEX"],["c:nafin","Nacional Financiera"]],areas=["Sistemas"],responsables=[["1","Ana"]],prioridades=["Alta"]),
             charts=dict(trend=dict(labels=["2026-11-23"],created=[1],resolved=[0]),states=dict(labels=["Nueva"],values=[1]),clients=dict(labels=["PEMEX","Nacional Financiera"],ids=["c:pemex","c:nafin"],values=[1,0]),sla=dict(labels=["Sistemas"],green=[1],yellow=[0],red=[0],neutral=[0])),
             ranking=[dict(id=1,name="Ana",area="Sistemas",assigned=12,resolved=8,mttr=2,sla=90)],tickets=[dict(id=9,folio="INC-9",title="Prueba",client="Proyecto prueba",area="Sistemas",state="Nueva",priority="Alta",sla="En tiempo",tone="green",assigned="Ana")],measured=1,unknown_creation=0,unknown_mttr=0)
+        def agent(ident,name,assigned,resolved,area):
+            return dict(id=ident,name=name,area=area,assigned=assigned,resolved=resolved,rate=round(100*resolved/assigned,1),pending=assigned-resolved,overdue=0)
+        sys_agents=[agent(1,"Ana",12,8,"Sistemas"),agent(2,"Bruno",10,5,"Sistemas"),agent(3,"Carla",10,2,"Sistemas"),agent(4,"Diego",8,0,"Sistemas")]
+        eva=agent(6,"Eva",8,6,"Redes Farmacia")
         data["department_productivity"]=[
-            dict(area="Sistemas",evaluated=4,unassigned=1,
-                 top=[dict(id=1,name="Ana",assigned=12,resolved=8,rate=66.7),dict(id=2,name="Bruno",assigned=10,resolved=5,rate=50),dict(id=3,name="Carla",assigned=10,resolved=2,rate=20)],
-                 bottom=[dict(id=4,name="Diego",assigned=8,resolved=0,rate=0),dict(id=3,name="Carla",assigned=10,resolved=2,rate=20),dict(id=2,name="Bruno",assigned=10,resolved=5,rate=50)]),
-            dict(area="Redes Farmacia",evaluated=1,unassigned=0,
-                 top=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)],bottom=[dict(id=6,name="Eva",assigned=8,resolved=6,rate=75)])]
+            dict(area="Sistemas",evaluated=4,unassigned=1,top=sys_agents,bottom=list(reversed(sys_agents))),
+            dict(area="Redes Farmacia",evaluated=1,unassigned=0,top=[eva],bottom=[eva])]
         if (route.request.frame.page.viewport_size or {}).get("width",0)>=1000:
             for ix,area in enumerate(("CAT","Redes Personas Físicas","Redes Personas Morales","Redes Lista de Precios"),20):
-                agents=[dict(id=ix*10+j,name="Agente "+str(ix*10+j),assigned=10,resolved=9-j,rate=(9-j)*10) for j in range(3)]
-                data["department_productivity"].append(dict(area=area,evaluated=3,unassigned=0,top=agents,bottom=list(reversed(agents))))
+                agents=[agent(ix*10+j,"Agente "+str(ix*10+j),10,9-j,area) for j in range(8)]
+                data["department_productivity"].append(dict(area=area,evaluated=8,unassigned=0,top=agents[:4],bottom=list(reversed(agents[-4:]))))
+        data["executive"]=dict(areas=[dict(area=g["area"],total=40,final=20,backlog=20,late=5,sla=80,mttr=3) for g in data["department_productivity"]])
         data["options"]["advanced"]={k:[] for k in ("cliente_operativo","clasificacion","solucion","canal","tipo","resolutor","antiguedad","proyecto","asignado")}
         data["explorer"]=dict(dimensions=dict(operational_client="Cliente operativo",area="Área",state="Estado",assigned="Responsable",priority="Prioridad",solution="Solución",classification="Clasificación",channel="Canal"),measures=dict(count="Incidencias",open="Activas",compliance="SLA"),matrix=dict(row_label="Cliente",col_label="Área",metric_label="Incidencias",count=1,total=1,limited=False,columns=["Sistemas"],column_totals=[dict(value=1,count=1)],rows=[dict(label="PEMEX",total=1,count=1,cells=[dict(value=1,count=1)])]),summary=[dict(label="Incidencias",value=1)],quality=dict(without_client=0,without_classification=0,without_sla=0,without_resolution_date=0))
         data["dashboard"]=dict(settings=bi_preferences.get(id(route.request.frame.page),bi_dashboard.defaults()),catalog=bi_dashboard.catalog(),defaults=bi_dashboard.defaults())
@@ -903,17 +905,20 @@ with sync_playwright() as playwright:
         expect(page.locator("#bi-title svg")).to_be_visible()
         expect(page.locator("#bi")).to_have_attribute("data-bi-theme","light")
         expect(page.locator("#bi")).to_have_css("background-color","rgb(237, 244, 251)")
-        expect(page.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
-        expect(page.locator(".bi-agent-legend")).to_have_text("Resueltas / asignadas · % de solución")
-        expect(page.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("8 resueltas / 12 asignadas"))
-        expect(page.locator(".bi-productivity-rate").first).to_have_text(re.compile(r"66[.,]7%"))
-        expect(page.locator('.bi-productivity-card[data-area="Sistemas"] .bi-productivity-agent')).to_have_count(3)
-        page.locator("#bi-productivity-toggle").tap()
-        expect(page.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("Diego.*0 resueltas / 8 asignadas"))
-        expect(page.locator(".bi-productivity-rate").first).to_have_text("0%")
-        expect(page.locator("#bi-productivity-toggle")).to_have_attribute("aria-pressed","true")
-        page.locator("#bi-productivity-toggle").tap()
-        expect(page.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
+        expect(page.locator(".settings-tabs")).to_have_count(0)
+        expect(page.locator(".bi-hero .bi-filter-rail")).to_be_visible()
+        expect(page.locator(".bi-agent-legend")).to_contain_text("Resueltas / asignadas")
+        top=page.locator('.bi-productivity-card[data-area="Sistemas"] [data-ranking="top"]')
+        bottom=page.locator('.bi-productivity-card[data-area="Sistemas"] [data-ranking="bottom"]')
+        expect(top.locator(".bi-productivity-agent")).to_have_count(4)
+        expect(bottom.locator(".bi-productivity-agent")).to_have_count(4)
+        expect(top.locator(".bi-agent-ratio").first).to_have_text("8 / 12")
+        expect(top.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("8 resueltas / 12 asignadas"))
+        expect(top.locator(".bi-productivity-rate").first).to_have_text(re.compile(r"66[.,]7%"))
+        expect(top.locator(".bi-productivity-pending").first).to_have_text("P 4")
+        expect(bottom.locator(".bi-productivity-agent").first).to_have_attribute("aria-label",re.compile("Diego.*0 resueltas / 8 asignadas"))
+        expect(bottom.locator(".bi-productivity-rate").first).to_have_text("0%")
+        expect(page.locator(".bi-general-agent")).to_have_count(4)
         if page.locator("#bi-productivity-next").count():
             page.locator("#bi-productivity-next").tap()
             expect(page.locator('.bi-productivity-card[data-area="Redes Farmacia"]')).to_be_visible()
@@ -1279,7 +1284,11 @@ with sync_playwright() as playwright:
             expect(desktop.locator(".bi-logo-tile")).to_have_count(7)
             expect(desktop.locator(".bi-state-chip")).to_have_count(6)
             # All essential blocks must be in view, with realistic six areas and seven clients.
-            for selector in ("#bi-kpis","#bi-productivity-panel","#bi-clients-overview","#bi-state-ribbon",".bi-extra > summary"):
+            expect(desktop.locator(".settings-tabs")).to_have_count(0)
+            expect(desktop.locator(".bi-rank-top")).to_have_count(count)
+            expect(desktop.locator(".bi-rank-bottom")).to_have_count(count)
+            expect(desktop.locator(".bi-general-agent")).to_have_count(4)
+            for selector in ("#bi-kpis","#bi-productivity-panel","#bi-clients-overview","#bi-general-top","#bi-state-ribbon","#bi-executive",".bi-extra > summary"):
                 bounds=desktop.locator(selector).evaluate("(el)=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight})")
                 assert bounds["top"]>=0 and bounds["bottom"]<=bounds["viewport"],(engine,width,height,selector,bounds)
             assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
